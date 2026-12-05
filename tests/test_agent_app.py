@@ -1,0 +1,126 @@
+import base64
+import json
+import logging
+
+import pytest
+
+from agent.app import bearer, create_app, handle, make_model
+from lambdas import interceptor
+from piitoken.identifiers import Identifiers
+from piitoken.tokenizer import Tokenizer
+from piitoken.vault import MemoryStore, Vault
+from scripts.flow import Hops, LocalGateway, gateway_tools, local_guardrail
+
+
+def jwt(sub: str) -> str:
+    part = base64.urlsafe_b64encode(json.dumps({"sub": sub}).encode()).rstrip(b"=").decode()
+    return f"header.{part}.signature"
+
+
+TOKEN = jwt("user-123")
+
+
+class Tools:
+    """Stands in for MCPClient: a context manager whose tools go through the local gateway."""
+
+    def __init__(self, vault: Vault):
+        handler = interceptor.make_handler(Tokenizer(Identifiers.load(), vault, local_guardrail))
+        self.gateway = LocalGateway(handler, Hops())
+        self.tokens: list[str] = []
+
+    def __call__(self, token: str):
+        self.tokens.append(token)
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def list_tools_sync(self):
+        return gateway_tools(self.gateway)
+
+
+@pytest.fixture
+def vault():
+    return Vault(b"k" * 32, MemoryStore())
+
+
+@pytest.fixture
+def tools(vault):
+    return Tools(vault)
+
+
+def prompt(vault: Vault) -> str:
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    return f"Does the person with ID {national_id} hold a policy, and is claim CLM-1001 theirs?"
+
+
+def test_answers_with_tokens_and_records_the_exchange(vault, tools):
+    saved = []
+    out = handle(
+        {"prompt": prompt(vault), "mode": "scripted"},
+        {"Authorization": f"Bearer {TOKEN}"},
+        "session-1",
+        make_model=make_model,
+        open_tools=tools,
+        save_events=lambda *args: saved.append(args),
+    )
+    assert out["sessionId"] == "session-1"
+    assert out["answer"].startswith("PERSON_") and "Jane Doe" not in out["answer"]
+    assert tools.tokens == [TOKEN]
+    [(actor, session, messages)] = saved
+    assert (actor, session) == ("user-123", "session-1")
+    assert [role for role, _ in messages] == ["USER", "ASSISTANT"]
+    assert "12345678903" not in json.dumps(messages)
+
+
+def test_memory_failure_does_not_block_the_answer(vault, tools, caplog):
+    def failing(*args):
+        raise ConnectionError("memory unreachable 12345678903")
+
+    with caplog.at_level(logging.WARNING):
+        out = handle(
+            {"prompt": prompt(vault), "mode": "scripted"},
+            {"authorization": f"Bearer {TOKEN}"},
+            None,
+            make_model=make_model,
+            open_tools=tools,
+            save_events=failing,
+        )
+    assert out["answer"]
+    assert "ConnectionError" in caplog.text and "12345678903" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"Authorization": "Basic abc"}, {"Authorization": "Bearer"}]
+)
+def test_missing_token_is_refused(headers):
+    with pytest.raises(PermissionError):
+        bearer(headers)
+
+
+def test_unknown_mode_is_refused():
+    with pytest.raises(ValueError):
+        make_model("other")
+
+
+def test_gateway_failure_propagates(vault):
+    def unreachable(token):
+        raise ConnectionError("gateway unreachable")
+
+    with pytest.raises(ConnectionError):
+        handle(
+            {"prompt": prompt(vault), "mode": "scripted"},
+            {"Authorization": f"Bearer {TOKEN}"},
+            None,
+            make_model=make_model,
+            open_tools=unreachable,
+            save_events=lambda *args: None,
+        )
+
+
+def test_runtime_app_builds():
+    app = create_app()
+    assert app is not None

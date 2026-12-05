@@ -1,0 +1,118 @@
+"""The agent behind the gateway's Agent target.
+
+The request reaches the Runtime only through the gateway, after the interceptor has turned
+identifiers into tokens and the gateway has exchanged the user's token for one with the
+internal audience. The agent calls the tools on the same gateway with that token, answers
+without streaming and records the question and answer in Memory.
+"""
+
+import base64
+import json
+import logging
+import os
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from strands import Agent
+
+from agent.scripted_model import ScriptedModel
+
+logger = logging.getLogger(__name__)
+
+MODEL_ID = "amazon.nova-micro-v1:0"
+
+
+def bearer(headers: dict) -> str:
+    """The token the gateway sent; the Runtime's authorizer has verified it."""
+    lowered = {k.lower(): v for k, v in headers.items()}
+    scheme, _, token = lowered.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise PermissionError("no bearer token in the request")
+    return token
+
+
+def subject(token: str) -> str:
+    payload = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+
+
+def handle(
+    payload: dict,
+    headers: dict,
+    session_id: str | None,
+    *,
+    make_model: Callable[[str], Any],
+    open_tools: Callable[[str], Any],
+    save_events: Callable[[str, str | None, list[tuple[str, str]]], None],
+) -> dict:
+    token = bearer(headers)
+    prompt, mode = payload["prompt"], payload["mode"]
+    with open_tools(token) as tools:
+        agent = Agent(model=make_model(mode), tools=tools.list_tools_sync(), callback_handler=None)
+        answer = str(agent(prompt)).strip()
+    try:
+        save_events(subject(token), session_id, [("USER", prompt), ("ASSISTANT", answer)])
+    except Exception as exc:
+        # Memory keeps the history; the answer does not depend on it.
+        logger.warning(json.dumps({"memory": "not saved", "error": type(exc).__name__}))
+    return {"answer": answer, "sessionId": session_id}
+
+
+def make_model(mode: str) -> Any:
+    if mode == "scripted":
+        return ScriptedModel()
+    if mode == "model":
+        from strands.models.bedrock import BedrockModel
+
+        return BedrockModel(
+            model_id=MODEL_ID,
+            guardrail_id=os.environ["GUARDRAIL_ID"],
+            guardrail_version=os.environ["GUARDRAIL_VERSION"],
+            streaming=False,
+        )
+    raise ValueError(f"unknown mode {mode!r}")
+
+
+def open_tools(token: str) -> Any:
+    from strands.tools.mcp import MCPClient
+
+    return MCPClient(
+        url=f"{os.environ['GATEWAY_URL']}/mcp",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def save_events(actor_id: str, session_id: str | None, messages: list[tuple[str, str]]) -> None:
+    import boto3
+
+    client = boto3.client("bedrock-agentcore")
+    for role, text in messages:
+        event = {
+            "memoryId": os.environ["MEMORY_ID"],
+            "actorId": actor_id,
+            "eventTimestamp": datetime.now(UTC),
+            "payload": [{"conversational": {"role": role, "content": {"text": text}}}],
+        }
+        if session_id:
+            event["sessionId"] = session_id
+        client.create_event(**event)
+
+
+def create_app() -> Any:
+    from bedrock_agentcore.runtime import BedrockAgentCoreApp
+
+    app = BedrockAgentCoreApp()
+
+    @app.entrypoint
+    def invoke(payload: dict, context: Any) -> dict:
+        return handle(
+            payload,
+            context.request_headers or {},
+            context.session_id,
+            make_model=make_model,
+            open_tools=open_tools,
+            save_events=save_events,
+        )
+
+    return app
