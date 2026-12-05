@@ -46,7 +46,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # AWS targets: the profile and region by name, ~/.aws read-only (SSO cache; renew with
 # aws sso login on the host).
 AWS_DOCKER = $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
-	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -v $(HOME)/.aws:/tmp/.aws:ro
+	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e ROTATE=$(ROTATE) -v $(HOME)/.aws:/tmp/.aws:ro
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
@@ -57,7 +57,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap
+	preflight bootstrap unbootstrap key
 
 image:
 	docker build -t $(IMAGE) .
@@ -138,3 +138,8 @@ bootstrap:
 unbootstrap:
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap
+
+# The environment's HMAC key in SSM (scripts/key.py); an existing key is kept unless ROTATE=1.
+key:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.key
