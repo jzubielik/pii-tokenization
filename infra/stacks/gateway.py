@@ -1,0 +1,266 @@
+from aws_cdk import ArnFormat, CfnOutput, Fn, RemovalPolicy, Stack
+from aws_cdk import aws_bedrockagentcore as agentcore
+from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_logs as logs
+from constructs import Construct
+
+from infra.config import AUDIENCE_EXTERNAL, AUDIENCE_INTERNAL, REQUIRED_GROUP
+from infra.stacks.masking import data_protection_policy
+from lambdas.tools import TOOL_SCHEMAS
+
+GATEWAY_NAME = "pii-token-gateway"
+VARIANTS = ("final", "p1", "p2")
+TOOLS = [f"{target}___{tool['name']}" for target, tools in TOOL_SCHEMAS.items() for tool in tools]
+
+
+def tool_policy(
+    action: str, gateway_arn: str, exchange_client_id: str, variant: str = "final"
+) -> str:
+    """Cedar rule for a tool: the token after the exchange, from an adjuster.
+
+    p1 and p2 add a condition on the national ID argument to find out whether Policy sees
+    the token or the value (T4).
+    """
+    conditions = [
+        'principal.hasTag("cognito:groups")',
+        f'principal.getTag("cognito:groups") like "*\\"{REQUIRED_GROUP}\\"*"',
+        'principal.hasTag("aud")',
+        f'principal.getTag("aud") == "{AUDIENCE_INTERNAL}"',
+        'principal.hasTag("client_id")',
+        f'principal.getTag("client_id") == "{exchange_client_id}"',
+    ]
+    if action == "Policies___find_by_national_id" and variant != "final":
+        condition = 'context.input.nationalId like "NATIONAL_ID_*"'
+        conditions.append(condition if variant == "p1" else f"!({condition})")
+    return (
+        "permit(principal is AgentCore::OAuthUser, "
+        f'action == AgentCore::Action::"{action}", '
+        f'resource == AgentCore::Gateway::"{gateway_arn}") '
+        f"when {{ {' && '.join(conditions)} }};"
+    )
+
+
+class GatewayStack(Stack):
+    """The only entry: a gateway without a protocol type, its tool targets and the
+    Policy rules for them. The Agent target and its rule are in PiiTokenAgent."""
+
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        discovery_url: str,
+        login_client_id: str,
+        exchange_client_id: str,
+        interceptor: lambda_.IFunction,
+        tools: lambda_.IFunction,
+        **kwargs,
+    ) -> None:
+        super().__init__(scope, construct_id, **kwargs)
+        variant = self.node.try_get_context("policyVariant") or "final"
+        if variant not in VARIANTS:
+            raise ValueError(f"policyVariant must be one of {VARIANTS}")
+
+        gateways = self.format_arn(
+            service="bedrock-agentcore",
+            resource=f"gateway/{GATEWAY_NAME}-*",
+            arn_format=ArnFormat.NO_RESOURCE_NAME,
+        )
+        self.role = iam.Role(
+            self,
+            "GatewayRole",
+            role_name=GATEWAY_NAME,
+            assumed_by=iam.ServicePrincipal(
+                "bedrock-agentcore.amazonaws.com",
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnLike": {"aws:SourceArn": gateways},
+                },
+            ),
+        )
+        self.role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["lambda:InvokeFunction"],
+                resources=[interceptor.function_arn, tools.function_arn],
+            )
+        )
+
+        self.engine = agentcore.CfnPolicyEngine(self, "PolicyEngine", name="pii_token_policy")
+        self.engine.apply_removal_policy(RemovalPolicy.DESTROY)
+        # The gateway checks GetPolicyEngine with its role when it is created (spike), so it
+        # waits for this policy.
+        engine_access = iam.Policy(
+            self,
+            "EngineAccess",
+            roles=[self.role],
+            statements=[
+                iam.PolicyStatement(
+                    actions=["bedrock-agentcore:GetPolicyEngine"],
+                    resources=[self.engine.attr_policy_engine_arn],
+                ),
+                iam.PolicyStatement(
+                    actions=[
+                        "bedrock-agentcore:AuthorizeAction",
+                        "bedrock-agentcore:PartiallyAuthorizeActions",
+                    ],
+                    resources=[self.engine.attr_policy_engine_arn, gateways],
+                ),
+            ],
+        )
+
+        G = agentcore.CfnGateway
+        # L1: the Gateway construct always sets the MCP protocol with semantic search, and a
+        # gateway with a Runtime target must have no protocol type.
+        self.gateway = G(
+            self,
+            "Gateway",
+            name=GATEWAY_NAME,
+            role_arn=self.role.role_arn,
+            authorizer_type="CUSTOM_JWT",
+            authorizer_configuration=G.AuthorizerConfigurationProperty(
+                custom_jwt_authorizer=G.CustomJWTAuthorizerConfigurationProperty(
+                    discovery_url=discovery_url,
+                    allowed_clients=[login_client_id, exchange_client_id],
+                    allowed_audience=[AUDIENCE_EXTERNAL, AUDIENCE_INTERNAL],
+                )
+            ),
+            interceptor_configurations=[
+                G.GatewayInterceptorConfigurationProperty(
+                    interception_points=["REQUEST", "RESPONSE"],
+                    interceptor=G.InterceptorConfigurationProperty(
+                        lambda_=G.LambdaInterceptorConfigurationProperty(
+                            arn=interceptor.function_arn
+                        )
+                    ),
+                    input_configuration=G.InterceptorInputConfigurationProperty(
+                        pass_request_headers=False
+                    ),
+                )
+            ],
+            policy_engine_configuration=G.GatewayPolicyEngineConfigurationProperty(
+                arn=self.engine.attr_policy_engine_arn, mode="ENFORCE"
+            ),
+        )
+        self.gateway.apply_removal_policy(RemovalPolicy.DESTROY)
+        self.gateway.node.add_dependency(engine_access)
+        self.gateway.node.add_dependency(self.role)
+
+        T = agentcore.CfnGatewayTarget
+        targets = []
+        for target_name, tool_specs in TOOL_SCHEMAS.items():
+            target = T(
+                self,
+                f"{target_name}Target",
+                name=target_name,
+                gateway_identifier=self.gateway.attr_gateway_identifier,
+                target_configuration=T.TargetConfigurationProperty(
+                    mcp=T.McpTargetConfigurationProperty(
+                        lambda_=T.McpLambdaTargetConfigurationProperty(
+                            lambda_arn=tools.function_arn,
+                            tool_schema=T.ToolSchemaProperty(
+                                inline_payload=[_tool(T, spec) for spec in tool_specs]
+                            ),
+                        )
+                    )
+                ),
+                credential_provider_configurations=[
+                    T.CredentialProviderConfigurationProperty(
+                        credential_provider_type="GATEWAY_IAM_ROLE"
+                    )
+                ],
+            )
+            target.apply_removal_policy(RemovalPolicy.DESTROY)
+            target.node.add_dependency(self.role)
+            targets.append(target)
+
+        # The engine checks a rule's action against the gateway's targets: rules after targets.
+        for action in TOOLS:
+            policy = agentcore.CfnPolicy(
+                self,
+                f"Allow{action.replace('___', '')}",
+                name=f"allow_{action.replace('___', '_').lower()}",
+                policy_engine_id=self.engine.attr_policy_engine_id,
+                definition=agentcore.CfnPolicy.PolicyDefinitionProperty(
+                    cedar=agentcore.CfnPolicy.CedarPolicyProperty(
+                        statement=tool_policy(
+                            action, self.gateway.attr_gateway_arn, exchange_client_id, variant
+                        )
+                    )
+                ),
+            )
+            policy.apply_removal_policy(RemovalPolicy.DESTROY)
+            for target in targets:
+                policy.node.add_dependency(target)
+
+        self._application_logs()
+
+        self.gateway_url = Fn.join(
+            "",
+            [
+                "https://",
+                self.gateway.attr_gateway_identifier,
+                f".gateway.bedrock-agentcore.{self.region}.amazonaws.com",
+            ],
+        )
+        for name, value in {
+            "GatewayArn": self.gateway.attr_gateway_arn,
+            "GatewayUrl": self.gateway_url,
+            "PolicyEngineArn": self.engine.attr_policy_engine_arn,
+            "PolicyVariant": variant,
+        }.items():
+            CfnOutput(self, name, value=value)
+
+    def _application_logs(self) -> None:
+        """APPLICATION_LOGS (requestBody, responseBody) to a group with the stack's lifetime,
+        retention one day and the data protection policy."""
+        group = logs.LogGroup(
+            self,
+            "GatewayLogs",
+            log_group_name=Fn.join(
+                "",
+                [
+                    "/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/",
+                    self.gateway.attr_gateway_identifier,
+                ],
+            ),
+            retention=logs.RetentionDays.ONE_DAY,
+            removal_policy=RemovalPolicy.DESTROY,
+            data_protection_policy=data_protection_policy(),
+        )
+        source = logs.CfnDeliverySource(
+            self,
+            "GatewayLogSource",
+            name="pii-token-gateway-logs",
+            log_type="APPLICATION_LOGS",
+            resource_arn=self.gateway.attr_gateway_arn,
+        )
+        destination = logs.CfnDeliveryDestination(
+            self,
+            "GatewayLogDestination",
+            name="pii-token-gateway-logs",
+            destination_resource_arn=group.log_group_arn,
+        )
+        delivery = logs.CfnDelivery(
+            self,
+            "GatewayLogDelivery",
+            delivery_source_name=source.name,
+            delivery_destination_arn=destination.attr_arn,
+        )
+        delivery.node.add_dependency(source)
+
+
+def _tool(T, spec: dict):
+    schema = spec["inputSchema"]
+    return T.ToolDefinitionProperty(
+        name=spec["name"],
+        description=spec["description"],
+        input_schema=T.SchemaDefinitionProperty(
+            type=schema["type"],
+            properties={
+                name: T.SchemaDefinitionProperty(type=p["type"], description=p.get("description"))
+                for name, p in schema["properties"].items()
+            },
+            required=schema.get("required"),
+        ),
+    )
