@@ -1,0 +1,14 @@
+[
+  {"id": "valid", "text": "Claimant ID 12345678903 on file."},
+  {"id": "wrong_check_digit", "text": "Claimant ID 12345678901 on file."},
+  {"id": "phone", "text": "Call 12025550143 after noon."},
+  {"id": "account_26", "text": "Account 61109010140000071219812874 credited."},
+  {"id": "digits_10", "text": "Reference 1234567890 only."},
+  {"id": "digits_12", "text": "Reference 123456789031 only."},
+  {"id": "glued_letters", "text": "ID12345678903X was given."},
+  {"id": "json_string", "text": "{\"nationalId\": \"12345678903\"}"},
+  {"id": "two_in_line", "text": "IDs 12345678903 and 98765432106 match."},
+  {"id": "spaced", "text": "ID 123 456 789 03 as written."},
+  {"id": "token_new", "text": "Holder NATIONAL_ID_12345678-90123456 confirmed."},
+  {"id": "token_old", "text": "Holder NATIONAL_ID_a12345678903bcde confirmed."}
+]

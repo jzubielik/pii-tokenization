@@ -1,0 +1,58 @@
+{
+  "valid": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "wrong_check_digit": {
+    "NATIONAL_ID": [
+      "12345678901"
+    ]
+  },
+  "phone": {
+    "NATIONAL_ID": [
+      "12025550143"
+    ]
+  },
+  "account_26": {
+    "NATIONAL_ID": [
+      "61109010140",
+      "00007121981"
+    ]
+  },
+  "digits_10": {
+    "NATIONAL_ID": []
+  },
+  "digits_12": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "glued_letters": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "json_string": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "two_in_line": {
+    "NATIONAL_ID": [
+      "12345678903",
+      "98765432106"
+    ]
+  },
+  "spaced": {
+    "NATIONAL_ID": []
+  },
+  "token_new": {
+    "NATIONAL_ID": []
+  },
+  "token_old": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  }
+}
