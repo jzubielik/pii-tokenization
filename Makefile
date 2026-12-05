@@ -23,6 +23,7 @@ $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
 # LOGIN_SUFFIX (the random end of the environment's Cognito login domain).
 $(foreach v,$(PER_ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
 	$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),$(eval $(v) := $$($(v)_$(ENV))))))
+USER_NAME := $(if $(filter command line,$(origin USER)),$(USER))
 unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
 
 # Guards, at the start of every recipe that touches AWS; $(error ...) stops make before any command runs.
@@ -60,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users
+	preflight bootstrap unbootstrap key deploy users login
 
 image:
 	docker build -t $(IMAGE) .
@@ -159,3 +160,16 @@ deploy: build/agent/main.py
 users:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.users
+
+# Browser login of USER with PKCE (scripts/auth.py). Runs on the host, not in Docker: the
+# browser and the listener on localhost:8976 must be on the same machine; standard library
+# only. PRINT=1 prints the address instead of opening the browser (for a private window).
+login:
+	$(require_env)
+	$(if $(USER_NAME),,$(error USER is required for 'login', e.g. make login ENV=$(ENV) USER=adjuster))
+	@out() { aws cloudformation describe-stacks --profile $(PROFILE) --region $(REGION) \
+		--stack-name PiiToken-$(ENV)-Users --output text \
+		--query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue"; } && \
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --login-domain "$$(out LoginDomain)" \
+		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
+		--env $(ENV) --user $(USER_NAME) $(if $(PRINT),--print-url)
