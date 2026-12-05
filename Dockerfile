@@ -7,6 +7,7 @@ RUN apt-get update \
 RUN npm install -g aws-cdk@2.1149.0 && npm cache clean --force
 
 COPY requirements-dev.txt /tmp/requirements-dev.txt
+COPY agent/requirements.txt /tmp/agent/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
 
 WORKDIR /work

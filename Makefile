@@ -5,7 +5,7 @@ RUN := docker run --rm \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e RUFF_CACHE_DIR=/tmp/ruff \
 	-v $(CURDIR):/work:ro $(IMAGE)
 
-.PHONY: image lint test
+.PHONY: image lint test flow
 
 image:
 	docker build -t $(IMAGE) .
@@ -15,3 +15,6 @@ lint:
 
 test:
 	$(RUN) pytest -p no:cacheprovider -q
+
+flow:
+	$(RUN) python -m scripts.flow
