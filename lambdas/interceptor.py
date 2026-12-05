@@ -1,10 +1,17 @@
-"""Gateway REQUEST and RESPONSE interceptor for MCP targets.
+"""Gateway REQUEST and RESPONSE interceptor, for the Agent target (http events) and the tool
+targets (mcp events). The event body is never logged.
 
-Response: tool results get tokens in place of sensitive values; free-text fields are also
-masked by ApplyGuardrail. Request: tokens in tool arguments are replaced by their values.
-Only tools/call is transformed. The event body is never logged.
+Agent target: the question's identifiers become tokens before the agent sees it; tokens in
+the answer become values again. Cedar admits only adjusters to this target, before the
+request interceptor's output reaches it, so the function does not read the caller's token.
+
+Tool targets: tool results get tokens in place of sensitive values and free-text fields are
+masked by ApplyGuardrail; tokens in tool arguments are replaced by their values. Only
+tools/call is transformed.
 """
 
+import base64
+import binascii
 import json
 import logging
 import os
@@ -12,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from piitoken.tokenizer import Tokenizer
+from piitoken.vault import TOKEN as _TOKEN
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -19,51 +27,131 @@ logger.setLevel(logging.INFO)
 OUTPUT_VERSION = "1.0"
 WITHHELD = "Tool result withheld: free-text masking failed."
 REJECTED = "Tool call rejected: arguments could not be restored."
+MODES = {"model", "scripted"}
 
 
 def make_handler(tokenizer: Tokenizer) -> Callable[[dict, Any], dict]:
     def handler(event: dict, context: Any) -> dict:
-        mcp = event["mcp"]
-        body = mcp["gatewayRequest"]["body"]
-        is_call = body.get("method") == "tools/call"
         request_id = getattr(context, "aws_request_id", None)
-
-        if "gatewayResponse" in mcp:
-            response = mcp["gatewayResponse"]
-            new_body, count = response["body"], 0
-            if is_call:
-                try:
-                    new_body, count = tokenizer.tokenize(response["body"])
-                except Exception as exc:
-                    new_body = _tool_error(body.get("id"), WITHHELD)
-                    _log(request_id, "response", 0, error=type(exc).__name__)
-                else:
-                    _log(request_id, "response", count)
-            return _output(
-                "transformedGatewayResponse",
-                {"statusCode": response.get("statusCode", 200), "body": new_body},
-            )
-
-        if not is_call:
-            return _output("transformedGatewayRequest", {"body": body})
-        try:
-            new_body, count = tokenizer.detokenize(body)
-        except Exception as exc:
-            # A transformedGatewayResponse from the request interceptor answers the call
-            # at once; the tool is not invoked with tokens in place of values.
-            _log(request_id, "request", 0, error=type(exc).__name__)
-            return _output(
-                "transformedGatewayResponse",
-                {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
-            )
-        _log(request_id, "request", count)
-        return _output("transformedGatewayRequest", {"body": new_body})
+        if "http" in event:
+            return _agent_event(tokenizer, event["http"], request_id)
+        return _tool_event(tokenizer, event["mcp"], request_id)
 
     return handler
 
 
-def _output(key: str, value: dict) -> dict:
-    return {"interceptorOutputVersion": OUTPUT_VERSION, "mcp": {key: value}}
+def _agent_event(tokenizer: Tokenizer, http: dict, request_id: str | None) -> dict:
+    response = http.get("gatewayResponse")
+    if response is None:
+        return _agent_request(tokenizer, http["gatewayRequest"].get("body"), request_id)
+    return _agent_response(tokenizer, response, request_id)
+
+
+def _agent_request(tokenizer: Tokenizer, body: str | None, request_id: str | None) -> dict:
+    try:
+        request = json.loads(base64.b64decode(body or "", validate=True))
+    except (binascii.Error, ValueError):
+        return _agent_reply(request_id, 400, {"error": "body must be JSON"})
+    if not isinstance(request, dict) or not isinstance(request.get("prompt"), str):
+        return _agent_reply(request_id, 400, {"error": "field prompt (string) required"})
+    if request.setdefault("mode", "scripted") not in MODES:
+        return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(MODES)}"})
+
+    count = [0]
+
+    def substitute(kind: str, value: str) -> str:
+        count[0] += 1
+        return tokenizer.vault.tokenize(kind, value)
+
+    try:
+        request["prompt"] = tokenizer.identifiers.replace(request["prompt"], substitute)
+    except Exception as exc:
+        # The question must not reach the agent with identifiers left in it.
+        return _agent_reply(
+            request_id, 503, {"error": "tokenization unavailable"}, type(exc).__name__
+        )
+    _log(request_id, "agent-request", count[0])
+    return _output("http", "transformedGatewayRequest", {"body": _encode(request)})
+
+
+def _agent_response(tokenizer: Tokenizer, response: dict, request_id: str | None) -> dict:
+    unchanged = {"interceptorOutputVersion": OUTPUT_VERSION, "http": {}}
+    if response.get("statusCode") != 200 or response.get("body") is None:
+        return unchanged
+    try:
+        answer = json.loads(base64.b64decode(response["body"], validate=True))
+    except (binascii.Error, ValueError):
+        return unchanged
+    if not isinstance(answer, dict) or not isinstance(answer.get("answer"), str):
+        return unchanged
+    try:
+        count = len(_TOKEN.findall(answer["answer"]))
+        answer["answer"] = tokenizer.vault.detokenize(answer["answer"])
+    except Exception as exc:
+        return _agent_reply(request_id, 502, {"error": "answer unavailable"}, type(exc).__name__)
+    _log(request_id, "agent-response", count)
+    return _output(
+        "http",
+        "transformedGatewayResponse",
+        {"statusCode": 200, "contentType": "application/json", "body": _encode(answer)},
+    )
+
+
+def _agent_reply(request_id: str | None, status: int, body: dict, error: str | None = None) -> dict:
+    """Answers the caller at once; from the request interceptor this skips Policy and the
+    target."""
+    _log(request_id, "agent-reply", 0, error=error, status=status)
+    return _output(
+        "http",
+        "transformedGatewayResponse",
+        {"statusCode": status, "contentType": "application/json", "body": _encode(body)},
+    )
+
+
+def _encode(document: dict) -> str:
+    return base64.b64encode(json.dumps(document, ensure_ascii=False).encode()).decode()
+
+
+def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict:
+    body = mcp["gatewayRequest"]["body"]
+    is_call = body.get("method") == "tools/call"
+
+    if "gatewayResponse" in mcp:
+        response = mcp["gatewayResponse"]
+        new_body, count = response["body"], 0
+        if is_call:
+            try:
+                new_body, count = tokenizer.tokenize(response["body"])
+            except Exception as exc:
+                new_body = _tool_error(body.get("id"), WITHHELD)
+                _log(request_id, "tool-response", 0, error=type(exc).__name__)
+            else:
+                _log(request_id, "tool-response", count)
+        return _output(
+            "mcp",
+            "transformedGatewayResponse",
+            {"statusCode": response.get("statusCode", 200), "body": new_body},
+        )
+
+    if not is_call:
+        return _output("mcp", "transformedGatewayRequest", {"body": body})
+    try:
+        new_body, count = tokenizer.detokenize(body)
+    except Exception as exc:
+        # A transformedGatewayResponse from the request interceptor answers the call
+        # at once; the tool is not invoked with tokens in place of values.
+        _log(request_id, "tool-request", 0, error=type(exc).__name__)
+        return _output(
+            "mcp",
+            "transformedGatewayResponse",
+            {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
+        )
+    _log(request_id, "tool-request", count)
+    return _output("mcp", "transformedGatewayRequest", {"body": new_body})
+
+
+def _output(kind: str, key: str, value: dict) -> dict:
+    return {"interceptorOutputVersion": OUTPUT_VERSION, kind: {key: value}}
 
 
 def _tool_error(rpc_id: Any, message: str) -> dict:
@@ -74,8 +162,20 @@ def _tool_error(rpc_id: Any, message: str) -> dict:
     }
 
 
-def _log(request_id: str | None, direction: str, count: int, error: str | None = None) -> None:
-    record = {"requestId": request_id, "direction": direction, "replacements": count}
+def _log(
+    request_id: str | None,
+    direction: str,
+    count: int,
+    error: str | None = None,
+    status: int | None = None,
+) -> None:
+    record: dict[str, Any] = {
+        "requestId": request_id,
+        "direction": direction,
+        "replacements": count,
+    }
+    if status is not None:
+        record["status"] = status
     if error:
         record["error"] = error
     logger.info(json.dumps(record))

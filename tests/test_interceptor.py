@@ -151,7 +151,7 @@ def test_logs_contain_no_plain_values(handler, vault, caplog):
     assert not [v for v in PLAIN if v in caplog.text]
     assert json.loads(caplog.records[0].getMessage()) == {
         "requestId": "req-1",
-        "direction": "response",
+        "direction": "tool-response",
         "replacements": 3,
     }
 

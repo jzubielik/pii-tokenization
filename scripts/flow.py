@@ -1,6 +1,9 @@
-"""Runs the whole chain in one process: application gateway, Strands agent with the
-scripted model, a stand-in for AgentCore Gateway with the real interceptor, and the
-tools function. Prints every hop and who received plain values.
+"""Runs the whole chain in one process: a stand-in for AgentCore Gateway with the real
+interceptor (Agent target and tool targets), a Strands agent with the scripted model, and
+the tools function. Prints every hop and who received plain values.
+
+Cedar and the token exchange are not part of this run: they decide who may call, not what
+the data looks like on each hop.
 
 ApplyGuardrail is replaced by a local stand-in that masks any 11-digit run left after
 tokenization as {PHONE}; on AWS the real guardrail does this.
@@ -17,14 +20,14 @@ from strands import Agent
 from strands.tools.tools import PythonAgentTool
 
 from agent.scripted_model import ScriptedModel
-from lambdas import app_gateway, interceptor, tools
+from lambdas import interceptor, tools
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
-PARTIES = ["user", "app-gateway", "agent", "model", "Gateway", "tools"]
+PARTIES = ["user", "Gateway", "agent", "model", "tools"]
 
 
 class Hops:
@@ -53,13 +56,41 @@ class RecordingModel(ScriptedModel):
 
 
 class LocalGateway:
-    """Does what AgentCore Gateway does for one tools/call: request interceptor, target
-    Lambda, response interceptor."""
+    """Does what AgentCore Gateway does with the interceptor: for the Agent target (ask) and
+    for one tools/call (call), request interceptor, target, response interceptor."""
 
     def __init__(self, handler: Any, hops: Hops) -> None:
         self.handler = handler
         self.hops = hops
         self.rpc_id = 0
+
+    def ask(self, prompt: str, run_agent: Any) -> tuple[int, dict]:
+        self.hops.add("user", "Gateway", prompt)
+        http = {
+            "gatewayRequest": {
+                "path": "/Agent/invocations",
+                "httpMethod": "POST",
+                "body": _encode({"prompt": prompt}),
+            }
+        }
+        out = self.handler({"interceptorInputVersion": "1.0", "http": http}, None)["http"]
+        if "transformedGatewayResponse" in out:
+            return _reply(out["transformedGatewayResponse"])
+
+        request = _decode(out["transformedGatewayRequest"]["body"])
+        self.hops.add("Gateway", "agent", request["prompt"])
+        answer = run_agent(request["prompt"])
+        self.hops.add("agent", "Gateway", answer)
+
+        http["gatewayResponse"] = {
+            "statusCode": 200,
+            "body": _encode({"answer": answer}),
+            "contentType": "application/json",
+        }
+        out = self.handler({"interceptorInputVersion": "1.0", "http": http}, None)["http"]
+        status, body = _reply(out["transformedGatewayResponse"])
+        self.hops.add("Gateway", "user", body.get("answer", body))
+        return status, body
 
     def call(self, name: str, arguments: dict) -> dict:
         self.rpc_id += 1
@@ -124,40 +155,34 @@ def local_guardrail(text: str) -> str:
     return re.sub(r"(?<![0-9])[0-9]{11}(?![0-9])", "{PHONE}", text)
 
 
-def jwt(claims: dict) -> str:
-    def part(data: dict) -> str:
-        return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b"=").decode()
+def _encode(document: dict) -> str:
+    return base64.b64encode(json.dumps(document).encode()).decode()
 
-    return f"{part({'alg': 'none'})}.{part(claims)}.local"
+
+def _decode(body: str) -> dict:
+    return json.loads(base64.b64decode(body))
+
+
+def _reply(response: dict) -> tuple[int, dict]:
+    return response["statusCode"], _decode(response["body"])
 
 
 def run() -> tuple[Hops, str]:
     hops = Hops()
-    identifiers = Identifiers.load()
     vault = Vault(b"local-flow-key-0123456789abcdef!", MemoryStore())
-    tokenizer = Tokenizer(identifiers, vault, local_guardrail)
+    tokenizer = Tokenizer(Identifiers.load(), vault, local_guardrail)
     gateway = LocalGateway(interceptor.make_handler(tokenizer), hops)
 
-    def invoke_agent(question: str, token: str, mode: str) -> str:
-        hops.add("app-gateway", "agent", question)
+    def run_agent(prompt: str) -> str:
         agent = Agent(
             model=RecordingModel(hops), tools=gateway_tools(gateway), callback_handler=None
         )
-        answer = str(agent(question)).strip()
-        hops.add("agent", "app-gateway", answer)
-        return answer
+        return str(agent(prompt)).strip()
 
-    handler = app_gateway.make_handler(identifiers, vault, invoke_agent)
-    token = jwt({"sub": "local-adjuster", "cognito:groups": ["adjusters"]})
-    event = {
-        "headers": {"authorization": f"Bearer {token}"},
-        "body": json.dumps({"question": QUESTION}),
-    }
-    hops.add("user", "app-gateway", QUESTION)
-    response = handler(event, None)
-    answer = json.loads(response["body"])["answer"]
-    hops.add("app-gateway", "user", answer)
-    return hops, answer
+    status, body = gateway.ask(QUESTION, run_agent)
+    if status != 200:
+        raise RuntimeError(f"Agent target answered {status}: {body}")
+    return hops, body["answer"]
 
 
 def main() -> int:

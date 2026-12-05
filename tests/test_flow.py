@@ -34,7 +34,7 @@ def text(events):
 def test_flow_keeps_plain_values_away_from_agent_and_model():
     hops, answer = run()
     assert len(hops.rows) == 18
-    assert hops.plain_receivers() == {"user", "app-gateway", "Gateway", "tools"}
+    assert hops.plain_receivers() == {"user", "Gateway", "tools"}
     assert answer == "Jane Doe holds POL-77. Claim CLM-1001 is theirs."
 
 
