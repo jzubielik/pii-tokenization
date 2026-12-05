@@ -13,11 +13,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 LAMBDA_PACKAGES = {"piitoken", "lambdas"}
 
-# Only the two packages the functions import go into the bundle.
-LAMBDA_CODE = lambda_.Code.from_asset(
-    str(ROOT),
-    exclude=[p.name for p in ROOT.iterdir() if p.name not in LAMBDA_PACKAGES] + ["**/__pycache__"],
-)
+
+def lambda_code() -> lambda_.Code:
+    """Only the two packages the functions import. A Code instance belongs to one stack, so
+    each stack gets its own."""
+    return lambda_.Code.from_asset(
+        str(ROOT),
+        exclude=[p.name for p in ROOT.iterdir() if p.name not in LAMBDA_PACKAGES]
+        + ["**/__pycache__", "*.pyc"],
+    )
 
 
 class VaultStack(Stack):
@@ -34,6 +38,7 @@ class VaultStack(Stack):
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        self.code = lambda_code()
 
         self.table = dynamodb.TableV2(
             self,
@@ -131,7 +136,7 @@ class VaultStack(Stack):
             runtime=lambda_.Runtime.PYTHON_3_13,
             architecture=lambda_.Architecture.ARM_64,
             handler=handler,
-            code=LAMBDA_CODE,
+            code=self.code,
             role=role,
             log_group=group,
             timeout=timeout,
