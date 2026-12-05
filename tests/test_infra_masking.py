@@ -1,0 +1,57 @@
+import json
+
+import pytest
+from aws_cdk import App
+from aws_cdk.assertions import Match, Template
+
+from infra.config import identifier_patterns
+from infra.stacks.masking import MaskingStack
+
+
+@pytest.fixture(scope="module")
+def template() -> Template:
+    return Template.from_stack(MaskingStack(App(), "PiiTokenMasking"))
+
+
+def test_guardrail_patterns_come_from_identifiers(template):
+    regexes = [
+        {"Name": p["name"], "Pattern": p["regex"], "Action": "ANONYMIZE"}
+        for p in identifier_patterns()
+    ]
+    template.has_resource_properties(
+        "AWS::Bedrock::Guardrail",
+        {
+            "SensitiveInformationPolicyConfig": {
+                "RegexesConfig": regexes,
+                "PiiEntitiesConfig": [
+                    {"Type": t, "Action": "ANONYMIZE"}
+                    for t in ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+                ],
+            }
+        },
+    )
+    template.resource_count_is("AWS::Bedrock::GuardrailVersion", 1)
+
+
+def test_probe_group_masks_the_same_patterns(template):
+    [group] = template.find_resources("AWS::Logs::LogGroup").values()
+    props = group["Properties"]
+    assert props["RetentionInDays"] == 1
+    assert group["DeletionPolicy"] == "Delete"
+    policy = json.dumps(props["DataProtectionPolicy"])
+    for p in identifier_patterns():
+        assert p["regex"] in policy
+
+
+def test_probe_role_is_narrow(template):
+    [policy] = template.find_resources("AWS::IAM::Policy").values()
+    statements = policy["Properties"]["PolicyDocument"]["Statement"]
+    assert sorted(s["Action"] for s in statements) == [
+        "bedrock:ApplyGuardrail",
+        "logs:PutLogEvents",
+    ]
+    assert all(s["Resource"] != "*" for s in statements)
+    template.has_resource_properties("AWS::IAM::Role", {"RoleName": "pii-token-probe"})
+    template.has_resource_properties(
+        "AWS::Logs::LogStream", {"LogStreamName": Match.exact("probe")}
+    )

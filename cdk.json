@@ -1,0 +1,4 @@
+{
+  "app": "python3 -m infra.app",
+  "output": "cdk.out"
+}
