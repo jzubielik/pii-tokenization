@@ -1,0 +1,140 @@
+from pathlib import Path
+
+from aws_cdk import ArnFormat, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_logs as logs
+from constructs import Construct
+
+from infra.config import KEY_PARAMETER, VAULT_TABLE
+
+ROOT = Path(__file__).resolve().parents[2]
+
+LAMBDA_PACKAGES = {"piitoken", "lambdas"}
+
+# Only the two packages the functions import go into the bundle.
+LAMBDA_CODE = lambda_.Code.from_asset(
+    str(ROOT),
+    exclude=[p.name for p in ROOT.iterdir() if p.name not in LAMBDA_PACKAGES] + ["**/__pycache__"],
+)
+
+
+class VaultStack(Stack):
+    """Token vault and the two Lambda functions behind the gateway."""
+
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        guardrail_arn: str,
+        guardrail_id: str,
+        guardrail_version: str,
+        **kwargs,
+    ) -> None:
+        super().__init__(scope, construct_id, **kwargs)
+
+        self.table = dynamodb.TableV2(
+            self,
+            "Vault",
+            table_name=VAULT_TABLE,
+            partition_key=dynamodb.Attribute(name="token", type=dynamodb.AttributeType.STRING),
+            billing=dynamodb.Billing.on_demand(),
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=False
+            ),
+            deletion_protection=False,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+
+        self.interceptor = self._function(
+            "Interceptor",
+            "pii-token-interceptor",
+            "lambdas.interceptor.lambda_handler",
+            timeout=Duration.seconds(15),
+            environment={
+                "KEY_PARAMETER": KEY_PARAMETER,
+                "VAULT_TABLE": VAULT_TABLE,
+                "GUARDRAIL_ID": guardrail_id,
+                "GUARDRAIL_VERSION": guardrail_version,
+            },
+        )
+        role = self.interceptor.role
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["ssm:GetParameter"],
+                resources=[
+                    self.format_arn(
+                        service="ssm",
+                        resource="parameter",
+                        resource_name=KEY_PARAMETER.lstrip("/"),
+                    )
+                ],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:BatchGetItem"],
+                resources=[self.table.table_arn],
+            )
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
+        )
+
+        self.tools = self._function(
+            "Tools", "pii-token-tools", "lambdas.tools.lambda_handler", timeout=Duration.seconds(5)
+        )
+
+    def _function(
+        self,
+        construct_id: str,
+        name: str,
+        handler: str,
+        *,
+        timeout: Duration,
+        environment: dict[str, str] | None = None,
+    ) -> lambda_.Function:
+        # Own role and log group: no managed policy with Resource "*", and the group is
+        # part of the stack, so it goes away with it.
+        group = logs.LogGroup(
+            self,
+            f"{construct_id}Logs",
+            log_group_name=f"/aws/lambda/{name}",
+            retention=logs.RetentionDays.ONE_DAY,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        role = iam.Role(
+            self,
+            f"{construct_id}Role",
+            role_name=name,
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                resources=[
+                    self.format_arn(
+                        service="logs",
+                        resource="log-group",
+                        resource_name=f"/aws/lambda/{name}:log-stream:*",
+                        arn_format=ArnFormat.COLON_RESOURCE_NAME,
+                    )
+                ],
+            )
+        )
+        return lambda_.Function(
+            self,
+            construct_id,
+            function_name=name,
+            runtime=lambda_.Runtime.PYTHON_3_13,
+            architecture=lambda_.Architecture.ARM_64,
+            handler=handler,
+            code=LAMBDA_CODE,
+            role=role,
+            log_group=group,
+            timeout=timeout,
+            memory_size=256,
+            environment=environment,
+        )

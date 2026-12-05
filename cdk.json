@@ -1,4 +1,7 @@
 {
   "app": "python3 -m infra.app",
-  "output": "cdk.out"
+  "output": "cdk.out",
+  "context": {
+    "@aws-cdk/core:defaultCrossStackReferences": "strong"
+  }
 }

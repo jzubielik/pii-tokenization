@@ -1,0 +1,4 @@
+# W3005: CDK's lambda.Function adds DependsOn on its role next to the GetAtt that already
+# implies it. The DependsOn on the role's policy, which matters, is not affected.
+ignore_checks:
+  - W3005
