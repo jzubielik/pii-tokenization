@@ -5,6 +5,9 @@ import json
 from piitoken.identifiers import DEFAULT_CONFIG
 
 REQUIRED_GROUP = "adjusters"
+# The model the agent uses; how it is reached depends on the Region
+# (scripts/model_route.py).
+MODEL = "amazon.nova-micro-v1:0"
 PROBE_STREAM = "probe"
 CALLBACK_URL = "http://localhost:8976/callback"
 

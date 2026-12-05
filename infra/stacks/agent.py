@@ -9,7 +9,6 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
-from agent.app import MODEL_ID
 from infra.config import REQUIRED_GROUP
 from infra.naming import Names
 from infra.stacks.masking import data_protection_policy
@@ -37,6 +36,26 @@ def agent_policy(gateway_arn: str, login_client_id: str, audience_external: str)
     )
 
 
+INVOKE = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+
+
+def model_statements(model_route: dict) -> list[iam.PolicyStatement]:
+    """Model access for the route scripts/model_route.py found in the Region: the model itself,
+    or the geographic profile plus the model in every destination Region, only through that
+    profile (Bedrock guide, geographic cross-Region inference)."""
+    profile = model_route.get("profileArn")
+    if not profile:
+        return [iam.PolicyStatement(actions=INVOKE, resources=model_route["modelArns"])]
+    return [
+        iam.PolicyStatement(actions=INVOKE, resources=[profile]),
+        iam.PolicyStatement(
+            actions=INVOKE,
+            resources=model_route["modelArns"],
+            conditions={"StringEquals": {"bedrock:InferenceProfileArn": profile}},
+        ),
+    ]
+
+
 class AgentStack(Stack):
     """Memory, the Runtime reachable only through the gateway, the Agent target with token
     exchange and its Policy rule, the model invocation log and the reader roles."""
@@ -60,12 +79,14 @@ class AgentStack(Stack):
         guardrail_arn: str,
         guardrail_id: str,
         guardrail_version: str,
+        model_route: dict,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         if not (PACKAGE / "main.py").exists():
             raise FileNotFoundError("build/agent is missing: run make agent-package first")
         self.n = n
+        self.model_route = model_route
 
         self.memory = agentcore.Memory(
             self,
@@ -94,6 +115,7 @@ class AgentStack(Stack):
             environment_variables={
                 "GATEWAY_URL": gateway_url,
                 "MEMORY_ID": self.memory.memory_id,
+                "MODEL_ID": model_route["modelId"],
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
                 "UNIFIED_TRACES_DESTINATION_ENABLED": "true",
@@ -147,19 +169,8 @@ class AgentStack(Stack):
 
     def _grant_agent(self, guardrail_arn: str) -> None:
         self.memory.grant_write(self.runtime)
-        self.runtime.add_to_role_policy(
-            iam.PolicyStatement(
-                actions=["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-                resources=[
-                    self.format_arn(
-                        service="bedrock",
-                        account="",
-                        resource="foundation-model",
-                        resource_name=MODEL_ID,
-                    )
-                ],
-            )
-        )
+        for statement in model_statements(self.model_route):
+            self.runtime.add_to_role_policy(statement)
         self.runtime.add_to_role_policy(
             iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
         )

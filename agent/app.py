@@ -20,8 +20,6 @@ from agent.scripted_model import ScriptedModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_ID = "amazon.nova-micro-v1:0"
-
 
 def bearer(headers: dict) -> str:
     """The token the gateway sent; the Runtime's authorizer has verified it."""
@@ -66,7 +64,8 @@ def make_model(mode: str) -> Any:
         from strands.models.bedrock import BedrockModel
 
         return BedrockModel(
-            model_id=MODEL_ID,
+            # In-Region model or geographic profile, chosen for the Region at deploy time.
+            model_id=os.environ["MODEL_ID"],
             guardrail_id=os.environ["GUARDRAIL_ID"],
             guardrail_version=os.environ["GUARDRAIL_VERSION"],
             streaming=False,

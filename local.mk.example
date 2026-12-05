@@ -1,7 +1,7 @@
 # Copy to local.mk (gitignored) and fill in. Targets that touch AWS read these; ENV is given
 # on the command line only: make whoami ENV=dev
 PROFILE = <aws-cli-profile>
-REGION = us-east-1
+REGION = <aws-region, e.g. us-east-2>
 # One pair per environment. The suffix: openssl rand -hex 4 (once; it ends the public login
 # domain, so the account id is not in it).
 ACCOUNT_dev = <12-digit-account-id>

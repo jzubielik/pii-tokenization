@@ -1,11 +1,25 @@
+import json
+
 import pytest
 
-# A test environment: the values only have to pass the naming rules.
+# A test environment: the values only have to pass the naming rules. The model route has the
+# geographic-profile shape, the stricter of the two (scripts/model_route.py).
+PROFILE_ARN = "arn:aws:bedrock:us-east-2:123456789012:inference-profile/us.test-model"
 TEST_CONTEXT = {
     "env": "test",
     "account": "123456789012",
-    "region": "us-east-1",
+    "region": "us-east-2",
     "loginSuffix": "0a1b2c3d",
+    "modelRoute": json.dumps(
+        {
+            "modelId": "us.test-model",
+            "profileArn": PROFILE_ARN,
+            "modelArns": [
+                f"arn:aws:bedrock:{region}::foundation-model/test-model"
+                for region in ("us-east-1", "us-east-2", "us-west-2")
+            ],
+        }
+    ),
 }
 
 

@@ -118,3 +118,22 @@ def test_invocation_log_and_alarm(t):
     alarm = one(t, "AWS::CloudWatch::Alarm")["Properties"]
     assert alarm["MetricName"] == "LogEventsWithFindings"
     assert "AlarmActions" not in alarm
+
+
+def test_model_access_follows_the_route(t):
+    statements = [
+        s
+        for p in t.find_resources("AWS::IAM::Policy").values()
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+        if "bedrock:InvokeModel" in json.dumps(s["Action"])
+    ]
+    profile = [
+        s for s in statements if "inference-profile/us.test-model" in json.dumps(s["Resource"])
+    ]
+    models = [s for s in statements if "foundation-model/test-model" in json.dumps(s["Resource"])]
+    assert len(profile) == 1 and "Condition" not in profile[0]
+    [model] = models
+    assert len(model["Resource"]) == 3
+    assert "bedrock:InferenceProfileArn" in json.dumps(model["Condition"])
+    runtime = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]
+    assert runtime["EnvironmentVariables"]["MODEL_ID"] == "us.test-model"

@@ -49,11 +49,13 @@ AWS_RUN = $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-v $(HOME)/.aws:/tmp/.aws:ro -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
-cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4)
-# `make synth` checks the templates without an account: a fixed check environment.
-CHECK_CONTEXT := $(call cdk_context,check,000000000000,us-east-1,00000000)
+cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 'modelRoute=$(5)'
+# `make synth` checks the templates without an account or a Region: placeholder values that
+# only pass the naming rules; a deploy passes REGION and the route found there.
+CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
+CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
-.PHONY: image lint test flow synth agent-package regex-ref whoami
+.PHONY: image lint test flow synth agent-package regex-ref whoami model-route
 
 image:
 	docker build -t $(IMAGE) .
@@ -72,7 +74,8 @@ flow:
 synth: build/agent/main.py
 	mkdir -p cdk.out
 	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
-		sh -c 'cdk synth --quiet --no-notices $(CHECK_CONTEXT) && cfn-lint cdk.out/*.template.json'
+		cdk synth --quiet --no-notices $(CHECK_CONTEXT)
+	$(RUN) sh -c 'cfn-lint cdk.out/*.template.json'
 
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a
@@ -108,3 +111,9 @@ whoami:
 	@$(AWS_RUN) sh -c 'actual=$$(aws sts get-caller-identity --query Account --output text) && \
 		if [ "$$actual" = "$(ACCOUNT)" ]; then echo "account check: the profile is ACCOUNT_$(ENV)"; \
 		else echo "error: profile $(PROFILE) is not ACCOUNT_$(ENV); nothing done" >&2; exit 1; fi'
+
+# How the agent reaches the model in REGION (read-only): in-Region or a geographic profile,
+# with the destination Regions the account reports. A deploy passes this as modelRoute.
+model-route:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.model_route

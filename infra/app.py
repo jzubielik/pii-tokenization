@@ -1,5 +1,8 @@
-"""The CDK app of one environment. make passes the environment, account, region and login
-suffix as context (-c env=... -c account=... -c region=... -c loginSuffix=...)."""
+"""The CDK app of one environment. make passes the environment, account, Region, login suffix
+and the model route found in that Region as context (-c env=... -c account=... -c region=...
+-c loginSuffix=... -c modelRoute=<json>)."""
+
+import json
 
 from aws_cdk import App, DefaultStackSynthesizer, Environment, Tags
 
@@ -10,7 +13,16 @@ from infra.stacks.masking import MaskingStack
 from infra.stacks.users import UsersStack
 from infra.stacks.vault import VaultStack
 
-REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix")
+REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute")
+
+
+def model_route(app: App) -> dict:
+    """How the agent reaches the model in this Region (scripts/model_route.py)."""
+    value = app.node.try_get_context("modelRoute")
+    route = json.loads(value) if isinstance(value, str) else value
+    if not route.get("modelId") or not route.get("modelArns"):
+        raise ValueError("modelRoute needs modelId and modelArns")
+    return route
 
 
 def environment(app: App) -> Names:
@@ -70,6 +82,7 @@ def build(context: dict | None = None) -> App:
         guardrail_arn=masking.guardrail.attr_guardrail_arn,
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=masking.version.attr_version,
+        model_route=model_route(app),
     )
     Tags.of(app).add("project", PROJECT)
     Tags.of(app).add("env", n.env)
