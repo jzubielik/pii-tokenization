@@ -60,7 +60,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy
+	preflight bootstrap unbootstrap key deploy users
 
 image:
 	docker build -t $(IMAGE) .
@@ -153,3 +153,9 @@ key:
 deploy: build/agent/main.py
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy
+
+# adjuster (in the group) and intern with permanent passwords shown once (scripts/users.py);
+# an existing user gets a new password.
+users:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.users
