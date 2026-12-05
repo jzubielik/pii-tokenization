@@ -224,19 +224,50 @@ class GatewayStack(Stack):
     def _application_logs(self) -> None:
         """APPLICATION_LOGS (requestBody, responseBody) to a group with the stack's lifetime,
         retention one day and the data protection policy."""
+        group_name = Fn.join(
+            "",
+            [
+                "/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/",
+                self.gateway.attr_gateway_identifier,
+            ],
+        )
         group = logs.LogGroup(
             self,
             "GatewayLogs",
-            log_group_name=Fn.join(
-                "",
-                [
-                    "/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/",
-                    self.gateway.attr_gateway_identifier,
-                ],
-            ),
+            log_group_name=group_name,
             retention=logs.RetentionDays.ONE_DAY,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
+        )
+        # The log delivery service writes to this group only. With the policy in the template,
+        # creating the delivery needs logs:CreateLogDelivery alone; otherwise AWS writes it and
+        # the deployer needs PutResourcePolicy on every log group of the account
+        # (CloudWatch Logs guide, "Logs sent to CloudWatch Logs"). The ARN is built from the
+        # name: the group's own Arn would be a circular reference.
+        streams = Fn.join(
+            "",
+            [f"arn:{self.partition}:logs:{self.region}:{self.account}:log-group:", group_name,
+             ":log-stream:*"],
+        )  # fmt: skip
+        account_logs = f"arn:{self.partition}:logs:{self.region}:{self.account}:*"
+        group.node.default_child.add_property_override(
+            "ResourcePolicyDocument",
+            {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Sid": "AWSLogDeliveryWrite",
+                        "Effect": "Allow",
+                        "Principal": {"Service": "delivery.logs.amazonaws.com"},
+                        "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+                        "Resource": streams,
+                        "Condition": {
+                            "StringEquals": {"aws:SourceAccount": self.account},
+                            "ArnLike": {"aws:SourceArn": account_logs},
+                        },
+                    }
+                ],
+            },
         )
         self.log_group_name = group.log_group_name
         source = logs.CfnDeliverySource(

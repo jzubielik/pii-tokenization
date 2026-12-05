@@ -123,7 +123,10 @@ Resources:
             Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:DescribeLogGroups, logs:PutRetentionPolicy,
                      logs:DeleteRetentionPolicy, logs:PutDataProtectionPolicy, logs:GetDataProtectionPolicy,
                      logs:DeleteDataProtectionPolicy, logs:CreateLogStream, logs:DeleteLogStream,
-                     logs:DescribeLogStreams, logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
+                     logs:DescribeLogStreams, logs:TagResource, logs:UntagResource, logs:ListTagsForResource,
+                     logs:PutResourcePolicy, logs:DeleteResourcePolicy]
+            # PutResourcePolicy/DeleteResourcePolicy: the Gateway log group's own policy
+            # (ResourcePolicyDocument, handler of AWS::Logs::LogGroup), on these groups only.
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-*
@@ -244,13 +247,19 @@ Resources:
               StringEquals:
                 aws:RequestTag/project: pii-tokenization
           - Sid: Gateway
-            # Target actions are authorized on the gateway (IAM service reference).
+            # Target actions are authorized on the gateway (IAM service reference), and so is
+            # ManageResourceScopedPolicy for a Cedar policy scoped to the gateway
+            # (AccessDenied on CreatePolicy, first deploy of the Gateway stack, 2026-12-05).
+            # ListGatewayTargets and InvokeGateway: CreatePolicy validates the Cedar actions
+            # against the gateway with the caller's role (AgentCore guide, policy-permissions).
             Effect: Allow
             Action: [bedrock-agentcore:GetGateway, bedrock-agentcore:UpdateGateway, bedrock-agentcore:DeleteGateway,
                      bedrock-agentcore:SynchronizeGatewayTargets,
                      bedrock-agentcore:CreateGatewayTarget, bedrock-agentcore:GetGatewayTarget,
                      bedrock-agentcore:UpdateGatewayTarget, bedrock-agentcore:DeleteGatewayTarget,
                      bedrock-agentcore:AllowVendedLogDeliveryForResource,
+                     bedrock-agentcore:ManageResourceScopedPolicy,
+                     bedrock-agentcore:ListGatewayTargets, bedrock-agentcore:InvokeGateway,
                      bedrock-agentcore:TagResource, bedrock-agentcore:UntagResource,
                      bedrock-agentcore:ListTagsForResource]
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/pii-token-*
@@ -313,13 +322,26 @@ Resources:
                      logs:PutDeliveryDestination, logs:GetDeliveryDestination, logs:DeleteDeliveryDestination,
                      logs:PutDeliveryDestinationPolicy, logs:GetDeliveryDestinationPolicy,
                      logs:DeleteDeliveryDestinationPolicy,
-                     logs:CreateDelivery, logs:GetDelivery, logs:DeleteDelivery, logs:DescribeDeliveries,
+                     logs:CreateDelivery, logs:GetDelivery, logs:DeleteDelivery,
                      logs:UpdateDeliveryConfiguration,
                      logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery-source:pii-token-*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery-destination:pii-token-*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery:*
+          - Sid: LogDeliveryCreate
+            # With the destination group's resource policy in the template, creating a delivery
+            # to CloudWatch Logs needs CreateLogDelivery only (CloudWatch Logs guide, "Logs sent
+            # to CloudWatch Logs"); it has no resource type (IAM service reference).
+            Effect: Allow
+            Action: logs:CreateLogDelivery
+            Resource: "*"
+          - Sid: LogDeliveryList
+            # DescribeDeliveries has no resource type (IAM service reference; AccessDenied on
+            # the AWS::Logs::Delivery create, 2026-12-06).
+            Effect: Allow
+            Action: logs:DescribeDeliveries
+            Resource: "*"
 
 Outputs:
   ExecutionPolicyArn:
