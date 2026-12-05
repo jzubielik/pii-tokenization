@@ -1,11 +1,59 @@
+# pii-tokenization. Local targets need nothing but Docker. Targets that touch AWS (aws-*)
+# need ENV (an environment name, e.g. dev) on the command line, and PROFILE, REGION,
+# ACCOUNT_<env> and LOGIN_SUFFIX_<env> on the command line or in local.mk (gitignored; copy
+# local.mk.example): make whoami ENV=dev
+
 IMAGE := pii-tokenization-tools
 
-RUN := docker run --rm \
+# ---- Operator settings -----------------------------------------
+# Settings come from the make command line or from local.mk, never from the shell environment:
+# a shell variable named ENV, PROFILE, REGION or ACCOUNT, common in other tooling, must never
+# pick the target account.
+-include local.mk
+
+ENV_ORIGIN := $(origin ENV)
+ifneq ($(ENV_ORIGIN),command line)
+ENV :=
+endif
+CONFIG_VARS := PROFILE REGION ACCOUNT LOGIN_SUFFIX
+PER_ENV_VARS := ACCOUNT LOGIN_SUFFIX
+SHELL_CONFIG := $(strip $(foreach v,$(CONFIG_VARS),$(if $(filter environment%,$(origin $(v))),$(v))))
+$(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
+# ACCOUNT := ACCOUNT_<env> from local.mk unless ACCOUNT is on the command line; the same for
+# LOGIN_SUFFIX (the random end of the environment's Cognito login domain).
+$(foreach v,$(PER_ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
+	$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),$(eval $(v) := $$($(v)_$(ENV))))))
+unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
+
+# Guards, at the start of every aws-* recipe; $(error ...) stops make before any command runs.
+require_env = $(if $(filter environment%,$(ENV_ORIGIN)),$(error ENV comes from your shell \
+	environment; '$@' accepts ENV only on the make command line, e.g. make $@ ENV=dev))\
+	$(if $(ENV),,$(error ENV is required for '$@', e.g. make $@ ENV=dev))\
+	$(if $(shell printf '%s' '$(ENV)' | grep -Ex '[a-z][a-z0-9]*(-[a-z0-9]+)*' | grep -Ex '.{1,15}'),,\
+	$(error invalid ENV '$(ENV)': lowercase letters and digits with single inner hyphens, \
+	starting with a letter, at most 15 characters (infra/naming.py)))\
+	$(if $(SHELL_CONFIG),$(error $(SHELL_CONFIG) set only in your shell environment; '$@' takes \
+	them only from the make command line or local.mk))\
+	$(foreach v,$(CONFIG_VARS),$(if $($(v)),,$(error $(v) is required for '$@' (ENV=$(ENV)): \
+	set it in local.mk (cp local.mk.example local.mk) or on the command line)))
+
+# ---- Containers ----------------------------------------------------------------------------
+DOCKER := docker run --rm \
 	--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e RUFF_CACHE_DIR=/tmp/ruff \
-	-v $(CURDIR):/work:ro $(IMAGE)
+	-e CDK_DISABLE_CLI_TELEMETRY=true
+RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
+# AWS targets: the profile and region by name, ~/.aws read-only (SSO cache; renew with
+# aws sso login on the host).
+AWS_RUN = $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
+	-v $(HOME)/.aws:/tmp/.aws:ro -v $(CURDIR):/work:ro $(IMAGE)
 
-.PHONY: image lint test flow synth agent-package regex-ref
+# Context of the CDK app (infra/app.py).
+cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4)
+# `make synth` checks the templates without an account: a fixed check environment.
+CHECK_CONTEXT := $(call cdk_context,check,000000000000,us-east-1,00000000)
+
+.PHONY: image lint test flow synth agent-package regex-ref whoami
 
 image:
 	docker build -t $(IMAGE) .
@@ -23,11 +71,8 @@ flow:
 # cdk.out is the only writable mount; no AWS credentials are passed, synth needs none.
 synth: build/agent/main.py
 	mkdir -p cdk.out
-	docker run --rm \
-		--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
-		-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e CDK_DISABLE_CLI_TELEMETRY=true \
-		-v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
-		sh -c 'cdk synth --quiet --no-notices && cfn-lint cdk.out/*.template.json'
+	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
+		sh -c 'cdk synth --quiet --no-notices $(CHECK_CONTEXT) && cfn-lint cdk.out/*.template.json'
 
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a
@@ -37,10 +82,7 @@ agent-package: build/agent/main.py
 # Rebuilt only when the agent code or its pinned dependencies change.
 build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent/scripted_model.py agent/entry.py
 	mkdir -p build
-	docker run --rm \
-		--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
-		-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
-		-v $(CURDIR):/work:ro -v $(CURDIR)/build:/work/build $(IMAGE) \
+	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/build:/work/build $(IMAGE) \
 		sh -c 'set -e; rm -rf build/agent; \
 			pip install --quiet --no-cache-dir --no-compile --target build/agent \
 				--platform manylinux2014_aarch64 --implementation cp --python-version 3.13 \
@@ -54,8 +96,15 @@ build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent
 
 # tests/data is mounted read-write for this target only.
 regex-ref:
-	docker run --rm \
-		--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
-		-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
-		-v $(CURDIR):/work:ro -v $(CURDIR)/tests/data:/work/tests/data $(IMAGE) \
+	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/tests/data:/work/tests/data $(IMAGE) \
 		python -m scripts.regex_ref
+
+# ---- AWS -----------------------------------------------------------------------------------
+# Who and where: the settings in effect and a check that the profile's account is ACCOUNT_<env>.
+# Every other aws-* target starts with the same check.
+whoami:
+	$(require_env)
+	@echo "ENV=$(ENV) PROFILE=$(PROFILE) REGION=$(REGION) ACCOUNT=<set> LOGIN_SUFFIX=<set>"
+	@$(AWS_RUN) sh -c 'actual=$$(aws sts get-caller-identity --query Account --output text) && \
+		if [ "$$actual" = "$(ACCOUNT)" ]; then echo "account check: the profile is ACCOUNT_$(ENV)"; \
+		else echo "error: profile $(PROFILE) is not ACCOUNT_$(ENV); nothing done" >&2; exit 1; fi'

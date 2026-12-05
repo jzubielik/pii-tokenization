@@ -5,12 +5,16 @@ from aws_cdk import App
 from aws_cdk.assertions import Match, Template
 
 from infra.config import identifier_patterns
+from infra.naming import names
 from infra.stacks.masking import MaskingStack
+from tests.conftest import TEST_CONTEXT
 
 
 @pytest.fixture(scope="module")
 def template() -> Template:
-    return Template.from_stack(MaskingStack(App(), "PiiTokenMasking"))
+    c = TEST_CONTEXT
+    n = names(c["env"], c["account"], c["region"], c["loginSuffix"])
+    return Template.from_stack(MaskingStack(App(), n.stack("Masking"), n=n))
 
 
 def test_guardrail_patterns_come_from_identifiers(template):
@@ -51,7 +55,7 @@ def test_probe_role_is_narrow(template):
         "logs:PutLogEvents",
     ]
     assert all(s["Resource"] != "*" for s in statements)
-    template.has_resource_properties("AWS::IAM::Role", {"RoleName": "pii-token-probe"})
+    template.has_resource_properties("AWS::IAM::Role", {"RoleName": "pii-token-test-probe"})
     template.has_resource_properties(
         "AWS::Logs::LogStream", {"LogStreamName": Match.exact("probe")}
     )

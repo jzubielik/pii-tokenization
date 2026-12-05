@@ -4,26 +4,20 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
-from infra.config import (
-    AUDIENCE_EXTERNAL,
-    AUDIENCE_INTERNAL,
-    CALLBACK_URL,
-    DOMAIN_PREFIX,
-    EXCHANGE_SECRET,
-    REQUIRED_GROUP,
-)
+from infra.config import CALLBACK_URL, REQUIRED_GROUP
+from infra.naming import Names
 
 
 class UsersStack(Stack):
     """User pool, the login client, the token exchange client and its secret."""
 
-    def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
+    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         self.pool = cognito.UserPool(
             self,
             "Pool",
-            user_pool_name="pii-token-users",
+            user_pool_name=n.resource("users"),
             # Binding a token to an audience and token exchange need Essentials or Plus.
             feature_plan=cognito.FeaturePlan.ESSENTIALS,
             self_sign_up_enabled=False,
@@ -35,14 +29,14 @@ class UsersStack(Stack):
         )
         self.pool.add_domain(
             "LoginDomain",
-            cognito_domain=cognito.CognitoDomainOptions(domain_prefix=DOMAIN_PREFIX),
+            cognito_domain=cognito.CognitoDomainOptions(domain_prefix=n.domain_prefix),
             # Resource binding works only with managed login, not with the classic hosted UI.
             managed_login_version=cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
         )
 
         self.login_client = self.pool.add_client(
             "LoginClient",
-            user_pool_client_name="pii-token-login",
+            user_pool_client_name=n.resource("login"),
             generate_secret=False,
             auth_flows=cognito.AuthFlow(),
             o_auth=cognito.OAuthSettings(
@@ -67,7 +61,7 @@ class UsersStack(Stack):
 
         self.exchange_client = self.pool.add_client(
             "ExchangeClient",
-            user_pool_client_name="pii-token-exchange",
+            user_pool_client_name=n.resource("exchange"),
             generate_secret=True,
             auth_flows=cognito.AuthFlow(),
             prevent_user_existence_errors=True,
@@ -79,16 +73,16 @@ class UsersStack(Stack):
         self.exchange_secret = secretsmanager.Secret(
             self,
             "ExchangeSecret",
-            secret_name=EXCHANGE_SECRET,
-            description="Client secret of the pii-token token exchange client",
+            secret_name=n.exchange_secret,
+            description=f"Client secret of the {n.resource('exchange')} token exchange client",
             secret_object_value={"client_secret": self._client_secret()},
             removal_policy=RemovalPolicy.DESTROY,
         )
 
         # Resource servers without scopes; a name may not hold ":" or "/".
         for construct_id, identifier, name in [
-            ("AudienceExternal", AUDIENCE_EXTERNAL, "pii-token-external"),
-            ("AudienceInternal", AUDIENCE_INTERNAL, "pii-token-internal"),
+            ("AudienceExternal", n.audience_external, n.resource("external")),
+            ("AudienceInternal", n.audience_internal, n.resource("internal")),
         ]:
             self.pool.add_resource_server(
                 construct_id, identifier=identifier, user_pool_resource_server_name=name
@@ -99,7 +93,7 @@ class UsersStack(Stack):
         self.tester_role = iam.Role(
             self,
             "TesterRole",
-            role_name="pii-token-tester",
+            role_name=n.resource("tester"),
             assumed_by=iam.AccountRootPrincipal(),
             description="Test scripts: read the exchange client secret to exchange a token",
         )
@@ -114,7 +108,7 @@ class UsersStack(Stack):
             "LoginClientId": self.login_client.user_pool_client_id,
             "ExchangeClientId": self.exchange_client.user_pool_client_id,
             "ExchangeSecretArn": self.exchange_secret.secret_arn,
-            "LoginDomain": f"https://{DOMAIN_PREFIX}.auth.{self.region}.amazoncognito.com",
+            "LoginDomain": f"https://{n.domain_prefix}.auth.{self.region}.amazoncognito.com",
             "DiscoveryUrl": self.discovery_url,
         }.items():
             CfnOutput(self, name, value=value)

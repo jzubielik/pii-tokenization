@@ -1,0 +1,59 @@
+import re
+
+import pytest
+
+from infra.app import build
+from infra.naming import STACK_PARTS, names, validate_env
+
+LONGEST = "abcdefghij-1234"  # 15 characters, the limit
+
+
+def n(env="dev"):
+    return names(env, "123456789012", "us-east-1", "0a1b2c3d")
+
+
+@pytest.mark.parametrize("env", ["dev", "qa-2", LONGEST])
+def test_valid_env(env):
+    assert validate_env(env) == env
+
+
+@pytest.mark.parametrize("env", ["", "Dev", "2dev", "dev-", "a--b", "dev_1", LONGEST + "x"])
+def test_invalid_env(env):
+    with pytest.raises(ValueError):
+        validate_env(env)
+
+
+@pytest.mark.parametrize(
+    "account, suffix",
+    [("12345678901", "0a1b2c3d"), ("123456789012", "0A1B2C3D"), ("123456789012", "0a1b")],
+)
+def test_invalid_account_or_suffix(account, suffix):
+    with pytest.raises(ValueError):
+        names("dev", account, "us-east-1", suffix)
+
+
+def test_names_carry_the_environment():
+    x = n("qa-2")
+    assert x.stack("Gateway") == "PiiToken-qa-2-Gateway"
+    assert x.resource("interceptor") == "pii-token-qa-2-interceptor"
+    assert x.runtime == "pii_token_qa_2_agent"
+    assert x.key_parameter == "/pii-token/qa-2/hmac-key"
+    assert x.audience_internal == "https://pii-token-qa-2.invalid/internal"
+    assert x.domain_prefix == "pii-token-qa-2-0a1b2c3d"
+
+
+def test_service_limits_hold_for_the_longest_environment():
+    x = n(LONGEST)
+    for snake in (x.runtime, x.memory, x.policy_engine):
+        assert re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,47}", snake), snake
+    assert re.fullmatch(r"([0-9a-zA-Z][-]?){1,48}", x.gateway)
+    assert re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x.domain_prefix)
+    for part in STACK_PARTS:
+        assert re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,127}", x.stack(part))
+    # IAM role names: at most 64 characters.
+    assert len(x.resource("bedrock-logging")) <= 64
+
+
+def test_app_refuses_to_build_without_an_environment():
+    with pytest.raises(ValueError, match="context missing"):
+        build({})

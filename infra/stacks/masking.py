@@ -4,7 +4,8 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import PROBE_GROUP, PROBE_STREAM, identifier_patterns
+from infra.config import PROBE_STREAM, identifier_patterns
+from infra.naming import Names
 
 PII_TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
 
@@ -19,14 +20,15 @@ def data_protection_policy() -> logs.DataProtectionPolicy:
 
 
 class MaskingStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
+    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        probe_group = n.probe_group
 
-        message = "Blocked by the pii-token guardrail."
+        message = f"Blocked by the {n.guardrail} guardrail."
         self.guardrail = bedrock.CfnGuardrail(
             self,
             "Guardrail",
-            name="pii-token",
+            name=n.guardrail,
             blocked_input_messaging=message,
             blocked_outputs_messaging=message,
             sensitive_information_policy_config=bedrock.CfnGuardrail.SensitiveInformationPolicyConfigProperty(
@@ -49,7 +51,7 @@ class MaskingStack(Stack):
         self.probe_group = logs.LogGroup(
             self,
             "RegexProbe",
-            log_group_name=PROBE_GROUP,
+            log_group_name=probe_group,
             retention=logs.RetentionDays.ONE_DAY,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
@@ -66,7 +68,7 @@ class MaskingStack(Stack):
         self.probe_role = iam.Role(
             self,
             "ProbeRole",
-            role_name="pii-token-probe",
+            role_name=n.resource("probe"),
             assumed_by=iam.AccountRootPrincipal(),
             description="T3/T5 scripts: ApplyGuardrail and writes to the regex probe log group",
         )
@@ -83,7 +85,7 @@ class MaskingStack(Stack):
                     self.format_arn(
                         service="logs",
                         resource="log-group",
-                        resource_name=f"{PROBE_GROUP}:log-stream:{PROBE_STREAM}",
+                        resource_name=f"{probe_group}:log-stream:{PROBE_STREAM}",
                         arn_format=ArnFormat.COLON_RESOURCE_NAME,
                     )
                 ],

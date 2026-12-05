@@ -7,8 +7,8 @@ from infra.app import build
 
 
 @pytest.fixture(scope="module")
-def app():
-    return build()
+def app(test_context):
+    return build(test_context)
 
 
 def template(app, name: str) -> Template:
@@ -23,11 +23,11 @@ def clients(t: Template) -> dict[str, dict]:
 
 
 def test_user_pool(app):
-    t = template(app, "PiiTokenUsers")
+    t = template(app, "PiiToken-test-Users")
     t.has_resource_properties(
         "AWS::Cognito::UserPool",
         {
-            "UserPoolName": "pii-token-users",
+            "UserPoolName": "pii-token-test-users",
             "UserPoolTier": "ESSENTIALS",
             "DeletionProtection": "INACTIVE",
         },
@@ -41,12 +41,15 @@ def test_user_pool(app):
         r["Properties"]["Identifier"]
         for r in t.find_resources("AWS::Cognito::UserPoolResourceServer").values()
     }
-    assert servers == {"https://pii-token.invalid/agent", "https://pii-token.invalid/internal"}
+    assert servers == {
+        "https://pii-token-test.invalid/agent",
+        "https://pii-token-test.invalid/internal",
+    }
 
 
 def test_only_the_confidential_client_may_exchange(app):
-    found = clients(template(app, "PiiTokenUsers"))
-    login, exchange = found["pii-token-login"], found["pii-token-exchange"]
+    found = clients(template(app, "PiiToken-test-Users"))
+    login, exchange = found["pii-token-test-login"], found["pii-token-test-exchange"]
     assert login["GenerateSecret"] is False
     assert login["ExplicitAuthFlows"] == ["ALLOW_REFRESH_TOKEN_AUTH"]
     assert login["AllowedOAuthFlows"] == ["code"]
@@ -56,10 +59,10 @@ def test_only_the_confidential_client_may_exchange(app):
 
 
 def test_exchange_secret_readable_only_by_tester(app):
-    t = template(app, "PiiTokenUsers")
+    t = template(app, "PiiToken-test-Users")
     [secret] = t.find_resources("AWS::SecretsManager::Secret").values()
     assert secret["DeletionPolicy"] == "Delete"
-    assert actions(statements(t, "pii-token-tester")) == {
+    assert actions(statements(t, "pii-token-test-tester")) == {
         "secretsmanager:GetSecretValue",
         "secretsmanager:DescribeSecret",
     }
@@ -73,10 +76,10 @@ def test_exchange_secret_readable_only_by_tester(app):
 
 
 def test_secret_comes_from_the_client_attribute_without_a_helper_function(app):
-    t = template(app, "PiiTokenUsers")
+    t = template(app, "PiiToken-test-Users")
     [secret] = t.find_resources("AWS::SecretsManager::Secret").values()
     clients = t.find_resources(
-        "AWS::Cognito::UserPoolClient", {"Properties": {"ClientName": "pii-token-exchange"}}
+        "AWS::Cognito::UserPoolClient", {"Properties": {"ClientName": "pii-token-test-exchange"}}
     )
     [client_id] = clients
     reference = json.dumps({"Fn::GetAtt": [client_id, "ClientSecret"]})
@@ -87,11 +90,11 @@ def test_secret_comes_from_the_client_attribute_without_a_helper_function(app):
 
 
 def test_vault_table(app):
-    t = template(app, "PiiTokenVault")
+    t = template(app, "PiiToken-test-Vault")
     [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
     props = table["Properties"]
     assert table["DeletionPolicy"] == "Delete"
-    assert props["TableName"] == "pii-token-vault"
+    assert props["TableName"] == "pii-token-test-vault"
     assert props["BillingMode"] == "PAY_PER_REQUEST"
     [replica] = props["Replicas"]
     assert replica.get("DeletionProtectionEnabled", False) is False
@@ -102,10 +105,10 @@ def test_vault_table(app):
 
 
 def test_functions(app):
-    t = template(app, "PiiTokenVault")
+    t = template(app, "PiiToken-test-Vault")
     for name, handler in [
-        ("pii-token-interceptor", "lambdas.interceptor.lambda_handler"),
-        ("pii-token-tools", "lambdas.tools.lambda_handler"),
+        ("pii-token-test-interceptor", "lambdas.interceptor.lambda_handler"),
+        ("pii-token-test-tools", "lambdas.tools.lambda_handler"),
     ]:
         t.has_resource_properties(
             "AWS::Lambda::Function",
@@ -138,9 +141,9 @@ def actions(stmts: list[dict]) -> set[str]:
 
 
 def test_roles_are_narrow(app):
-    t = template(app, "PiiTokenVault")
-    interceptor = statements(t, "pii-token-interceptor")
-    tools = statements(t, "pii-token-tools")
+    t = template(app, "PiiToken-test-Vault")
+    interceptor = statements(t, "pii-token-test-interceptor")
+    tools = statements(t, "pii-token-test-tools")
     assert actions(interceptor) == {
         "logs:CreateLogStream",
         "logs:PutLogEvents",
@@ -155,4 +158,4 @@ def test_roles_are_narrow(app):
         assert s["Resource"] != "*"
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
-    assert ":parameter/pii-token/hmac-key" in json.dumps(interceptor)
+    assert ":parameter/pii-token/test/hmac-key" in json.dumps(interceptor)

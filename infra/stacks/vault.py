@@ -7,7 +7,7 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import KEY_PARAMETER, VAULT_TABLE
+from infra.naming import Names
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,6 +32,7 @@ class VaultStack(Stack):
         scope: Construct,
         construct_id: str,
         *,
+        n: Names,
         guardrail_arn: str,
         guardrail_id: str,
         guardrail_version: str,
@@ -39,11 +40,12 @@ class VaultStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.code = lambda_code()
+        table_name, key_parameter = n.resource("vault"), n.key_parameter
 
         self.table = dynamodb.TableV2(
             self,
             "Vault",
-            table_name=VAULT_TABLE,
+            table_name=table_name,
             partition_key=dynamodb.Attribute(name="token", type=dynamodb.AttributeType.STRING),
             billing=dynamodb.Billing.on_demand(),
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
@@ -55,12 +57,12 @@ class VaultStack(Stack):
 
         self.interceptor = self._function(
             "Interceptor",
-            "pii-token-interceptor",
+            n.resource("interceptor"),
             "lambdas.interceptor.lambda_handler",
             timeout=Duration.seconds(15),
             environment={
-                "KEY_PARAMETER": KEY_PARAMETER,
-                "VAULT_TABLE": VAULT_TABLE,
+                "KEY_PARAMETER": key_parameter,
+                "VAULT_TABLE": table_name,
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
             },
@@ -73,7 +75,7 @@ class VaultStack(Stack):
                     self.format_arn(
                         service="ssm",
                         resource="parameter",
-                        resource_name=KEY_PARAMETER.lstrip("/"),
+                        resource_name=key_parameter.lstrip("/"),
                     )
                 ],
             )
@@ -89,7 +91,10 @@ class VaultStack(Stack):
         )
 
         self.tools = self._function(
-            "Tools", "pii-token-tools", "lambdas.tools.lambda_handler", timeout=Duration.seconds(5)
+            "Tools",
+            n.resource("tools"),
+            "lambdas.tools.lambda_handler",
+            timeout=Duration.seconds(5),
         )
 
     def _function(

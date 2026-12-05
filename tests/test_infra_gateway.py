@@ -5,11 +5,14 @@ from aws_cdk.assertions import Template
 
 from infra.app import build
 from infra.stacks.gateway import tool_policy
+from tests.conftest import TEST_CONTEXT
+
+INTERNAL = "https://pii-token-test.invalid/internal"
 
 
 def gateway_template(variant: str | None = None) -> Template:
-    context = {"policyVariant": variant} if variant else None
-    return Template.from_stack(build(context).node.find_child("PiiTokenGateway"))
+    context = dict(TEST_CONTEXT, **({"policyVariant": variant} if variant else {}))
+    return Template.from_stack(build(context).node.find_child("PiiToken-test-Gateway"))
 
 
 @pytest.fixture(scope="module")
@@ -28,8 +31,8 @@ def test_gateway_without_protocol_type_and_with_jwt(t):
     assert props["AuthorizerType"] == "CUSTOM_JWT"
     jwt = props["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
     assert jwt["AllowedAudience"] == [
-        "https://pii-token.invalid/agent",
-        "https://pii-token.invalid/internal",
+        "https://pii-token-test.invalid/agent",
+        "https://pii-token-test.invalid/internal",
     ]
     assert len(jwt["AllowedClients"]) == 2
     assert props["PolicyEngineConfiguration"]["Mode"] == "ENFORCE"
@@ -75,11 +78,11 @@ def test_application_logs(t):
 
 
 def test_tool_rule_requires_group_audience_and_exchange_client():
-    rule = tool_policy("Claims___get_claim", "arn:gw", "exchange-id")
+    rule = tool_policy("Claims___get_claim", "arn:gw", "exchange-id", INTERNAL)
     assert 'action == AgentCore::Action::"Claims___get_claim"' in rule
     assert 'resource == AgentCore::Gateway::"arn:gw"' in rule
     assert 'like "*\\"adjusters\\"*"' in rule
-    assert 'getTag("aud") == "https://pii-token.invalid/internal"' in rule
+    assert 'getTag("aud") == "https://pii-token-test.invalid/internal"' in rule
     assert 'getTag("client_id") == "exchange-id"' in rule
     assert "nationalId" not in rule
 
@@ -93,12 +96,12 @@ def test_tool_rule_requires_group_audience_and_exchange_client():
     ],
 )
 def test_t4_variants_change_only_the_national_id_rule(variant, expected):
-    rule = tool_policy("Policies___find_by_national_id", "arn:gw", "x", variant)
+    rule = tool_policy("Policies___find_by_national_id", "arn:gw", "x", INTERNAL, variant)
     if expected is None:
         assert "nationalId" not in rule
     else:
         assert expected in rule
-    assert "nationalId" not in tool_policy("Claims___get_claim", "arn:gw", "x", variant)
+    assert "nationalId" not in tool_policy("Claims___get_claim", "arn:gw", "x", INTERNAL, variant)
 
 
 def test_variant_reaches_the_template():

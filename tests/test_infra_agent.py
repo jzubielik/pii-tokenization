@@ -18,8 +18,8 @@ WILDCARD_ONLY = {
 
 
 @pytest.fixture(scope="module")
-def t() -> Template:
-    return Template.from_stack(build().node.find_child("PiiTokenAgent"))
+def t(test_context) -> Template:
+    return Template.from_stack(build(test_context).node.find_child("PiiToken-test-Agent"))
 
 
 def one(t: Template, kind: str) -> dict:
@@ -30,7 +30,7 @@ def one(t: Template, kind: str) -> dict:
 def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
     props = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]
     jwt = props["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
-    assert jwt["AllowedAudience"] == ["https://pii-token.invalid/internal"]
+    assert jwt["AllowedAudience"] == ["https://pii-token-test.invalid/internal"]
     assert len(jwt["AllowedClients"]) == 1
     assert "Exchange" in json.dumps(jwt["AllowedClients"])
     hosting = jwt["AllowedWorkloadConfiguration"]["HostingEnvironments"]
@@ -52,7 +52,7 @@ def test_agent_target_exchanges_the_token(t):
     assert oauth["GrantType"] == "TOKEN_EXCHANGE"
     assert oauth["CustomParameters"] == {
         "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
-        "audience": "https://pii-token.invalid/internal",
+        "audience": "https://pii-token-test.invalid/internal",
     }
     [access] = [k for k in t.find_resources("AWS::IAM::Policy") if k.startswith("GatewayAgent")]
     assert access in target["DependsOn"]
@@ -64,9 +64,9 @@ def test_agent_rule_waits_for_the_target(t):
 
 
 def test_agent_rule_requires_group_login_audience_and_client():
-    rule = agent_policy("arn:gw", "login-id")
+    rule = agent_policy("arn:gw", "login-id", "https://pii-token-test.invalid/agent")
     assert 'action == AgentCore::Action::"Agent___POST:/invocations"' in rule
-    assert 'getTag("aud") == "https://pii-token.invalid/agent"' in rule
+    assert 'getTag("aud") == "https://pii-token-test.invalid/agent"' in rule
     assert 'getTag("client_id") == "login-id"' in rule
     assert 'like "*\\"adjusters\\"*"' in rule
 
@@ -98,17 +98,21 @@ def test_readers(t):
             if {"Ref": roles[name]} in p["Properties"]["Roles"]
             for s in p["Properties"]["PolicyDocument"]["Statement"]
         ]
-        for name in ("pii-token-developer", "pii-token-gw-operator", "pii-token-auditor")
+        for name in (
+            "pii-token-test-developer",
+            "pii-token-test-gw-operator",
+            "pii-token-test-auditor",
+        )
     }
     unmask = {n for n, ss in statements.items() if "logs:Unmask" in json.dumps(ss)}
-    assert unmask == {"pii-token-auditor"}
-    assert "bedrock-agentcore:ListEvents" in json.dumps(statements["pii-token-developer"])
-    assert "regex-probe" not in json.dumps(statements["pii-token-gw-operator"])
+    assert unmask == {"pii-token-test-auditor"}
+    assert "bedrock-agentcore:ListEvents" in json.dumps(statements["pii-token-test-developer"])
+    assert "regex-probe" not in json.dumps(statements["pii-token-test-gw-operator"])
 
 
 def test_invocation_log_and_alarm(t):
     group = one(t, "AWS::Logs::LogGroup")["Properties"]
-    assert group["LogGroupName"] == "/pii-token/bedrock-invocations"
+    assert group["LogGroupName"] == "/pii-token/test/bedrock-invocations"
     assert group["RetentionInDays"] == 1
     assert "[0-9]{11}" in json.dumps(group["DataProtectionPolicy"])
     alarm = one(t, "AWS::CloudWatch::Alarm")["Properties"]

@@ -5,17 +5,21 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import AUDIENCE_EXTERNAL, AUDIENCE_INTERNAL, REQUIRED_GROUP
+from infra.config import REQUIRED_GROUP
+from infra.naming import Names
 from infra.stacks.masking import data_protection_policy
 from lambdas.tools import TOOL_SCHEMAS
 
-GATEWAY_NAME = "pii-token-gateway"
 VARIANTS = ("final", "p1", "p2")
 TOOLS = [f"{target}___{tool['name']}" for target, tools in TOOL_SCHEMAS.items() for tool in tools]
 
 
 def tool_policy(
-    action: str, gateway_arn: str, exchange_client_id: str, variant: str = "final"
+    action: str,
+    gateway_arn: str,
+    exchange_client_id: str,
+    audience_internal: str,
+    variant: str = "final",
 ) -> str:
     """Cedar rule for a tool: the token after the exchange, from an adjuster.
 
@@ -26,7 +30,7 @@ def tool_policy(
         'principal.hasTag("cognito:groups")',
         f'principal.getTag("cognito:groups") like "*\\"{REQUIRED_GROUP}\\"*"',
         'principal.hasTag("aud")',
-        f'principal.getTag("aud") == "{AUDIENCE_INTERNAL}"',
+        f'principal.getTag("aud") == "{audience_internal}"',
         'principal.hasTag("client_id")',
         f'principal.getTag("client_id") == "{exchange_client_id}"',
     ]
@@ -50,6 +54,7 @@ class GatewayStack(Stack):
         scope: Construct,
         construct_id: str,
         *,
+        n: Names,
         discovery_url: str,
         login_client_id: str,
         exchange_client_id: str,
@@ -58,19 +63,20 @@ class GatewayStack(Stack):
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        self.n = n
         variant = self.node.try_get_context("policyVariant") or "final"
         if variant not in VARIANTS:
             raise ValueError(f"policyVariant must be one of {VARIANTS}")
 
         gateways = self.format_arn(
             service="bedrock-agentcore",
-            resource=f"gateway/{GATEWAY_NAME}-*",
+            resource=f"gateway/{n.gateway}-*",
             arn_format=ArnFormat.NO_RESOURCE_NAME,
         )
         self.role = iam.Role(
             self,
             "GatewayRole",
-            role_name=GATEWAY_NAME,
+            role_name=n.gateway,
             assumed_by=iam.ServicePrincipal(
                 "bedrock-agentcore.amazonaws.com",
                 conditions={
@@ -86,7 +92,7 @@ class GatewayStack(Stack):
             )
         )
 
-        self.engine = agentcore.CfnPolicyEngine(self, "PolicyEngine", name="pii_token_policy")
+        self.engine = agentcore.CfnPolicyEngine(self, "PolicyEngine", name=n.policy_engine)
         self.engine.apply_removal_policy(RemovalPolicy.DESTROY)
         # The gateway checks GetPolicyEngine with its role when it is created (spike), so it
         # waits for this policy.
@@ -115,14 +121,14 @@ class GatewayStack(Stack):
         self.gateway = G(
             self,
             "Gateway",
-            name=GATEWAY_NAME,
+            name=n.gateway,
             role_arn=self.role.role_arn,
             authorizer_type="CUSTOM_JWT",
             authorizer_configuration=G.AuthorizerConfigurationProperty(
                 custom_jwt_authorizer=G.CustomJWTAuthorizerConfigurationProperty(
                     discovery_url=discovery_url,
                     allowed_clients=[login_client_id, exchange_client_id],
-                    allowed_audience=[AUDIENCE_EXTERNAL, AUDIENCE_INTERNAL],
+                    allowed_audience=[n.audience_external, n.audience_internal],
                 )
             ),
             interceptor_configurations=[
@@ -184,7 +190,11 @@ class GatewayStack(Stack):
                 definition=agentcore.CfnPolicy.PolicyDefinitionProperty(
                     cedar=agentcore.CfnPolicy.CedarPolicyProperty(
                         statement=tool_policy(
-                            action, self.gateway.attr_gateway_arn, exchange_client_id, variant
+                            action,
+                            self.gateway.attr_gateway_arn,
+                            exchange_client_id,
+                            n.audience_internal,
+                            variant,
                         )
                     )
                 ),
@@ -232,14 +242,14 @@ class GatewayStack(Stack):
         source = logs.CfnDeliverySource(
             self,
             "GatewayLogSource",
-            name="pii-token-gateway-logs",
+            name=self.n.resource("gateway-logs"),
             log_type="APPLICATION_LOGS",
             resource_arn=self.gateway.attr_gateway_arn,
         )
         destination = logs.CfnDeliveryDestination(
             self,
             "GatewayLogDestination",
-            name="pii-token-gateway-logs",
+            name=self.n.resource("gateway-logs"),
             destination_resource_arn=group.log_group_arn,
         )
         delivery = logs.CfnDelivery(

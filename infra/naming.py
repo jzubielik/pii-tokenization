@@ -1,0 +1,127 @@
+"""Every physical name of an environment, in one place.
+
+Convention: ``pii-token-<env>-<component>``, adapted where a service forbids hyphens or limits
+the length:
+
+- Stacks PiiToken-<env>-<Part>: ^[A-Za-z][A-Za-z0-9-]*$, <= 128 (CloudFormation).
+- Runtime, Memory, Policy engine pii_token_<env with - as _>_<part>:
+  ^[a-zA-Z][a-zA-Z0-9_]{0,47}$ (aws-bedrockagentcore construct validation).
+- Gateway pii-token-<env>-gateway: ^([0-9a-zA-Z][-]?){1,48}$, no two hyphens in a row
+  (AWS::BedrockAgentCore::Gateway schema).
+- Cognito prefix domain pii-token-<env>-<login suffix>: ^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$,
+  unique in the region across all of AWS; the random suffix (LOGIN_SUFFIX_<env> in local.mk)
+  makes it unique without the account id, which a browser would show in the login address.
+- Audiences https://pii-token-<env>.invalid/agent and /internal: Cognito binds a token only to
+  a URL-formatted resource; nothing is served there.
+
+The CDK bootstrap (qualifier piitoken, stack PiiTokenToolkit) is shared by every environment
+of an account. Environment names: lowercase letters and digits with single inner hyphens,
+starting with a letter, at most 15 characters, which keeps the snake-case names at 38.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+PROJECT = "pii-tokenization"
+PREFIX = "pii-token"
+BOOTSTRAP_QUALIFIER = "piitoken"
+TOOLKIT_STACK = "PiiTokenToolkit"
+STACK_PARTS = ("Masking", "Users", "Vault", "Gateway", "Agent")
+
+_ENV = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+_ENV_MAX = 15
+_ACCOUNT = re.compile(r"[0-9]{12}")
+# Made once per environment by the operator: openssl rand -hex 4.
+_LOGIN_SUFFIX = re.compile(r"[0-9a-f]{8}")
+
+
+def validate_env(env: str) -> str:
+    if not _ENV.fullmatch(env) or len(env) > _ENV_MAX:
+        raise ValueError(
+            f"invalid ENV '{env}': lowercase letters and digits with single inner hyphens, "
+            f"starting with a letter, at most {_ENV_MAX} characters (e.g. dev, qa-2)"
+        )
+    return env
+
+
+@dataclass(frozen=True)
+class Names:
+    env: str
+    account: str
+    region: str
+    login_suffix: str
+
+    @property
+    def _snake(self) -> str:
+        return f"pii_token_{self.env.replace('-', '_')}"
+
+    def stack(self, part: str) -> str:
+        if part not in STACK_PARTS:
+            raise ValueError(f"unknown stack part {part!r}")
+        return f"PiiToken-{self.env}-{part}"
+
+    def resource(self, component: str) -> str:
+        """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""
+        return f"{PREFIX}-{self.env}-{component}"
+
+    @property
+    def guardrail(self) -> str:
+        return f"{PREFIX}-{self.env}"
+
+    @property
+    def runtime(self) -> str:
+        return f"{self._snake}_agent"
+
+    @property
+    def memory(self) -> str:
+        return f"{self._snake}_memory"
+
+    @property
+    def policy_engine(self) -> str:
+        return f"{self._snake}_policy"
+
+    @property
+    def gateway(self) -> str:
+        return self.resource("gateway")
+
+    @property
+    def domain_prefix(self) -> str:
+        return f"{PREFIX}-{self.env}-{self.login_suffix}"
+
+    @property
+    def key_parameter(self) -> str:
+        return f"/{PREFIX}/{self.env}/hmac-key"
+
+    @property
+    def probe_group(self) -> str:
+        return f"/{PREFIX}/{self.env}/regex-probe"
+
+    @property
+    def invocation_log_group(self) -> str:
+        return f"/{PREFIX}/{self.env}/bedrock-invocations"
+
+    @property
+    def exchange_secret(self) -> str:
+        return f"{PREFIX}/{self.env}/exchange-client"
+
+    @property
+    def audience_external(self) -> str:
+        return f"https://{PREFIX}-{self.env}.invalid/agent"
+
+    @property
+    def audience_internal(self) -> str:
+        return f"https://{PREFIX}-{self.env}.invalid/internal"
+
+
+def names(env: str, account: str, region: str, login_suffix: str) -> Names:
+    validate_env(env)
+    if not _ACCOUNT.fullmatch(account):
+        raise ValueError("invalid account: expected 12 digits")
+    if not _LOGIN_SUFFIX.fullmatch(login_suffix):
+        raise ValueError(
+            "invalid login suffix: expected 8 lowercase hexadecimal characters "
+            "(LOGIN_SUFFIX_<env> in local.mk; make one with: openssl rand -hex 4)"
+        )
+    return Names(env=env, account=account, region=region, login_suffix=login_suffix)

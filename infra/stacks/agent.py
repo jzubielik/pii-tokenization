@@ -10,29 +10,22 @@ from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from agent.app import MODEL_ID
-from infra.config import (
-    AUDIENCE_EXTERNAL,
-    AUDIENCE_INTERNAL,
-    INVOCATION_LOG_GROUP,
-    PROBE_GROUP,
-    REQUIRED_GROUP,
-)
-from infra.stacks.gateway import GATEWAY_NAME
+from infra.config import REQUIRED_GROUP
+from infra.naming import Names
 from infra.stacks.masking import data_protection_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "build" / "agent"
-RUNTIME_NAME = "pii_token_agent"
 TARGET_NAME = "Agent"
 
 
-def agent_policy(gateway_arn: str, login_client_id: str) -> str:
+def agent_policy(gateway_arn: str, login_client_id: str, audience_external: str) -> str:
     """Cedar rule for the Agent target: an adjuster with the login token."""
     conditions = [
         'principal.hasTag("cognito:groups")',
         f'principal.getTag("cognito:groups") like "*\\"{REQUIRED_GROUP}\\"*"',
         'principal.hasTag("aud")',
-        f'principal.getTag("aud") == "{AUDIENCE_EXTERNAL}"',
+        f'principal.getTag("aud") == "{audience_external}"',
         'principal.hasTag("client_id")',
         f'principal.getTag("client_id") == "{login_client_id}"',
     ]
@@ -53,6 +46,7 @@ class AgentStack(Stack):
         scope: Construct,
         construct_id: str,
         *,
+        n: Names,
         user_pool: cognito.IUserPool,
         login_client_id: str,
         exchange_client: cognito.IUserPoolClient,
@@ -71,18 +65,19 @@ class AgentStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
         if not (PACKAGE / "main.py").exists():
             raise FileNotFoundError("build/agent is missing: run make agent-package first")
+        self.n = n
 
         self.memory = agentcore.Memory(
             self,
             "Memory",
-            memory_name="pii_token_memory",
+            memory_name=n.memory,
             expiration_duration=Duration.days(7),
         )
 
         self.runtime = agentcore.Runtime(
             self,
             "Runtime",
-            runtime_name=RUNTIME_NAME,
+            runtime_name=self.n.runtime,
             agent_runtime_artifact=agentcore.AgentRuntimeArtifact.from_code_asset(
                 path=str(PACKAGE),
                 runtime=agentcore.AgentCoreRuntime.PYTHON_3_13,
@@ -91,7 +86,7 @@ class AgentStack(Stack):
             ),
             # Only the token the gateway obtained by the exchange is accepted.
             authorizer_configuration=agentcore.RuntimeAuthorizerConfiguration.using_cognito(
-                user_pool, [exchange_client], allowed_audience=[AUDIENCE_INTERNAL]
+                user_pool, [exchange_client], allowed_audience=[self.n.audience_internal]
             ),
             request_header_configuration=agentcore.RequestHeaderConfiguration(
                 allowlisted_headers=["Authorization"]
@@ -126,7 +121,9 @@ class AgentStack(Stack):
             policy_engine_id=policy_engine_id,
             definition=agentcore.CfnPolicy.PolicyDefinitionProperty(
                 cedar=agentcore.CfnPolicy.CedarPolicyProperty(
-                    statement=agent_policy(gateway.attr_gateway_arn, login_client_id)
+                    statement=agent_policy(
+                        gateway.attr_gateway_arn, login_client_id, n.audience_external
+                    )
                 )
             ),
         )
@@ -175,7 +172,7 @@ class AgentStack(Stack):
                     self.format_arn(
                         service="logs",
                         resource="log-group",
-                        resource_name=f"/aws/bedrock-agentcore/runtimes/{RUNTIME_NAME}-*",
+                        resource_name=f"/aws/bedrock-agentcore/runtimes/{self.n.runtime}-*",
                         arn_format=ArnFormat.COLON_RESOURCE_NAME,
                     )
                 ],
@@ -187,7 +184,7 @@ class AgentStack(Stack):
         provider = P(
             self,
             "ExchangeProvider",
-            name="pii-token-exchange",
+            name=self.n.resource("exchange"),
             credential_provider_vendor="CustomOauth2",
             oauth2_provider_config_input=P.Oauth2ProviderConfigInputProperty(
                 custom_oauth2_provider_config=P.CustomOauth2ProviderConfigInputProperty(
@@ -237,7 +234,7 @@ class AgentStack(Stack):
                                 "subject_token_type": (
                                     "urn:ietf:params:oauth:token-type:access_token"
                                 ),
-                                "audience": AUDIENCE_INTERNAL,
+                                "audience": self.n.audience_internal,
                             },
                         )
                     ),
@@ -279,7 +276,7 @@ class AgentStack(Stack):
                         provider.attr_credential_provider_arn,
                         arn("workload-identity-directory/default"),
                         arn(
-                            f"workload-identity-directory/default/workload-identity/{GATEWAY_NAME}-*"
+                            f"workload-identity-directory/default/workload-identity/{self.n.gateway}-*"
                         ),
                     ],
                 ),
@@ -297,7 +294,7 @@ class AgentStack(Stack):
         group = logs.LogGroup(
             self,
             "InvocationLogs",
-            log_group_name=INVOCATION_LOG_GROUP,
+            log_group_name=self.n.invocation_log_group,
             retention=logs.RetentionDays.ONE_DAY,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
@@ -305,7 +302,7 @@ class AgentStack(Stack):
         self.invocation_role = iam.Role(
             self,
             "InvocationLogRole",
-            role_name="pii-token-bedrock-logging",
+            role_name=self.n.resource("bedrock-logging"),
             assumed_by=iam.ServicePrincipal(
                 "bedrock.amazonaws.com",
                 conditions={
@@ -325,7 +322,7 @@ class AgentStack(Stack):
                     self.format_arn(
                         service="logs",
                         resource="log-group",
-                        resource_name=f"{INVOCATION_LOG_GROUP}:log-stream:*",
+                        resource_name=f"{self.n.invocation_log_group}:log-stream:*",
                         arn_format=ArnFormat.COLON_RESOURCE_NAME,
                     )
                 ],
@@ -337,7 +334,7 @@ class AgentStack(Stack):
         cloudwatch.Alarm(
             self,
             "FindingsInAgentLogs",
-            alarm_name="pii-token-agent-log-findings",
+            alarm_name=self.n.resource("agent-log-findings"),
             alarm_description="Sensitive data found in the agent's log group (no action)",
             metric=cloudwatch.Metric(
                 namespace="AWS/Logs",
@@ -365,7 +362,7 @@ class AgentStack(Stack):
 
         read = ["logs:GetLogEvents", "logs:FilterLogEvents", "logs:DescribeLogStreams"]
         agent, gateway_group = group_arn(agent_log_group), group_arn(gateway_log_group)
-        probe, invocations = group_arn(PROBE_GROUP), group_arn(INVOCATION_LOG_GROUP)
+        probe, invocations = group_arn(self.n.probe_group), group_arn(self.n.invocation_log_group)
         roles = {
             "developer": ([agent, probe], False),
             "gw-operator": ([gateway_group], False),
@@ -375,7 +372,7 @@ class AgentStack(Stack):
             role = iam.Role(
                 self,
                 f"Reader{name.title().replace('-', '')}",
-                role_name=f"pii-token-{name}",
+                role_name=self.n.resource(name),
                 assumed_by=iam.AccountRootPrincipal(),
             )
             role.add_to_policy(iam.PolicyStatement(actions=read, resources=groups))
