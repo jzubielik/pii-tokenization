@@ -1,0 +1,140 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# pii-token-<env>-boundary. Deployed by make deploy with the operator's own credentials
+# before the CDK stacks of the environment; removed by make destroy after them.
+# PiiTokenCdkPermissionsBoundary-<env> is the permissions boundary of every IAM role of the
+# environment (infra/app.py RoleRules): a role can do only what both its own policy and the
+# boundary allow. Every Allow is a run-time need of one of the roles, scoped to this
+# environment's names (infra/naming.py); ids of AgentCore resources are <name>-<10 characters>.
+# Region parts are wildcards: a managed policy is account-wide (IAM is global).
+Description: pii-tokenization permissions boundary of one environment
+
+Parameters:
+  Env:
+    Type: String
+    Description: Environment name (naming.py validate_env)
+    AllowedPattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    MaxLength: 15
+  EnvSnake:
+    Type: String
+    Description: Env with - as _, as in the AgentCore names (naming.py Names._snake)
+    AllowedPattern: "^[a-z][a-z0-9_]*$"
+    MaxLength: 15
+
+Resources:
+  PermissionsBoundaryPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub PiiTokenCdkPermissionsBoundary-${Env}
+      Description: !Sub Boundary for every IAM role of pii-tokenization env ${Env} (run-time needs only)
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RuntimeLogs
+            # The Runtime writes its own log group; the readers and the auditor read it.
+            Effect: Allow
+            Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
+                     logs:PutResourcePolicy, logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_${EnvSnake}_agent-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_${EnvSnake}_agent-*:log-stream:*
+          - Sid: ProjectLogs
+            # Bedrock invocation log, regex probe, the two functions and the gateway's
+            # application log group: written by their roles, read by the readers.
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
+                     logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/${Env}/*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-${Env}-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/pii-token-${Env}-gateway-*
+          - Sid: DescribeLogGroups
+            # Lists log group names; the action cannot be limited to one group.
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
+          - Sid: AgentPackage
+            # The Runtime reads its code package from this project's assets bucket.
+            Effect: Allow
+            Action: [s3:GetObject, s3:GetObjectVersion, s3:GetBucketLocation, s3:ListBucket]
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*
+              - !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*/*
+          - Sid: Model
+            # Any model or inference profile: the Runtime role's own policy names the route.
+            Effect: Allow
+            Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+              - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
+          - Sid: Guardrail
+            # A guardrail ARN ends in a generated id, not the name: the role policies name it.
+            Effect: Allow
+            Action: bedrock:ApplyGuardrail
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+          - Sid: Memory
+            Effect: Allow
+            Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:GetEvent, bedrock-agentcore:ListEvents,
+                     bedrock-agentcore:ListActors, bedrock-agentcore:ListSessions]
+            Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/pii_token_${EnvSnake}_memory-*
+          - Sid: WorkloadIdentityTokens
+            # The Runtime's and the gateway's identities; the gateway also takes the exchange
+            # provider's token for the call to the Runtime.
+            Effect: Allow
+            Action: [bedrock-agentcore:GetWorkloadAccessToken, bedrock-agentcore:GetWorkloadAccessTokenForJWT,
+                     bedrock-agentcore:GetWorkloadAccessTokenForUserId, bedrock-agentcore:GetResourceOauth2Token]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default/workload-identity/pii_token_${EnvSnake}_agent-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default/workload-identity/pii-token-${Env}-gateway-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/pii-token-${Env}-exchange
+          - Sid: ExchangeSecret
+            # The confidential client's secret: the gateway (exchange) and the tester role.
+            Effect: Allow
+            Action: [secretsmanager:GetSecretValue, secretsmanager:DescribeSecret]
+            Resource: !Sub arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:pii-token/${Env}/exchange-client-*
+          - Sid: GatewayToRuntime
+            Effect: Allow
+            Action: bedrock-agentcore:InvokeAgentRuntime
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:runtime/pii_token_${EnvSnake}_agent-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:runtime/pii_token_${EnvSnake}_agent-*/runtime-endpoint/*
+          - Sid: GatewayToFunctions
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-${Env}-*
+          - Sid: GatewayPolicyEngine
+            Effect: Allow
+            Action: [bedrock-agentcore:GetPolicyEngine, bedrock-agentcore:AuthorizeAction,
+                     bedrock-agentcore:PartiallyAuthorizeActions]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:policy-engine/pii_token_${EnvSnake}_policy-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/pii-token-${Env}-gateway-*
+          - Sid: Vault
+            Effect: Allow
+            Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem]
+            Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-${Env}-vault
+          - Sid: HmacKey
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/pii-token/${Env}/hmac-key
+          - Sid: Traces
+            Effect: Allow
+            Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]
+            Resource: "*"
+          - Sid: Metrics
+            Effect: Allow
+            Action: cloudwatch:PutMetricData
+            Resource: "*"
+            Condition:
+              StringEquals:
+                cloudwatch:namespace: bedrock-agentcore
+          - Sid: DenyAccountAndIdentityChanges
+            Effect: Deny
+            Action: ["iam:*", "organizations:*", "account:*", "sso:*", "sso-directory:*", "identitystore:*",
+                     sts:AssumeRole, sts:AssumeRoleWithWebIdentity, sts:AssumeRoleWithSAML]
+            Resource: "*"
+
+Outputs:
+  PermissionsBoundaryArn:
+    Value: !Ref PermissionsBoundaryPolicy

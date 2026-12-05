@@ -15,7 +15,14 @@ the length:
   a URL-formatted resource; nothing is served there.
 
 The CDK bootstrap (qualifier piitoken, stack PiiTokenToolkit) is shared by every environment
-of an account. Environment names: lowercase letters and digits with single inner hyphens,
+of an account and Region. Its CloudFormation execution role holds the managed policies
+PiiTokenCdkExecution* (stack pii-token-cdk-policies), not AdministratorAccess. IAM is global,
+so these policies serve every Region of the account: their ARNs use * for the Region.
+Every IAM role of an environment lives under the path /pii-token/ and carries the permissions
+boundary PiiTokenCdkPermissionsBoundary-<env> (stack pii-token-<env>-boundary).
+Managed policy names: [\\w+=,.@-]+, <= 128 (IAM CreatePolicy).
+
+Environment names: lowercase letters and digits with single inner hyphens,
 starting with a letter, at most 15 characters, which keeps the snake-case names at 38.
 """
 
@@ -29,6 +36,15 @@ PREFIX = "pii-token"
 BOOTSTRAP_QUALIFIER = "piitoken"
 TOOLKIT_STACK = "PiiTokenToolkit"
 STACK_PARTS = ("Masking", "Users", "Vault", "Gateway", "Agent")
+POLICIES_STACK = f"{PREFIX}-cdk-policies"
+EXECUTION_POLICIES = (
+    "PiiTokenCdkExecution",
+    "PiiTokenCdkExecutionRoles",
+    "PiiTokenCdkExecutionAgentCore",
+)
+BOUNDARY_POLICY_PREFIX = "PiiTokenCdkPermissionsBoundary-"
+ROLE_PATH = f"/{PREFIX}/"
+BOOTSTRAP_PARAMETER = f"/cdk-bootstrap/{BOOTSTRAP_QUALIFIER}/version"
 
 _ENV = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _ENV_MAX = 15
@@ -65,6 +81,14 @@ class Names:
     def resource(self, component: str) -> str:
         """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""
         return f"{PREFIX}-{self.env}-{component}"
+
+    @property
+    def boundary_policy(self) -> str:
+        return f"{BOUNDARY_POLICY_PREFIX}{self.env}"
+
+    @property
+    def boundary_stack(self) -> str:
+        return f"{PREFIX}-{self.env}-boundary"
 
     @property
     def guardrail(self) -> str:

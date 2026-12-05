@@ -1,4 +1,4 @@
-# pii-tokenization. Local targets need nothing but Docker. Targets that touch AWS (aws-*)
+# pii-tokenization. Local targets need nothing but Docker. Targets that touch AWS
 # need ENV (an environment name, e.g. dev) on the command line, and PROFILE, REGION,
 # ACCOUNT_<env> and LOGIN_SUFFIX_<env> on the command line or in local.mk (gitignored; copy
 # local.mk.example): make whoami ENV=dev
@@ -25,7 +25,7 @@ $(foreach v,$(PER_ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
 	$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),$(eval $(v) := $$($(v)_$(ENV))))))
 unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
 
-# Guards, at the start of every aws-* recipe; $(error ...) stops make before any command runs.
+# Guards, at the start of every recipe that touches AWS; $(error ...) stops make before any command runs.
 require_env = $(if $(filter environment%,$(ENV_ORIGIN)),$(error ENV comes from your shell \
 	environment; '$@' accepts ENV only on the make command line, e.g. make $@ ENV=dev))\
 	$(if $(ENV),,$(error ENV is required for '$@', e.g. make $@ ENV=dev))\
@@ -45,8 +45,9 @@ DOCKER := docker run --rm \
 RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # AWS targets: the profile and region by name, ~/.aws read-only (SSO cache; renew with
 # aws sso login on the host).
-AWS_RUN = $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
-	-v $(HOME)/.aws:/tmp/.aws:ro -v $(CURDIR):/work:ro $(IMAGE)
+AWS_DOCKER = $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
+	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -v $(HOME)/.aws:/tmp/.aws:ro
+AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
 cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 'modelRoute=$(5)'
@@ -55,7 +56,8 @@ cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
-.PHONY: image lint test flow synth agent-package regex-ref whoami model-route
+.PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
+	preflight bootstrap unbootstrap
 
 image:
 	docker build -t $(IMAGE) .
@@ -75,7 +77,7 @@ synth: build/agent/main.py
 	mkdir -p cdk.out
 	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
 		cdk synth --quiet --no-notices $(CHECK_CONTEXT)
-	$(RUN) sh -c 'cfn-lint cdk.out/*.template.json'
+	$(RUN) sh -c 'cfn-lint cdk.out/*.template.json infra/bootstrap/*.yaml'
 
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a
@@ -104,7 +106,7 @@ regex-ref:
 
 # ---- AWS -----------------------------------------------------------------------------------
 # Who and where: the settings in effect and a check that the profile's account is ACCOUNT_<env>.
-# Every other aws-* target starts with the same check.
+# Every other target that touches AWS starts with the same check.
 whoami:
 	$(require_env)
 	@echo "ENV=$(ENV) PROFILE=$(PROFILE) REGION=$(REGION) ACCOUNT=<set> LOGIN_SUFFIX=<set>"
@@ -117,3 +119,22 @@ whoami:
 model-route:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.model_route
+
+# Read-only: the account settings the deploy changes and the teardown restores
+# (scripts/bootstrap.py). state/ is the only writable mount.
+preflight:
+	$(require_env)
+	@mkdir -p state
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro \
+		-v $(CURDIR)/state:/work/state $(IMAGE) python -m scripts.bootstrap preflight
+
+# This project's CDK bootstrap in REGION: pii-token-cdk-policies and PiiTokenToolkit, without
+# AdministratorAccess. Once per account and Region; shared by every environment.
+bootstrap:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.bootstrap bootstrap
+
+# Deletes the bootstrap after you type its stack name, once no environment is left.
+unbootstrap:
+	$(require_env)
+	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap

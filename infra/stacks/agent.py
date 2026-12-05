@@ -301,7 +301,7 @@ class AgentStack(Stack):
 
     def _invocation_log(self) -> logs.LogGroup:
         """Destination of the model invocation log; the account setting itself is
-        made by make account-observability, which records and restores the previous state."""
+        made by make observability, which records and restores the previous state."""
         group = logs.LogGroup(
             self,
             "InvocationLogs",

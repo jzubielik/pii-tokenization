@@ -1,0 +1,308 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# pii-token-cdk-policies. Deployed by make bootstrap before cdk bootstrap; the three
+# managed policies are the only policies of the CloudFormation execution role of the bootstrap
+# PiiTokenToolkit (cdk bootstrap --cloudformation-execution-policies), in place of
+# AdministratorAccess.
+#
+# Actions: the handlers of the CloudFormation resource schemas (describe-type) of the types in
+# the five stacks, without the options the stacks do not use (VPC, customer KMS keys, Kinesis,
+# autoscaling). A deploy that reports a missing action adds that one action here, scoped to
+# this project's names.
+# Creates that have no name in their ARN require this project's tag (CloudFormation copies the
+# stack tags to the request). IAM roles: only under /pii-token/ and only with the boundary
+# PiiTokenCdkPermissionsBoundary-<env> (boundary.yaml).
+# Managed policies are account-wide (IAM is global), so the Region parts of ARNs are wildcards.
+# Names: infra/naming.py; tests/test_bootstrap.py keeps both in step.
+Description: pii-tokenization least-privilege CDK execution policies
+
+Resources:
+  ExecutionPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: PiiTokenCdkExecution
+      Description: CloudFormation execution policy of the pii-tokenization CDK bootstrap (qualifier piitoken)
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BootstrapVersion
+            # CloudFormation reads the BootstrapVersion parameter of every CDK stack.
+            Effect: Allow
+            Action: [ssm:GetParameter, ssm:GetParameters]
+            Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/piitoken/version
+          - Sid: Assets
+            # Lambda and the Runtime check the code package with the caller's permissions.
+            Effect: Allow
+            Action: [s3:GetObject, s3:GetObjectVersion]
+            Resource: !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*/*
+          - Sid: Guardrail
+            # A guardrail ARN ends in a generated id: guardrail/* of this account.
+            Effect: Allow
+            Action: [bedrock:CreateGuardrail, bedrock:CreateGuardrailVersion, bedrock:GetGuardrail,
+                     bedrock:UpdateGuardrail, bedrock:DeleteGuardrail,
+                     bedrock:TagResource, bedrock:UntagResource, bedrock:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+          - Sid: UserPoolCreate
+            # CreateUserPool has no resource to name; the request must carry the project tag.
+            Effect: Allow
+            Action: cognito-idp:CreateUserPool
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: UserPool
+            # Clients, domain, resource servers, group and login style are authorized on the pool.
+            Effect: Allow
+            Action: [cognito-idp:DescribeUserPool, cognito-idp:UpdateUserPool, cognito-idp:DeleteUserPool,
+                     cognito-idp:GetUserPoolMfaConfig, cognito-idp:SetUserPoolMfaConfig,
+                     cognito-idp:CreateUserPoolClient, cognito-idp:DescribeUserPoolClient,
+                     cognito-idp:UpdateUserPoolClient, cognito-idp:DeleteUserPoolClient,
+                     cognito-idp:ListUserPoolClientSecrets,
+                     cognito-idp:CreateUserPoolDomain, cognito-idp:UpdateUserPoolDomain,
+                     cognito-idp:DeleteUserPoolDomain,
+                     cognito-idp:CreateManagedLoginBranding, cognito-idp:DescribeManagedLoginBranding,
+                     cognito-idp:DescribeManagedLoginBrandingByClient,
+                     cognito-idp:UpdateManagedLoginBranding, cognito-idp:DeleteManagedLoginBranding,
+                     cognito-idp:CreateResourceServer, cognito-idp:DescribeResourceServer,
+                     cognito-idp:UpdateResourceServer, cognito-idp:DeleteResourceServer,
+                     cognito-idp:CreateGroup, cognito-idp:GetGroup, cognito-idp:UpdateGroup,
+                     cognito-idp:DeleteGroup,
+                     cognito-idp:TagResource, cognito-idp:UntagResource, cognito-idp:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:cognito-idp:*:${AWS::AccountId}:userpool/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: UserPoolDomainRead
+            # DescribeUserPoolDomain takes a domain name and supports no resource in IAM.
+            Effect: Allow
+            Action: cognito-idp:DescribeUserPoolDomain
+            Resource: "*"
+          - Sid: Secret
+            Effect: Allow
+            Action: [secretsmanager:CreateSecret, secretsmanager:DescribeSecret, secretsmanager:GetSecretValue,
+                     secretsmanager:UpdateSecret, secretsmanager:DeleteSecret,
+                     secretsmanager:TagResource, secretsmanager:UntagResource]
+            Resource: !Sub arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:pii-token/*
+          - Sid: SecretPassword
+            # GetRandomPassword has no resource (IAM service reference).
+            Effect: Allow
+            Action: secretsmanager:GetRandomPassword
+            Resource: "*"
+          - Sid: Vault
+            Effect: Allow
+            Action: [dynamodb:CreateTable, dynamodb:UpdateTable, dynamodb:DeleteTable, dynamodb:Describe*,
+                     dynamodb:UpdateTimeToLive, dynamodb:UpdateContinuousBackups,
+                     dynamodb:UpdateContributorInsights, dynamodb:GetResourcePolicy,
+                     dynamodb:TagResource, dynamodb:UntagResource, dynamodb:ListTagsOfResource]
+            Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*
+          - Sid: Functions
+            Effect: Allow
+            Action: [lambda:CreateFunction, lambda:GetFunction, lambda:UpdateFunctionCode,
+                     lambda:UpdateFunctionConfiguration, lambda:DeleteFunction, lambda:PublishVersion,
+                     lambda:GetFunctionCodeSigningConfig, lambda:GetRuntimeManagementConfig,
+                     lambda:GetFunctionRecursionConfig, lambda:PutFunctionConcurrency,
+                     lambda:DeleteFunctionConcurrency,
+                     lambda:TagResource, lambda:UntagResource]
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-*
+          - Sid: LogGroups
+            Effect: Allow
+            Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:DescribeLogGroups, logs:PutRetentionPolicy,
+                     logs:DeleteRetentionPolicy, logs:PutDataProtectionPolicy, logs:GetDataProtectionPolicy,
+                     logs:DeleteDataProtectionPolicy, logs:CreateLogStream, logs:DeleteLogStream,
+                     logs:DescribeLogStreams, logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/pii-token-*
+          - Sid: LogGroupsList
+            # DescribeLogGroups lists by prefix and is authorized on log-group:*.
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
+          - Sid: Alarm
+            Effect: Allow
+            Action: [cloudwatch:PutMetricAlarm, cloudwatch:DescribeAlarms, cloudwatch:DeleteAlarms,
+                     cloudwatch:TagResource, cloudwatch:UntagResource, cloudwatch:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:pii-token-*
+
+  ExecutionRolesPolicy:
+    # IAM roles and every explicit Deny.
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: PiiTokenCdkExecutionRoles
+      Description: CloudFormation execution policy (IAM roles, explicit denies) of the pii-tokenization CDK bootstrap
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AppRoles
+            # No iam:UpdateAssumeRolePolicy: who may assume a role is fixed when it is created.
+            Effect: Allow
+            Action: [iam:CreateRole, iam:PutRolePolicy]
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/*
+            Condition:
+              StringLike:
+                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary-*
+          - Sid: AppRolesLifecycle
+            # IAM sets iam:PermissionsBoundary only on requests that create a role or change its
+            # policies. These grant nothing: they tag, read, remove policies from or delete a
+            # role that was created with the boundary.
+            Effect: Allow
+            Action: [iam:TagRole, iam:UntagRole, iam:UpdateRole, iam:UpdateRoleDescription,
+                     iam:DeleteRolePolicy, iam:DetachRolePolicy, iam:DeleteRole,
+                     iam:GetRole, iam:GetRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies,
+                     iam:ListRoleTags]
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/*
+          - Sid: PassAppRoles
+            Effect: Allow
+            Action: iam:PassRole
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/*
+            Condition:
+              StringEquals:
+                iam:PassedToService: [lambda.amazonaws.com, bedrock-agentcore.amazonaws.com]
+          - Sid: AgentCoreServiceRoles
+            # Service-linked roles that AgentCore creates with the account's first Runtime or
+            # gateway (handlers of AWS::BedrockAgentCore::Runtime and ::Gateway).
+            Effect: Allow
+            Action: iam:CreateServiceLinkedRole
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*.bedrock-agentcore.amazonaws.com/*
+            Condition:
+              StringLike:
+                iam:AWSServiceName: "*.bedrock-agentcore.amazonaws.com"
+          - Sid: DenyRolesWithoutBoundary
+            Effect: Deny
+            Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy, iam:PutRolePermissionsBoundary]
+            Resource: "*"
+            Condition:
+              StringNotLike:
+                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary-*
+          - Sid: DenyTrustChangesUsersKeys
+            Effect: Deny
+            Action: [iam:UpdateAssumeRolePolicy, iam:DeleteRolePermissionsBoundary, iam:CreateUser, iam:CreateAccessKey,
+                     iam:CreateLoginProfile, iam:PutUserPolicy, iam:AttachUserPolicy, iam:AttachGroupPolicy,
+                     iam:PutGroupPolicy, iam:AddUserToGroup, iam:CreatePolicy, iam:CreateSAMLProvider,
+                     iam:CreateOpenIDConnectProvider]
+            Resource: "*"
+          - Sid: DenyPolicyChanges
+            Effect: Deny
+            Action: [iam:CreatePolicyVersion, iam:DeletePolicy, iam:DeletePolicyVersion, iam:SetDefaultPolicyVersion]
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdk*
+          - Sid: DenyToolkitRoles
+            Effect: Deny
+            Action: "iam:*"
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-*
+          - Sid: DenyAccountLevel
+            Effect: Deny
+            Action: ["organizations:*", "account:*"]
+            Resource: "*"
+
+  ExecutionAgentCorePolicy:
+    # Gateway, targets, policy engine, Runtime, Memory, credential provider, log delivery.
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      cfn-lint:
+        config:
+          # bedrock-agentcore:CreateTokenVault: listed by the create handler of the
+          # AWS::BedrockAgentCore::OAuth2CredentialProvider schema (describe-type, 2026-12-05),
+          # absent from the IAM service reference that cfn-lint checks against (same date).
+          ignore_checks: [W3037]
+    Properties:
+      ManagedPolicyName: PiiTokenCdkExecutionAgentCore
+      Description: CloudFormation execution policy (AgentCore) of the pii-tokenization CDK bootstrap
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CreateWithTag
+            # Creates and the tags sent with them are authorized before the id exists
+            # (<type>/*); the name is no condition key, so the request must carry the tag.
+            Effect: Allow
+            Action: [bedrock-agentcore:CreateGateway, bedrock-agentcore:CreateAgentRuntime,
+                     bedrock-agentcore:CreateAgentRuntimeEndpoint, bedrock-agentcore:CreateMemory,
+                     bedrock-agentcore:CreatePolicyEngine, bedrock-agentcore:TagResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:*
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: Gateway
+            # Target actions are authorized on the gateway (IAM service reference).
+            Effect: Allow
+            Action: [bedrock-agentcore:GetGateway, bedrock-agentcore:UpdateGateway, bedrock-agentcore:DeleteGateway,
+                     bedrock-agentcore:SynchronizeGatewayTargets,
+                     bedrock-agentcore:CreateGatewayTarget, bedrock-agentcore:GetGatewayTarget,
+                     bedrock-agentcore:UpdateGatewayTarget, bedrock-agentcore:DeleteGatewayTarget,
+                     bedrock-agentcore:AllowVendedLogDeliveryForResource,
+                     bedrock-agentcore:TagResource, bedrock-agentcore:UntagResource,
+                     bedrock-agentcore:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/pii-token-*
+          - Sid: PolicyEngine
+            # Engine and its Cedar policies (policy-engine/<id>/policy/<id>).
+            Effect: Allow
+            Action: [bedrock-agentcore:GetPolicyEngine, bedrock-agentcore:UpdatePolicyEngine,
+                     bedrock-agentcore:DeletePolicyEngine,
+                     bedrock-agentcore:CreatePolicy, bedrock-agentcore:GetPolicy, bedrock-agentcore:UpdatePolicy,
+                     bedrock-agentcore:DeletePolicy, bedrock-agentcore:ManageResourceScopedPolicy,
+                     bedrock-agentcore:TagResource, bedrock-agentcore:UntagResource,
+                     bedrock-agentcore:ListTagsForResource]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:policy-engine/pii_token_*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:policy-engine/pii_token_*/policy/*
+          - Sid: Runtime
+            # A target that points at the Runtime reads it (GatewayTarget handler).
+            Effect: Allow
+            Action: [bedrock-agentcore:GetAgentRuntime, bedrock-agentcore:UpdateAgentRuntime,
+                     bedrock-agentcore:DeleteAgentRuntime,
+                     bedrock-agentcore:GetAgentRuntimeEndpoint, bedrock-agentcore:UpdateAgentRuntimeEndpoint,
+                     bedrock-agentcore:DeleteAgentRuntimeEndpoint,
+                     bedrock-agentcore:TagResource, bedrock-agentcore:UntagResource,
+                     bedrock-agentcore:ListTagsForResource]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:runtime/pii_token_*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:runtime/pii_token_*/runtime-endpoint/*
+          - Sid: Memory
+            # By name, not by tag: a memory being deleted no longer authorizes by its tags.
+            Effect: Allow
+            Action: [bedrock-agentcore:GetMemory, bedrock-agentcore:UpdateMemory, bedrock-agentcore:DeleteMemory,
+                     bedrock-agentcore:TagResource, bedrock-agentcore:UntagResource,
+                     bedrock-agentcore:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/pii_token_*
+          - Sid: WorkloadIdentities
+            # The service creates one identity per Runtime, gateway and policy engine.
+            Effect: Allow
+            Action: [bedrock-agentcore:CreateWorkloadIdentity, bedrock-agentcore:GetWorkloadIdentity,
+                     bedrock-agentcore:UpdateWorkloadIdentity, bedrock-agentcore:DeleteWorkloadIdentity]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default/workload-identity/pii_token_*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default/workload-identity/pii-token-*
+          - Sid: ExchangeProvider
+            # CreateTokenVault on the default vault: from the provider schema's create handler
+            # (see the cfn-lint note above).
+            Effect: Allow
+            Action: [bedrock-agentcore:CreateTokenVault,
+                     bedrock-agentcore:CreateOauth2CredentialProvider, bedrock-agentcore:GetOauth2CredentialProvider,
+                     bedrock-agentcore:UpdateOauth2CredentialProvider, bedrock-agentcore:DeleteOauth2CredentialProvider,
+                     bedrock-agentcore:TagResource, bedrock-agentcore:UntagResource,
+                     bedrock-agentcore:ListTagsForResource]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/pii-token-*
+          - Sid: LogDelivery
+            # The gateway's application log: source, destination and the delivery between them.
+            Effect: Allow
+            Action: [logs:PutDeliverySource, logs:GetDeliverySource, logs:DeleteDeliverySource,
+                     logs:PutDeliveryDestination, logs:GetDeliveryDestination, logs:DeleteDeliveryDestination,
+                     logs:PutDeliveryDestinationPolicy, logs:GetDeliveryDestinationPolicy,
+                     logs:DeleteDeliveryDestinationPolicy,
+                     logs:CreateDelivery, logs:GetDelivery, logs:DeleteDelivery, logs:DescribeDeliveries,
+                     logs:UpdateDeliveryConfiguration,
+                     logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery-source:pii-token-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery-destination:pii-token-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery:*
+
+Outputs:
+  ExecutionPolicyArn:
+    Value: !Ref ExecutionPolicy
+  ExecutionRolesPolicyArn:
+    Value: !Ref ExecutionRolesPolicy
+  ExecutionAgentCorePolicyArn:
+    Value: !Ref ExecutionAgentCorePolicy

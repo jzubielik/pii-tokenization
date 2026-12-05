@@ -4,9 +4,12 @@ and the model route found in that Region as context (-c env=... -c account=... -
 
 import json
 
-from aws_cdk import App, DefaultStackSynthesizer, Environment, Tags
+import jsii
+from aws_cdk import App, Aspects, Aws, DefaultStackSynthesizer, Environment, IAspect, Tags
+from aws_cdk import aws_iam as iam
+from constructs import IConstruct
 
-from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, Names, names
+from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, ROLE_PATH, Names, names
 from infra.stacks.agent import AgentStack
 from infra.stacks.gateway import GatewayStack
 from infra.stacks.masking import MaskingStack
@@ -31,6 +34,20 @@ def environment(app: App) -> Names:
         raise ValueError(f"context missing: {', '.join(missing)} (run through make, with ENV=)")
     get = app.node.try_get_context
     return names(get("env"), get("account"), get("region"), get("loginSuffix"))
+
+
+@jsii.implements(IAspect)
+class RoleRules:
+    """Every role of the environment under ROLE_PATH with the environment's boundary: the
+    execution role may create roles only there and only with it (infra/bootstrap)."""
+
+    def __init__(self, boundary_arn: str):
+        self.boundary_arn = boundary_arn
+
+    def visit(self, node: IConstruct) -> None:
+        if isinstance(node, iam.CfnRole):
+            node.path = ROLE_PATH
+            node.permissions_boundary = self.boundary_arn
 
 
 def build(context: dict | None = None) -> App:
@@ -84,6 +101,8 @@ def build(context: dict | None = None) -> App:
         guardrail_version=masking.version.attr_version,
         model_route=model_route(app),
     )
+    boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{n.boundary_policy}"
+    Aspects.of(app).add(RoleRules(boundary))
     Tags.of(app).add("project", PROJECT)
     Tags.of(app).add("env", n.env)
     return app
