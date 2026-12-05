@@ -116,8 +116,9 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
     body = mcp["gatewayRequest"]["body"]
     is_call = body.get("method") == "tools/call"
 
-    if "gatewayResponse" in mcp:
-        response = mcp["gatewayResponse"]
+    # The request phase carries "gatewayResponse": null, not an absent key.
+    response = mcp.get("gatewayResponse")
+    if response is not None:
         new_body, count = response["body"], 0
         if is_call:
             try:

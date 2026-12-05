@@ -281,11 +281,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--env", required=True)
     parser.add_argument("--user", required=True)
     parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="only refresh the saved tokens when they are about to expire (no browser)",
+    )
+    parser.add_argument(
         "--print-url",
         action="store_true",
         help="print the login address instead of opening the browser (for a private window)",
     )
     args = parser.parse_args(argv)
+    if args.refresh:
+        try:
+            access_token(Endpoints(args.login_domain, args.client_id), args.env, args.user)
+        except (LoginRequired, ValueError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        return 0
     # Returning False makes login() print the address.
     open_browser = (lambda url: False) if args.print_url else webbrowser.open
     try:

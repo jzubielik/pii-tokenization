@@ -37,6 +37,8 @@ def mcp_event(body: dict, result: dict | None = None) -> dict:
         "rawGatewayRequest": {"body": json.dumps(body)},
         "gatewayRequest": {"path": "/mcp", "httpMethod": "POST", "body": body},
     }
+    # The gateway sends "gatewayResponse": null in the request phase.
+    mcp["gatewayResponse"] = None
     if result is not None:
         mcp["gatewayResponse"] = {
             "statusCode": 200,

@@ -195,3 +195,13 @@ def test_restore_failure_rejects_call_without_invoking_tool(caplog):
         "isError": True,
     }
     assert json.loads(caplog.records[0].getMessage())["error"] == "ConnectionError"
+
+
+def test_request_with_null_gateway_response_is_a_request(handler):
+    """The gateway sends "gatewayResponse": null in the request phase (seen on the deployed
+    gateway, 2026-12-06)."""
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    event = request_event(body)
+    event["mcp"]["gatewayResponse"] = None
+    out = handler(event, CONTEXT)
+    assert out["mcp"]["transformedGatewayRequest"]["body"] == body

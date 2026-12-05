@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp
 
 image:
 	docker build -t $(IMAGE) .
@@ -193,3 +193,21 @@ verify-free-text:
 destroy:
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy
+
+# One tool call through the gateway as USER with TOKEN=<exchanged|login|none> and TOOL
+# (scripts/mcp_call.py); ARGS='<json>' overrides the arguments. The saved login is refreshed on
+# the host first (the containers see ~/.config/pii-tokenization read-only).
+mcp:
+	$(require_env)
+	$(if $(USER_NAME),,$(error USER is required for 'mcp', e.g. make mcp ENV=$(ENV) USER=adjuster TOKEN=exchanged TOOL=Claims___get_claim))
+	$(if $(filter exchanged login none,$(TOKEN)),,$(error TOKEN must be exchanged, login or none))
+	$(if $(TOOL),,$(error TOOL is required for 'mcp', e.g. TOOL=Claims___get_claim))
+	@$(if $(filter none,$(TOKEN)),,out() { aws cloudformation describe-stacks --profile $(PROFILE) \
+		--region $(REGION) --stack-name PiiToken-$(ENV)-Users --output text \
+		--query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue"; } && \
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
+		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
+		--env $(ENV) --user $(USER_NAME) && )\
+	$(AWS_DOCKER) -e MCP_USER=$(USER_NAME) -e TOKEN=$(TOKEN) -e TOOL=$(TOOL) -e ARGS='$(ARGS)' \
+		-v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro $(IMAGE) \
+		python -m scripts.mcp_call
