@@ -94,6 +94,21 @@ Resources:
                      dynamodb:UpdateContributorInsights, dynamodb:GetResourcePolicy,
                      dynamodb:TagResource, dynamodb:UntagResource, dynamodb:ListTagsOfResource]
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*
+          - Sid: VaultScaling
+            # The AWS::DynamoDB::GlobalTable handlers call these on create, update and delete
+            # even without autoscaling (DeregisterScalableTarget denied on delete, 2026-12-05).
+            # Scalable target ids are generated: scalable-target/* of this account.
+            Effect: Allow
+            Action: [application-autoscaling:DeleteScalingPolicy, application-autoscaling:DeleteScheduledAction,
+                     application-autoscaling:DeregisterScalableTarget, application-autoscaling:Describe*,
+                     application-autoscaling:PutScalingPolicy, application-autoscaling:PutScheduledAction,
+                     application-autoscaling:RegisterScalableTarget]
+            Resource: !Sub arn:${AWS::Partition}:application-autoscaling:*:${AWS::AccountId}:scalable-target/*
+          - Sid: VaultScalingRead
+            # Describe calls of Application Auto Scaling support no resource (IAM service reference).
+            Effect: Allow
+            Action: application-autoscaling:Describe*
+            Resource: "*"
           - Sid: Functions
             Effect: Allow
             Action: [lambda:CreateFunction, lambda:GetFunction, lambda:UpdateFunctionCode,

@@ -17,23 +17,31 @@ def template() -> Template:
     return Template.from_stack(MaskingStack(App(), n.stack("Masking"), n=n))
 
 
-def test_guardrail_patterns_come_from_identifiers(template):
-    regexes = [
-        {"Name": p["name"], "Pattern": p["regex"], "Action": "ANONYMIZE"}
-        for p in identifier_patterns()
-    ]
+BOTH = {
+    "Action": "ANONYMIZE",
+    "InputAction": "ANONYMIZE",
+    "InputEnabled": True,
+    "OutputAction": "ANONYMIZE",
+    "OutputEnabled": True,
+}
+
+
+def test_guardrail_has_builtin_types_and_identifier_patterns(template):
     template.has_resource_properties(
         "AWS::Bedrock::Guardrail",
         {
             "SensitiveInformationPolicyConfig": {
-                "RegexesConfig": regexes,
                 "PiiEntitiesConfig": [
-                    {"Type": t, "Action": "ANONYMIZE"}
-                    for t in ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+                    {"Type": t, **BOTH} for t in ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+                ],
+                "RegexesConfig": [
+                    {"Name": p["name"], "Pattern": p["regex"], **BOTH}
+                    for p in identifier_patterns()
                 ],
             }
         },
     )
+    template.resource_count_is("AWS::Bedrock::Guardrail", 1)
     template.resource_count_is("AWS::Bedrock::GuardrailVersion", 1)
 
 

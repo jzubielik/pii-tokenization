@@ -1,0 +1,106 @@
+"""Invoke the deployed interceptor directly with the two MCP events the gateway sends (plan,
+step 16), before the gateway exists; run by make smoke-interceptor:
+
+1. a tools/call response of Claims___get_claim with the plain claim: the function must return
+   it with tokens (PERSON_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
+2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1:
+   the function must restore 12345678903 from the vault;
+3. the number of items in the vault table.
+
+Exercises the HMAC key in SSM, the vault table and ApplyGuardrail with the function's own role.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+import boto3
+
+from infra.naming import PREFIX, validate_env
+from piitoken.vault import TOKEN
+
+CLAIM = {
+    "claimId": "CLM-1001",
+    "claimantName": "Jane Doe",
+    "claimantAddress": "12 Example Street, Springfield",
+    "description": "Warehouse flooding. Claimant gave ID 12345678903 and phone 12025550143.",
+    "deductible": 500,
+}
+PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
+NATIONAL_ID = "12345678903"
+
+
+def mcp_event(body: dict, result: dict | None = None) -> dict:
+    mcp = {
+        "rawGatewayRequest": {"body": json.dumps(body)},
+        "gatewayRequest": {"path": "/mcp", "httpMethod": "POST", "body": body},
+    }
+    if result is not None:
+        mcp["gatewayResponse"] = {
+            "statusCode": 200,
+            "body": {"jsonrpc": "2.0", "id": body["id"], "result": result},
+        }
+    return {"interceptorInputVersion": "1.0", "mcp": mcp}
+
+
+def call(rpc_id: int, name: str, arguments: dict) -> dict:
+    return {
+        "jsonrpc": "2.0",
+        "id": rpc_id,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }
+
+
+def invoke(lam, function: str, event: dict) -> dict:
+    out = lam.invoke(FunctionName=function, Payload=json.dumps(event).encode())
+    payload = json.loads(out["Payload"].read())
+    if out.get("FunctionError"):
+        raise SystemExit(
+            f"{function} failed: {payload.get('errorType')}: {payload.get('errorMessage')}"
+        )
+    return payload["mcp"]
+
+
+def check_response(mcp: dict) -> tuple[dict, str]:
+    text = mcp["transformedGatewayResponse"]["body"]["result"]["content"][0]["text"]
+    claim = json.loads(text)
+    leaked = [v for v in PLAIN if v in text]
+    tokens = sorted(set(TOKEN.findall(text)))
+    national = [t for t in TOKEN.findall(claim["description"]) if t.startswith("NATIONAL_ID_")]
+    if leaked or not national:
+        raise SystemExit(
+            f"response: plain values left {leaked}, NATIONAL_ID_ token {bool(national)}"
+        )
+    print(f"response: {len(tokens)} tokens; phone masked: {'{PHONE}' in claim['description']}")
+    print(f"  {json.dumps(claim, ensure_ascii=False)}")
+    return claim, national[0]
+
+
+def main() -> int:
+    env = validate_env(os.environ["ENV"])
+    session = boto3.Session()
+    if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
+        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+    lam = session.client("lambda")
+    function = f"{PREFIX}-{env}-interceptor"
+
+    body = call(1, "Claims___get_claim", {"claimId": "CLM-1001"})
+    result = {"content": [{"type": "text", "text": json.dumps(CLAIM)}]}
+    _, token = check_response(invoke(lam, function, mcp_event(body, result)))
+
+    body = call(2, "Policies___find_by_national_id", {"nationalId": token})
+    mcp = invoke(lam, function, mcp_event(body))
+    args = mcp["transformedGatewayRequest"]["body"]["params"]["arguments"]
+    print(f"request: {token} -> {args['nationalId']} (expected {NATIONAL_ID})")
+
+    table = f"{PREFIX}-{env}-vault"
+    count = session.client("dynamodb").scan(TableName=table, Select="COUNT")["Count"]
+    print(f"vault {table}: {count} items")
+    return 0 if args["nationalId"] == NATIONAL_ID else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

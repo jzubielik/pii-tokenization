@@ -1,4 +1,7 @@
-from aws_cdk import ArnFormat, RemovalPolicy, Stack
+import hashlib
+import json
+
+from aws_cdk import ArnFormat, CfnOutput, RemovalPolicy, Stack
 from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
@@ -8,6 +11,16 @@ from infra.config import PROBE_STREAM, identifier_patterns
 from infra.naming import Names
 
 PII_TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+# Set explicitly for both directions: with only Action set, the deployed guardrail returned no
+# assessment for source INPUT, not even for the regex (T5, 2026-12-05). inputEnabled and
+# inputAction are separate fields (GuardrailPiiEntityConfig, GuardrailRegexConfig).
+DIRECTIONS = {
+    "action": "ANONYMIZE",
+    "input_action": "ANONYMIZE",
+    "input_enabled": True,
+    "output_action": "ANONYMIZE",
+    "output_enabled": True,
+}
 
 
 def data_protection_policy() -> logs.DataProtectionPolicy:
@@ -24,29 +37,19 @@ class MaskingStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
         probe_group = n.probe_group
 
-        message = f"Blocked by the {n.guardrail} guardrail."
-        self.guardrail = bedrock.CfnGuardrail(
-            self,
+        # Both rules on purpose. piitoken tokenizes only identifiers that pass the checksum;
+        # the guardrail's pattern has none and masks any 11 digits, so a mistyped identifier
+        # that piitoken left as text is still masked. An 11-digit phone gets both markers,
+        # {PHONE}{NATIONAL_ID}: over-masking, the safe direction (T5, 2026-12-05).
+        self.guardrail, self.version = self._guardrail(
             "Guardrail",
-            name=n.guardrail,
-            blocked_input_messaging=message,
-            blocked_outputs_messaging=message,
-            sensitive_information_policy_config=bedrock.CfnGuardrail.SensitiveInformationPolicyConfigProperty(
-                pii_entities_config=[
-                    bedrock.CfnGuardrail.PiiEntityConfigProperty(type=t, action="ANONYMIZE")
-                    for t in PII_TYPES
-                ],
-                regexes_config=[
-                    bedrock.CfnGuardrail.RegexConfigProperty(
-                        name=p["name"], pattern=p["regex"], action="ANONYMIZE"
-                    )
-                    for p in identifier_patterns()
-                ],
-            ),
-        )
-        self.version = bedrock.CfnGuardrailVersion(
-            self, "GuardrailVersion", guardrail_identifier=self.guardrail.attr_guardrail_id
-        )
+            n.guardrail,
+            {
+                "pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES],
+                "regexes": [{"name": p["name"], "pattern": p["regex"], **DIRECTIONS}
+                            for p in identifier_patterns()],
+            },
+        )  # fmt: skip
 
         self.probe_group = logs.LogGroup(
             self,
@@ -91,3 +94,38 @@ class MaskingStack(Stack):
                 ],
             )
         )
+        for name, value in {
+            "GuardrailIdentifier": self.guardrail.attr_guardrail_id,
+            "GuardrailVersionNumber": self.version.attr_version,
+        }.items():
+            CfnOutput(self, name, value=value)
+
+    def _guardrail(self, construct_id: str, name: str, policy: dict):
+        message = f"Blocked by the {name} guardrail."
+        guardrail = bedrock.CfnGuardrail(
+            self,
+            construct_id,
+            name=name,
+            blocked_input_messaging=message,
+            blocked_outputs_messaging=message,
+            sensitive_information_policy_config=bedrock.CfnGuardrail.SensitiveInformationPolicyConfigProperty(
+                pii_entities_config=[
+                    bedrock.CfnGuardrail.PiiEntityConfigProperty(**e) for e in policy.get("pii", [])
+                ]
+                or None,
+                regexes_config=[
+                    bedrock.CfnGuardrail.RegexConfigProperty(**r) for r in policy.get("regexes", [])
+                ]
+                or None,
+            ),
+        )
+        # A version is a snapshot of the guardrail; Description is create-only, so a hash of the
+        # policy in it makes every policy change publish a new version.
+        digest = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()[:12]
+        version = bedrock.CfnGuardrailVersion(
+            self,
+            f"{construct_id}Version",
+            guardrail_identifier=guardrail.attr_guardrail_id,
+            description=f"policy {digest}",
+        )
+        return guardrail, version

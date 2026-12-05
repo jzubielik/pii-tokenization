@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy
 
 image:
 	docker build -t $(IMAGE) .
@@ -173,3 +173,23 @@ login:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --login-domain "$$(out LoginDomain)" \
 		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
 		--env $(ENV) --user $(USER_NAME) $(if $(PRINT),--print-url)
+
+# The deployed interceptor called directly with a tool response and a tool request
+# (scripts/smoke_interceptor.py): key, vault and guardrail before the gateway exists.
+smoke-interceptor:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.smoke_interceptor
+
+# T5: every free-text sample three times through the guardrail with the probe role
+# (scripts/verify_free_text.py). results/ is the only writable mount.
+verify-free-text:
+	$(require_env)
+	@mkdir -p results
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
+		python -m scripts.verify_free_text
+
+# Deletes STACK=<part>, or every stack of the environment and its boundary, after you type the
+# name (scripts/destroy.py). The bootstrap stays.
+destroy:
+	$(require_env)
+	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy

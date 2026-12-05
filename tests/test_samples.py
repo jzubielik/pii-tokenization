@@ -25,4 +25,4 @@ def test_sample_sets_are_complete():
     regex = json.loads((DATA / "regex_samples.json").read_text())
     free = json.loads((DATA / "freetext.json").read_text())
     assert len(regex) == 12 and len({s["id"] for s in regex}) == 12
-    assert len(free) == 10 and len({s["id"] for s in free}) == 10
+    assert len(free) == 11 and len({s["id"] for s in free}) == 11
