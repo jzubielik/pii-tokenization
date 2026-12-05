@@ -45,8 +45,11 @@ DOCKER := docker run --rm \
 RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # AWS targets: the profile and region by name, ~/.aws read-only (SSO cache; renew with
 # aws sso login on the host).
-AWS_DOCKER = $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
-	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e ROTATE=$(ROTATE) -v $(HOME)/.aws:/tmp/.aws:ro
+# The SSO token is refreshed on the host first: botocore refreshes it within 15 minutes of
+# expiry and writes ~/.aws/sso/cache, which the containers see read-only.
+AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
+	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
+	-e ROTATE=$(ROTATE) -e STACK=$(STACK) -v $(HOME)/.aws:/tmp/.aws:ro
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
@@ -57,7 +60,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key
+	preflight bootstrap unbootstrap key deploy
 
 image:
 	docker build -t $(IMAGE) .
@@ -143,3 +146,10 @@ unbootstrap:
 key:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.key
+
+# One stack of the environment (scripts/deploy.py): the boundary stack first, then
+# cdk deploy STACK=<Masking|Users|Vault|Gateway|Agent> alone. Interactive: cdk asks before
+# IAM changes. The Agent stack needs the Runtime package (make agent-package).
+deploy: build/agent/main.py
+	$(require_env)
+	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy

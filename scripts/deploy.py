@@ -1,0 +1,85 @@
+"""Deploy one stack of an environment, run by make deploy:
+
+1. the project's CDK bootstrap must exist in the Region (make bootstrap);
+2. stack pii-token-<env>-boundary (infra/bootstrap/boundary.yaml) with the operator's own
+   credentials: the CDK execution role may not create policies, so it cannot set its own
+   boundary; every role of the environment carries this one;
+3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
+   synthesizes all five stacks, so every deploy needs it;
+4. cdk deploy PiiToken-<env>-<STACK> --exclusively: only that stack; the stacks it imports
+   from must already exist (the order of the plan). The synthesized output goes to a
+   temporary directory, the repository stays read-only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import boto3
+from botocore.exceptions import ClientError
+
+from infra.config import MODEL
+from infra.naming import BOOTSTRAP_PARAMETER, PROJECT, STACK_PARTS, names
+from scripts.model_route import route
+
+ROOT = Path(__file__).resolve().parents[1]
+BOUNDARY_TEMPLATE = ROOT / "infra/bootstrap/boundary.yaml"
+
+
+def run(cmd: list[str], cwd: Path | None = None) -> None:
+    print("+ " + " ".join(cmd[:4]) + (" ..." if len(cmd) > 4 else ""), flush=True)
+    subprocess.run(cmd, check=True, cwd=cwd)
+
+
+def need_bootstrap(session) -> str:
+    try:
+        return session.client("ssm").get_parameter(Name=BOOTSTRAP_PARAMETER)["Parameter"]["Value"]
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ParameterNotFound":
+            raise SystemExit(
+                f"no CDK bootstrap of this project in the Region ({BOOTSTRAP_PARAMETER}): "
+                f"run make bootstrap ENV={os.environ['ENV']}"
+            ) from None
+        raise
+
+
+def main() -> int:
+    part = os.environ.get("STACK", "")
+    if part not in STACK_PARTS:
+        raise SystemExit(f"STACK is required: one of {', '.join(STACK_PARTS)}")
+    session = boto3.Session()
+    me = session.client("sts").get_caller_identity()
+    if me["Account"] != os.environ["ACCOUNT"]:
+        raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
+    region = os.environ["AWS_REGION"]
+    n = names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"])
+    stack = n.stack(part)
+    print(f"deploy: {stack} in {region}; CDK bootstrap version {need_bootstrap(session)}")
+
+    print(f"--- {n.boundary_stack} (permissions boundary of the environment's roles)")
+    run(["aws", "cloudformation", "deploy", "--stack-name", n.boundary_stack,
+         "--template-file", str(BOUNDARY_TEMPLATE),
+         "--parameter-overrides", f"Env={n.env}", f"EnvSnake={n.env.replace('-', '_')}",
+         "--capabilities", "CAPABILITY_NAMED_IAM", "--no-fail-on-empty-changeset",
+         "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
+
+    model_route = route(session.client("bedrock"), MODEL)
+    print(f"--- model route: {model_route['modelId']}")
+
+    print(f"--- {stack}")
+    with tempfile.TemporaryDirectory() as out:
+        run(["cdk", "deploy", stack, "--exclusively", "--no-notices", "--output", out,
+             "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
+             "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}"],
+            cwd=ROOT)  # fmt: skip
+    print(f"deploy: done ({stack})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
