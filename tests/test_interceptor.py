@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from lambdas.interceptor import WITHHELD, guardrail_masker, make_handler
+from lambdas.interceptor import REJECTED, WITHHELD, guardrail_masker, make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault
@@ -172,3 +172,26 @@ def test_guardrail_masker_handles_none_and_intervened():
     assert none.kwargs["content"] == [{"text": {"text": "plain text"}}]
     masked = FakeBedrock({"action": "GUARDRAIL_INTERVENED", "outputs": [{"text": "call {PHONE}"}]})
     assert guardrail_masker(masked, "gid", "1")("call 12025550143") == "call {PHONE}"
+
+
+class BrokenStore(MemoryStore):
+    def get_many(self, tokens):
+        raise ConnectionError("dynamodb unreachable")
+
+
+def test_restore_failure_rejects_call_without_invoking_tool(caplog):
+    vault = Vault(b"k" * 32, BrokenStore())
+    handler = make_handler(Tokenizer(Identifiers.load(), vault, FakeGuardrail()))
+    token = vault.tokenize("NATIONAL_ID", "12345678903")
+    body = call_body(4, "Policies___find_by_national_id", {"nationalId": token})
+    with caplog.at_level(logging.INFO):
+        out = handler(request_event(body), CONTEXT)
+    assert set(out["mcp"]) == {"transformedGatewayResponse"}
+    response = out["mcp"]["transformedGatewayResponse"]
+    assert response["statusCode"] == 200
+    assert response["body"]["id"] == 4
+    assert response["body"]["result"] == {
+        "content": [{"type": "text", "text": REJECTED}],
+        "isError": True,
+    }
+    assert json.loads(caplog.records[0].getMessage())["error"] == "ConnectionError"

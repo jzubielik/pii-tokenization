@@ -36,13 +36,21 @@ def make_handler(
         if REQUIRED_GROUP not in _claims(token).get("cognito:groups", []):
             return _reply(request_id, 403, {"error": f"group {REQUIRED_GROUP} required"})
 
-        request = json.loads(_body(event))
+        try:
+            request = json.loads(_body(event))
+        except ValueError:
+            return _reply(request_id, 400, {"error": "body must be JSON"})
+        if not isinstance(request, dict) or not isinstance(request.get("question"), str):
+            return _reply(request_id, 400, {"error": "field question (string) required"})
         mode = request.get("mode", "scripted")
         if mode not in MODES:
             return _reply(request_id, 400, {"error": f"mode must be one of {sorted(MODES)}"})
 
         question = identifiers.replace(request["question"], vault.tokenize)
-        answer = invoke_agent(question, token, mode)
+        try:
+            answer = invoke_agent(question, token, mode)
+        except Exception as exc:
+            return _reply(request_id, 502, {"error": "agent unavailable"}, type(exc).__name__)
         return _reply(request_id, 200, {"answer": vault.detokenize(answer)})
 
     return handler
@@ -64,8 +72,11 @@ def _body(event: dict) -> str:
     return base64.b64decode(body).decode() if event.get("isBase64Encoded") else body
 
 
-def _reply(request_id: str | None, status: int, body: dict) -> dict:
-    logger.info(json.dumps({"requestId": request_id, "status": status}))
+def _reply(request_id: str | None, status: int, body: dict, error: str | None = None) -> dict:
+    record = {"requestId": request_id, "status": status}
+    if error:
+        record["error"] = error
+    logger.info(json.dumps(record))
     return {
         "statusCode": status,
         "headers": {"content-type": "application/json"},

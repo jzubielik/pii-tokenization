@@ -18,6 +18,7 @@ logger.setLevel(logging.INFO)
 
 OUTPUT_VERSION = "1.0"
 WITHHELD = "Tool result withheld: free-text masking failed."
+REJECTED = "Tool call rejected: arguments could not be restored."
 
 
 def make_handler(tokenizer: Tokenizer) -> Callable[[dict, Any], dict]:
@@ -34,7 +35,7 @@ def make_handler(tokenizer: Tokenizer) -> Callable[[dict, Any], dict]:
                 try:
                     new_body, count = tokenizer.tokenize(response["body"])
                 except Exception as exc:
-                    new_body = _tool_error(body.get("id"))
+                    new_body = _tool_error(body.get("id"), WITHHELD)
                     _log(request_id, "response", 0, error=type(exc).__name__)
                 else:
                     _log(request_id, "response", count)
@@ -43,9 +44,19 @@ def make_handler(tokenizer: Tokenizer) -> Callable[[dict, Any], dict]:
                 {"statusCode": response.get("statusCode", 200), "body": new_body},
             )
 
-        new_body, count = tokenizer.detokenize(body) if is_call else (body, 0)
-        if is_call:
-            _log(request_id, "request", count)
+        if not is_call:
+            return _output("transformedGatewayRequest", {"body": body})
+        try:
+            new_body, count = tokenizer.detokenize(body)
+        except Exception as exc:
+            # A transformedGatewayResponse from the request interceptor answers the call
+            # at once; the tool is not invoked with tokens in place of values.
+            _log(request_id, "request", 0, error=type(exc).__name__)
+            return _output(
+                "transformedGatewayResponse",
+                {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
+            )
+        _log(request_id, "request", count)
         return _output("transformedGatewayRequest", {"body": new_body})
 
     return handler
@@ -55,11 +66,11 @@ def _output(key: str, value: dict) -> dict:
     return {"interceptorOutputVersion": OUTPUT_VERSION, "mcp": {key: value}}
 
 
-def _tool_error(rpc_id: Any) -> dict:
+def _tool_error(rpc_id: Any, message: str) -> dict:
     return {
         "jsonrpc": "2.0",
         "id": rpc_id,
-        "result": {"content": [{"type": "text", "text": WITHHELD}], "isError": True},
+        "result": {"content": [{"type": "text", "text": message}], "isError": True},
     }
 
 

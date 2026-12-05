@@ -106,3 +106,26 @@ def test_logs_contain_no_plain_values(handler, caplog):
         handler(event(ADJUSTER, {"question": QUESTION}), CONTEXT)
     assert "12345678903" not in caplog.text and "Jane Doe" not in caplog.text
     assert json.loads(caplog.records[0].getMessage()) == {"requestId": "req-1", "status": 200}
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["not json", "[1, 2]", json.dumps({"mode": "scripted"}), json.dumps({"question": 5})],
+)
+def test_bad_body_is_400(handler, agent, body):
+    raw = {"version": "2.0", "headers": {"authorization": f"Bearer {ADJUSTER}"}, "body": body}
+    assert handler(raw, CONTEXT)["statusCode"] == 400
+    assert agent.calls == []
+
+
+def test_agent_failure_is_502(vault, caplog):
+    def failing(question, token, mode):
+        raise ConnectionError("runtime unreachable 12345678903")
+
+    handler = make_handler(Identifiers.load(), vault, failing)
+    with caplog.at_level(logging.INFO):
+        out = handler(event(ADJUSTER, {"question": QUESTION}), CONTEXT)
+    assert out["statusCode"] == 502
+    assert json.loads(out["body"]) == {"error": "agent unavailable"}
+    assert json.loads(caplog.records[0].getMessage())["error"] == "ConnectionError"
+    assert "12345678903" not in caplog.text
