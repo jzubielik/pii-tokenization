@@ -50,7 +50,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # expiry and writes ~/.aws/sso/cache, which the containers see read-only.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e ROTATE=$(ROTATE) -e STACK=$(STACK) -v $(HOME)/.aws:/tmp/.aws:ro
+	-e ROTATE=$(ROTATE) -e STACK=$(STACK) -e VARIANT=$(VARIANT) -v $(HOME)/.aws:/tmp/.aws:ro
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id
 
 image:
 	docker build -t $(IMAGE) .
@@ -211,3 +211,17 @@ mcp:
 	$(AWS_DOCKER) -e MCP_USER=$(USER_NAME) -e TOKEN=$(TOKEN) -e TOOL=$(TOOL) -e ARGS='$(ARGS)' \
 		-v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro $(IMAGE) \
 		python -m scripts.mcp_call
+
+# Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
+# client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).
+verify-client-id:
+	$(require_env)
+	@mkdir -p results
+	@out() { aws cloudformation describe-stacks --profile $(PROFILE) --region $(REGION) \
+		--stack-name PiiToken-$(ENV)-Users --output text \
+		--query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue"; } && \
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
+		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
+		--env $(ENV) --user adjuster && \
+	$(AWS_DOCKER) -it -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
+		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_client_id

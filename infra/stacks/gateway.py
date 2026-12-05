@@ -10,7 +10,11 @@ from infra.naming import Names
 from infra.stacks.masking import data_protection_policy
 from lambdas.tools import TOOL_SCHEMAS
 
-VARIANTS = ("final", "p1", "p2")
+# final: the rules of the project. p1, p2: T4. client-login: the client_id condition
+# names the login client instead of the exchange client, everything else as final; with the
+# same exchanged token, allowed under final and denied here means Cedar reads client_id as a
+# tag.
+VARIANTS = ("final", "p1", "p2", "client-login")
 TOOLS = [f"{target}___{tool['name']}" for target, tools in TOOL_SCHEMAS.items() for tool in tools]
 
 
@@ -192,9 +196,9 @@ class GatewayStack(Stack):
                         statement=tool_policy(
                             action,
                             self.gateway.attr_gateway_arn,
-                            exchange_client_id,
+                            login_client_id if variant == "client-login" else exchange_client_id,
                             n.audience_internal,
-                            variant,
+                            "final" if variant == "client-login" else variant,
                         )
                     )
                 ),

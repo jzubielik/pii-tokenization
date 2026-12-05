@@ -112,3 +112,13 @@ def test_variant_reaches_the_template():
 def test_unknown_variant_is_refused():
     with pytest.raises(ValueError):
         gateway_template("p3")
+
+
+def test_client_login_variant_swaps_only_the_client_condition():
+    final = json.dumps(resources(gateway_template(), "AWS::BedrockAgentCore::Policy"))
+    swapped = json.dumps(
+        resources(gateway_template("client-login"), "AWS::BedrockAgentCore::Policy")
+    )
+    assert "ExchangeClient" in final and "LoginClient" not in final
+    assert "LoginClient" in swapped and "ExchangeClient" not in swapped
+    assert "nationalId" not in swapped

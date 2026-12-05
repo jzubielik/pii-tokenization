@@ -48,11 +48,9 @@ def need_bootstrap(session) -> str:
         raise
 
 
-def main() -> int:
-    part = os.environ.get("STACK", "")
-    if part not in STACK_PARTS:
-        raise SystemExit(f"STACK is required: one of {', '.join(STACK_PARTS)}")
-    session = boto3.Session()
+def deploy(session, part: str, variant: str | None = None) -> None:
+    """Boundary stack, model route, then cdk deploy of PiiToken-<env>-<part>. variant sets the
+    context policyVariant of the Gateway stack (infra/stacks/gateway.py VARIANTS)."""
     me = session.client("sts").get_caller_identity()
     if me["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
@@ -71,13 +69,21 @@ def main() -> int:
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
 
-    print(f"--- {stack}")
+    print(f"--- {stack}" + (f" (policyVariant {variant})" if variant else ""))
+    extra = ["-c", f"policyVariant={variant}"] if variant else []
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "deploy", stack, "--exclusively", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
-             "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}"],
-            cwd=ROOT)  # fmt: skip
+             "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
+             *extra], cwd=ROOT)  # fmt: skip
     print(f"deploy: done ({stack})")
+
+
+def main() -> int:
+    part = os.environ.get("STACK", "")
+    if part not in STACK_PARTS:
+        raise SystemExit(f"STACK is required: one of {', '.join(STACK_PARTS)}")
+    deploy(boto3.Session(), part, os.environ.get("VARIANT") or None)
     return 0
 
 
