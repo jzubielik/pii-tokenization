@@ -228,6 +228,7 @@ class GatewayStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
         )
+        self.log_group_name = group.log_group_name
         source = logs.CfnDeliverySource(
             self,
             "GatewayLogSource",

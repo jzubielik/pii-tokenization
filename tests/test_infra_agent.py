@@ -1,0 +1,116 @@
+import json
+
+import pytest
+from aws_cdk.assertions import Template
+
+from infra.app import build
+from infra.stacks.agent import agent_policy
+
+# Actions IAM accepts only with Resource "*" (no resource-level permissions); the Runtime
+# construct adds them as in the execution role of the Runtime documentation.
+WILDCARD_ONLY = {
+    "xray:PutTraceSegments",
+    "xray:PutTelemetryRecords",
+    "xray:GetSamplingRules",
+    "xray:GetSamplingTargets",
+    "cloudwatch:PutMetricData",
+}
+
+
+@pytest.fixture(scope="module")
+def t() -> Template:
+    return Template.from_stack(build().node.find_child("PiiTokenAgent"))
+
+
+def one(t: Template, kind: str) -> dict:
+    [resource] = t.find_resources(kind).values()
+    return resource
+
+
+def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
+    props = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]
+    jwt = props["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
+    assert jwt["AllowedAudience"] == ["https://pii-token.invalid/internal"]
+    assert len(jwt["AllowedClients"]) == 1
+    assert "Exchange" in json.dumps(jwt["AllowedClients"])
+    hosting = jwt["AllowedWorkloadConfiguration"]["HostingEnvironments"]
+    assert "GatewayArn" in json.dumps(hosting)
+    assert props["RequestHeaderConfiguration"]["RequestHeaderAllowlist"] == ["Authorization"]
+    code = props["AgentRuntimeArtifact"]["CodeConfiguration"]
+    assert code["EntryPoint"] == ["opentelemetry-instrument", "main.py"]
+    assert code["Runtime"] == "PYTHON_3_13"
+    assert "cdk-piitoken-assets" in json.dumps(code)
+    assert props["LifecycleConfiguration"]["IdleRuntimeSessionTimeout"] == 300
+    assert props["EnvironmentVariables"]["UNIFIED_TRACES_DESTINATION_ENABLED"] == "true"
+
+
+def test_agent_target_exchanges_the_token(t):
+    target = one(t, "AWS::BedrockAgentCore::GatewayTarget")
+    [credential] = target["Properties"]["CredentialProviderConfigurations"]
+    oauth = credential["CredentialProvider"]["OauthCredentialProvider"]
+    assert credential["CredentialProviderType"] == "OAUTH"
+    assert oauth["GrantType"] == "TOKEN_EXCHANGE"
+    assert oauth["CustomParameters"] == {
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "audience": "https://pii-token.invalid/internal",
+    }
+    [access] = [k for k in t.find_resources("AWS::IAM::Policy") if k.startswith("GatewayAgent")]
+    assert access in target["DependsOn"]
+
+
+def test_agent_rule_waits_for_the_target(t):
+    rule = one(t, "AWS::BedrockAgentCore::Policy")
+    assert rule["DependsOn"] == ["AgentTarget"]
+
+
+def test_agent_rule_requires_group_login_audience_and_client():
+    rule = agent_policy("arn:gw", "login-id")
+    assert 'action == AgentCore::Action::"Agent___POST:/invocations"' in rule
+    assert 'getTag("aud") == "https://pii-token.invalid/agent"' in rule
+    assert 'getTag("client_id") == "login-id"' in rule
+    assert 'like "*\\"adjusters\\"*"' in rule
+
+
+def test_policies_use_specific_resources(t):
+    for policy in t.find_resources("AWS::IAM::Policy").values():
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+            if statement["Resource"] == "*":
+                listed = statement["Action"]
+                actions = {listed} if isinstance(listed, str) else set(listed)
+                assert actions <= WILDCARD_ONLY, actions
+    put_metric = [
+        s
+        for p in t.find_resources("AWS::IAM::Policy").values()
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+        if s["Action"] == "cloudwatch:PutMetricData"
+    ]
+    assert all("cloudwatch:namespace" in json.dumps(s["Condition"]) for s in put_metric)
+
+
+def test_readers(t):
+    roles = {
+        r["Properties"].get("RoleName"): k for k, r in t.find_resources("AWS::IAM::Role").items()
+    }
+    statements = {
+        name: [
+            s
+            for p in t.find_resources("AWS::IAM::Policy").values()
+            if {"Ref": roles[name]} in p["Properties"]["Roles"]
+            for s in p["Properties"]["PolicyDocument"]["Statement"]
+        ]
+        for name in ("pii-token-developer", "pii-token-gw-operator", "pii-token-auditor")
+    }
+    unmask = {n for n, ss in statements.items() if "logs:Unmask" in json.dumps(ss)}
+    assert unmask == {"pii-token-auditor"}
+    assert "bedrock-agentcore:ListEvents" in json.dumps(statements["pii-token-developer"])
+    assert "regex-probe" not in json.dumps(statements["pii-token-gw-operator"])
+
+
+def test_invocation_log_and_alarm(t):
+    group = one(t, "AWS::Logs::LogGroup")["Properties"]
+    assert group["LogGroupName"] == "/pii-token/bedrock-invocations"
+    assert group["RetentionInDays"] == 1
+    assert "[0-9]{11}" in json.dumps(group["DataProtectionPolicy"])
+    alarm = one(t, "AWS::CloudWatch::Alarm")["Properties"]
+    assert alarm["MetricName"] == "LogEventsWithFindings"
+    assert "AlarmActions" not in alarm

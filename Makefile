@@ -13,14 +13,15 @@ image:
 lint:
 	$(RUN) sh -c 'ruff check . && ruff format --check .'
 
-test:
+# The infrastructure tests synthesize the agent stack, which needs the agent package.
+test: build/agent/main.py
 	$(RUN) pytest -p no:cacheprovider -q
 
 flow:
 	$(RUN) python -m scripts.flow
 
 # cdk.out is the only writable mount; no AWS credentials are passed, synth needs none.
-synth:
+synth: build/agent/main.py
 	mkdir -p cdk.out
 	docker run --rm \
 		--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
@@ -31,7 +32,10 @@ synth:
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a
 # direct code deployment may not exceed 250 MB.
-agent-package:
+agent-package: build/agent/main.py
+
+# Rebuilt only when the agent code or its pinned dependencies change.
+build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent/scripted_model.py agent/entry.py
 	mkdir -p build
 	docker run --rm \
 		--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
