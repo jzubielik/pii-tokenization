@@ -1,4 +1,4 @@
 def test_package_imports():
-    import piimask
+    import piitoken
 
-    assert piimask.__name__ == "piimask"
+    assert piitoken.__name__ == "piitoken"
