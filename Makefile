@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order
 
 image:
 	docker build -t $(IMAGE) .
@@ -225,3 +225,17 @@ verify-client-id:
 		--env $(ENV) --user adjuster && \
 	$(AWS_DOCKER) -it -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_client_id
+
+# T4: does Policy see the data token or the value? The rule variants p1 and p2 with a
+# data token and a control value, then final again (scripts/verify_policy_order.py).
+verify-policy-order:
+	$(require_env)
+	@mkdir -p results
+	@out() { aws cloudformation describe-stacks --profile $(PROFILE) --region $(REGION) \
+		--stack-name PiiToken-$(ENV)-Users --output text \
+		--query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue"; } && \
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
+		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
+		--env $(ENV) --user adjuster && \
+	$(AWS_DOCKER) -it -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
+		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_policy_order
