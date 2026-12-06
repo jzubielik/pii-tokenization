@@ -215,6 +215,19 @@ def apply(session) -> None:
         print(f"trace segments: set to {TRACES}")
 
 
+def created_groups(before: dict, logs) -> list[str]:
+    """Transaction Search's shared groups absent before the project and present now."""
+    return [
+        group
+        for group, existed in before.get("logGroups", {}).items()
+        if not existed
+        and any(
+            g["logGroupName"] == group
+            for g in logs.describe_log_groups(logGroupNamePrefix=group)["logGroups"]
+        )
+    ]
+
+
 def restore(session) -> None:
     """Back to state/account/preflight.json, then the stack; called by make unbootstrap."""
     if not PREFLIGHT.exists():
@@ -233,6 +246,10 @@ def restore(session) -> None:
     if traces(session) != destination:
         session.client("xray").update_trace_segment_destination(Destination=destination)
         print(f"trace segments: restored to {destination}")
+    logs = session.client("logs")
+    for group in created_groups(before, logs):
+        logs.delete_log_group(logGroupName=group)
+        print(f"--- {group} (created by Transaction Search during the project)")
     cfn = session.client("cloudformation")
     try:
         cfn.describe_stacks(StackName=ACCOUNT_STACK)

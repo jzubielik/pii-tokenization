@@ -1,0 +1,205 @@
+"""Nothing of the project left in the account, run by make verify-clean
+after make destroy, and after make unbootstrap for the account scope.
+
+Environment scope (ENV): stacks, tagged resources, log groups, the key parameter, secrets
+(including those planned for deletion), IAM roles and the named service resources of that
+environment. Account scope, only once no environment of the project is left: the bootstrap and
+account stacks, the assets bucket, the invocation log group, and the account settings equal to
+state/account/preflight.json.
+
+Deletion of Memory, Runtime and the table runs in the background, so the checks are repeated
+for up to WAIT seconds until nothing is left. An AWS error in a check is recorded as left
+(an unchecked place does not count as empty). Exit code 0 only when nothing is left.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import boto3
+from botocore.exceptions import ClientError
+
+from infra.naming import (
+    ACCOUNT_STACK,
+    INVOCATION_LOG_GROUP,
+    POLICIES_STACK,
+    PREFIX,
+    PROJECT,
+    TOOLKIT_STACK,
+    Names,
+    validate_env,
+)
+from scripts.account_observability import invocation_log, traces
+from scripts.bootstrap import project_stacks
+
+ROOT = Path(__file__).resolve().parents[1]
+PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
+WAIT = 600
+GONE = ("DELETE_COMPLETE",)
+
+
+def paged(client, op: str, key: str, **kwargs) -> list:
+    return [x for page in client.get_paginator(op).paginate(**kwargs) for x in page[key]]
+
+
+def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
+    n = Names(env, "", "", "")
+    dash, snake = f"{PREFIX}-{env}-", f"pii_token_{env.replace('-', '_')}_"
+    logs = session.client("logs")
+    control = session.client("bedrock-agentcore-control")
+
+    def stacks() -> list[str]:
+        live = project_stacks(session)
+        return [s for s in live if s.startswith(f"PiiToken-{env}-") or s == n.boundary_stack]
+
+    def tagged() -> list[str]:
+        tagging = session.client("resourcegroupstaggingapi")
+        found = paged(tagging, "get_resources", "ResourceTagMappingList", TagFilters=[
+            {"Key": "project", "Values": [PROJECT]}, {"Key": "env", "Values": [env]}])  # fmt: skip
+        cognito = session.client("cognito-idp")
+        left = []
+        for r in found:
+            arn = r["ResourceARN"]
+            if ":userpool/" in arn:  # the tagging API lists deleted pools for a while
+                try:
+                    cognito.describe_user_pool(UserPoolId=arn.rsplit("/", 1)[1])
+                except ClientError as e:
+                    if e.response["Error"]["Code"] == "ResourceNotFoundException":
+                        continue
+                    raise
+            left.append(arn)
+        return left
+
+    def log_groups() -> list[str]:
+        prefixes = (
+            f"/{PREFIX}/{env}/",
+            f"/aws/lambda/{dash}",
+            f"/aws/bedrock-agentcore/runtimes/{snake}agent-",
+            f"/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/{dash}",
+        )
+        return [
+            g["logGroupName"]
+            for p in prefixes
+            for g in paged(logs, "describe_log_groups", "logGroups", logGroupNamePrefix=p)
+        ]
+
+    def parameters() -> list[str]:
+        ssm = session.client("ssm")
+        found = paged(ssm, "describe_parameters", "Parameters", ParameterFilters=[
+            {"Key": "Name", "Option": "BeginsWith", "Values": [f"/{PREFIX}/{env}/"]}])  # fmt: skip
+        return [p["Name"] for p in found]
+
+    def secrets() -> list[str]:
+        sm = session.client("secretsmanager")
+        found = paged(sm, "list_secrets", "SecretList", IncludePlannedDeletion=True,
+                      Filters=[{"Key": "name", "Values": [f"{PREFIX}/{env}/"]}])  # fmt: skip
+        return [s["Name"] for s in found]
+
+    def roles() -> list[str]:
+        found = paged(session.client("iam"), "list_roles", "Roles", PathPrefix=f"/{PREFIX}/")
+        # Named roles pii-token-<env>-*, and roles CDK names after the stack (Runtime, Memory).
+        own = (dash, f"PiiToken-{env}-")
+        return [r["RoleName"] for r in found if r["RoleName"].startswith(own)]
+
+    def named(names: list[str]) -> list[str]:
+        return [x for x in names if x.startswith((dash, snake)) or x in (n.guardrail,)]
+
+    def services() -> list[str]:
+        cognito, bedrock = session.client("cognito-idp"), session.client("bedrock")
+        return named(
+            [p["Name"] for p in cognito.list_user_pools(MaxResults=60)["UserPools"]]
+            + [g["name"] for g in control.list_gateways()["items"]]
+            + [r["agentRuntimeName"] for r in control.list_agent_runtimes()["agentRuntimes"]]
+            + [m["id"] for m in control.list_memories()["memories"]]
+            + [e["name"] for e in control.list_policy_engines()["policyEngines"]]
+            + [p["name"] for p in
+               control.list_oauth2_credential_providers()["credentialProviders"]]
+            + [g["name"] for g in bedrock.list_guardrails()["guardrails"]]
+        )  # fmt: skip
+
+    return {"stack": stacks, "tagged": tagged, "log group": log_groups,
+            "parameter": parameters, "secret": secrets, "role": roles,
+            "service resource": services}  # fmt: skip
+
+
+def account_checks(session) -> dict[str, Callable[[], list[str]]]:
+    def stacks() -> list[str]:
+        live = paged(session.client("cloudformation"), "list_stacks", "StackSummaries")
+        wanted = (TOOLKIT_STACK, POLICIES_STACK, ACCOUNT_STACK)
+        return [s["StackName"] for s in live
+                if s["StackName"] in wanted and s["StackStatus"] not in GONE]  # fmt: skip
+
+    def buckets() -> list[str]:
+        found = session.client("s3").list_buckets()["Buckets"]
+        return [b["Name"] for b in found if b["Name"].startswith("cdk-piitoken-")]
+
+    def roles() -> list[str]:
+        found = paged(session.client("iam"), "list_roles", "Roles")
+        return [r["RoleName"] for r in found if r["RoleName"].startswith("cdk-piitoken-")]
+
+    def groups() -> list[str]:
+        logs = session.client("logs")
+        before = json.loads(PREFLIGHT.read_text())["logGroups"] if PREFLIGHT.exists() else {}
+        names = [INVOCATION_LOG_GROUP, *(g for g, existed in before.items() if not existed)]
+        return [g for g in names if any(x["logGroupName"] == g for x in
+                logs.describe_log_groups(logGroupNamePrefix=g)["logGroups"])]  # fmt: skip
+
+    def settings() -> list[str]:
+        if not PREFLIGHT.exists():
+            return [f"{PREFLIGHT.relative_to(ROOT)} missing: settings cannot be compared"]
+        before = json.loads(PREFLIGHT.read_text())
+        left = []
+        if invocation_log(session) != before["modelInvocationLogging"]:
+            left.append("model invocation logging differs from preflight")
+        if traces(session) != before["traceSegmentDestination"]["Destination"]:
+            left.append("trace segment destination differs from preflight")
+        return left
+
+    return {"account stack": stacks, "assets bucket": buckets, "bootstrap role": roles,
+            "account log group": groups,
+            "account setting": settings}  # fmt: skip
+
+
+def run_checks(checks: dict[str, Callable[[], list[str]]]) -> list[str]:
+    left = []
+    for kind, check in checks.items():
+        try:
+            left += [f"{kind}: {x}" for x in check()]
+        except ClientError as e:
+            left.append(f"{kind}: error: {e.response['Error']['Code']} (not checked)")
+    return left
+
+
+def main() -> int:
+    env = validate_env(os.environ["ENV"])
+    session = boto3.Session()
+    if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
+        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+    checks = env_checks(session, env)
+    others = [s for s in project_stacks(session) if not s.startswith(f"PiiToken-{env}-")
+              and s != f"{PREFIX}-{env}-boundary"]  # fmt: skip
+    if others:
+        print(f"account scope skipped: other environments deployed ({', '.join(others)})")
+    else:
+        checks |= account_checks(session)
+
+    deadline = time.monotonic() + WAIT
+    while True:
+        left = run_checks(checks)
+        if not left or time.monotonic() > deadline:
+            break
+        print(f"{len(left)} left, checking again in 30 s (deletion runs in the background)")
+        time.sleep(30)
+    for item in left:
+        print(f"  {item}")
+    print(f"verify-clean: left: {len(left)}")
+    return 1 if left else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
