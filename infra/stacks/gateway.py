@@ -292,8 +292,20 @@ class GatewayStack(Stack):
             "GatewayLogDelivery",
             delivery_source_name=source.name,
             delivery_destination_arn=destination.attr_arn,
+            record_fields=list(GATEWAY_LOG_FIELDS),
         )
         delivery.node.add_dependency(source)
+
+
+# Every field the gateway's APPLICATION_LOGS template offers (logs describe-configuration-
+# templates, 2026-12-06) except body: body holds requestBody and responseBody, which carry plain
+# values on the tool side of the interceptor (verify-gateway-logs). OWASP Logging Cheat Sheet,
+# "Data to exclude": government identifiers and personal data are removed, not logged.
+GATEWAY_LOG_FIELDS = (
+    "timestamp", "resource_arn", "gateway_id", "event_timestamp", "account_id", "request_id",
+    "trace_id", "span_id", "resource", "attributes", "timeUnixNano", "severityNumber",
+    "severityText", "traceId", "spanId",
+)  # fmt: skip
 
 
 def _tool(T, spec: dict):

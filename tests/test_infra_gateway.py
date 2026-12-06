@@ -75,6 +75,10 @@ def test_application_logs(t):
     assert "[0-9]{11}" in json.dumps(group["Properties"]["DataProtectionPolicy"])
     t.has_resource_properties("AWS::Logs::DeliverySource", {"LogType": "APPLICATION_LOGS"})
     t.resource_count_is("AWS::Logs::Delivery", 1)
+    [delivery] = t.find_resources("AWS::Logs::Delivery").values()
+    fields = delivery["Properties"]["RecordFields"]
+    assert "body" not in fields
+    assert {"resource_arn", "event_timestamp", "request_id", "trace_id"} <= set(fields)
 
 
 def test_tool_rule_requires_group_audience_and_exchange_client():
