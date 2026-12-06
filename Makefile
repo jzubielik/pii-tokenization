@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order verify-regex-engines account-observability observability
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct
 
 image:
 	docker build -t $(IMAGE) .
@@ -231,6 +231,32 @@ mcp:
 	$(AWS_DOCKER) -e MCP_USER=$(USER_NAME) -e TOKEN=$(TOKEN) -e TOOL=$(TOOL) -e ARGS='$(ARGS)' \
 		-v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro $(IMAGE) \
 		python -m scripts.mcp_call
+
+# One question to the agent through the gateway's Agent target as USER, MODE=scripted|model
+# (scripts/run.py); run-direct sends the same request straight to the Runtime. The saved login
+# is refreshed on the host first.
+refresh_login = out() { aws cloudformation describe-stacks --profile $(PROFILE) \
+		--region $(REGION) --stack-name PiiToken-$(ENV)-Users --output text \
+		--query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue"; } && \
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
+		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
+		--env $(ENV) --user $(USER_NAME)
+RUN_AGENT = $(AWS_DOCKER) -e RUN_USER=$(USER_NAME) -e MODE=$(1) -e DIRECT=$(2) \
+	-v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
+	-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.run
+
+run:
+	$(require_env)
+	$(if $(USER_NAME),,$(error USER is required for 'run', e.g. make run ENV=$(ENV) USER=adjuster MODE=scripted))
+	$(if $(filter scripted model,$(MODE)),,$(error MODE must be scripted or model))
+	@mkdir -p results
+	@$(refresh_login) && $(call RUN_AGENT,$(MODE),0)
+
+run-direct:
+	$(require_env)
+	$(if $(USER_NAME),,$(error USER is required for 'run-direct', e.g. make run-direct ENV=$(ENV) USER=adjuster))
+	@mkdir -p results
+	@$(refresh_login) && $(call RUN_AGENT,scripted,1)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).
