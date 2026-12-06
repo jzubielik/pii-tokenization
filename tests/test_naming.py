@@ -51,7 +51,7 @@ def test_service_limits_hold_for_the_longest_environment():
     for part in STACK_PARTS:
         assert re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,127}", x.stack(part))
     # IAM role names: at most 64 characters.
-    assert len(x.resource("bedrock-logging")) <= 64
+    assert len(x.resource("gw-operator")) <= 64
 
 
 def test_app_refuses_to_build_without_an_environment():

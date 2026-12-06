@@ -110,11 +110,13 @@ def test_readers(t):
     assert "regex-probe" not in json.dumps(statements["pii-token-test-gw-operator"])
 
 
-def test_invocation_log_and_alarm(t):
-    group = one(t, "AWS::Logs::LogGroup")["Properties"]
-    assert group["LogGroupName"] == "/pii-token/test/bedrock-invocations"
-    assert group["RetentionInDays"] == 1
-    assert "[0-9]{11}" in json.dumps(group["DataProtectionPolicy"])
+def test_invocation_log_is_not_an_environment_resource(t):
+    assert not t.find_resources("AWS::Logs::LogGroup")
+    auditor = json.dumps(t.find_resources("AWS::IAM::Policy"))
+    assert "log-group:/pii-token/bedrock-invocations" in auditor
+
+
+def test_alarm(t):
     alarm = one(t, "AWS::CloudWatch::Alarm")["Properties"]
     assert alarm["MetricName"] == "LogEventsWithFindings"
     assert "AlarmActions" not in alarm

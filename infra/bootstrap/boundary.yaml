@@ -38,13 +38,16 @@ Resources:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_${EnvSnake}_agent-*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_${EnvSnake}_agent-*:log-stream:*
           - Sid: ProjectLogs
-            # Bedrock invocation log, regex probe, the two functions and the gateway's
-            # application log group: written by their roles, read by the readers.
+            # Regex probe, the two functions and the gateway's application log group: written
+            # by their roles, read by the readers. The model invocation log is shared by every
+            # environment (account layer); the auditor of each environment reads it.
             Effect: Allow
             Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
                      logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/${Env}/*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/bedrock-invocations
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/bedrock-invocations:*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-${Env}-*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/pii-token-${Env}-gateway-*
           - Sid: DescribeLogGroups

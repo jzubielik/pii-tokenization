@@ -1,12 +1,14 @@
 """The account side of the project's CDK bootstrap, run by make:
 
-  preflight    read-only: the account settings that the deploy changes and the teardown must
-               restore, written to state/<env>/preflight.json
+  preflight    read-only: the account settings that make account-observability changes and
+               make unbootstrap restores, written once to state/account/preflight.json (a later
+               run would record this project's own settings as the previous state)
   bootstrap    stack pii-token-cdk-policies (execution policies), then cdk bootstrap with the
                qualifier piitoken, stack PiiTokenToolkit, the narrowed template
                (infra/bootstrap_template.py) and those policies instead of AdministratorAccess
-  unbootstrap  delete PiiTokenToolkit, its retained assets bucket and pii-token-cdk-policies,
-               once no environment of the project is left in the Region
+  unbootstrap  restore the account settings and delete pii-token-account-observability, then
+               PiiTokenToolkit, its retained assets bucket and pii-token-cdk-policies, once no
+               environment of the project is left in the Region
 
 The bootstrap is per account and Region, shared by every environment. Profile and Region come
 from make (AWS_PROFILE, AWS_REGION); ACCOUNT is the account the profile must belong to.
@@ -165,6 +167,9 @@ def unbootstrap(session) -> None:
     answer = input(f"Type the toolkit stack name ({TOOLKIT_STACK}) to delete the bootstrap: ")
     if answer.strip() != TOOLKIT_STACK:
         raise SystemExit("the name did not match; nothing deleted")
+    from scripts.account_observability import restore
+
+    restore(session)
     cfn = session.client("cloudformation")
     bucket = None
     if session_status(session, TOOLKIT_STACK) != "absent":
@@ -189,7 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     me = caller(session, os.environ["ACCOUNT"])
     print(f"account check: the profile is ACCOUNT_{env}; Region {region}")
     if args.command == "preflight":
-        out = ROOT / "state" / env / "preflight.json"
+        out = ROOT / "state" / "account" / "preflight.json"
+        if out.exists():
+            print(f"preflight: {out.relative_to(ROOT)} exists, kept (the state before the project)")
+            return 0
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(preflight(session, region), indent=2, default=str) + "\n")
         print(f"preflight: written to {out.relative_to(ROOT)}")

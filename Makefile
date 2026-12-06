@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order verify-regex-engines
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order verify-regex-engines account-observability observability
 
 image:
 	docker build -t $(IMAGE) .
@@ -137,6 +137,19 @@ preflight:
 bootstrap:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.bootstrap bootstrap
+
+# Account settings shared by every environment: the model invocation log and Transaction Search
+# (scripts/account_observability.py). Once per account and Region, after make preflight;
+# restored only by make unbootstrap. ENV only selects the account check.
+account-observability:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.account_observability apply
+
+# The environment's agent log group with retention and data protection, right after
+# make deploy STACK=Agent and before the first call (scripts/observability.py).
+observability:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.observability
 
 # Deletes the bootstrap after you type its stack name, once no environment is left.
 unbootstrap:

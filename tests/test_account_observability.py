@@ -1,0 +1,35 @@
+import json
+
+from scripts.account_observability import ours, template
+
+
+def test_invocation_log_group_has_no_environment():
+    r = template()["Resources"]
+    group = r["InvocationLogs"]["Properties"]
+    assert group["LogGroupName"] == "/pii-token/bedrock-invocations"
+    assert group["RetentionInDays"] == 1
+    assert "[0-9]{11}" in json.dumps(group["DataProtectionPolicy"])
+    role = r["InvocationLogRole"]["Properties"]
+    assert role["RoleName"] == "pii-token-bedrock-logging" and role["Path"] == "/pii-token/"
+    writes = json.dumps(role["Policies"])
+    assert "/pii-token/bedrock-invocations:log-stream:*" in writes
+
+
+def test_xray_writes_only_the_span_groups():
+    policy = template()["Resources"]["TransactionSearchPolicy"]["Properties"]["PolicyDocument"]
+    doc = json.loads(policy["Fn::Sub"])
+    [s] = doc["Statement"]
+    assert s["Principal"] == {"Service": "xray.amazonaws.com"}
+    assert s["Action"] == "logs:PutLogEvents"
+    assert [r.split("log-group:")[1] for r in s["Resource"]] == [
+        "aws/spans:*",
+        "/aws/application-signals/data:*",
+    ]
+    assert ":xray:" in s["Condition"]["ArnLike"]["aws:SourceArn"]
+
+
+def test_only_this_projects_invocation_log_counts_as_ours():
+    assert ours({"cloudWatchConfig": {"logGroupName": "/pii-token/bedrock-invocations"}})
+    assert not ours({"cloudWatchConfig": {"logGroupName": "/other/invocations"}})
+    assert not ours({"s3Config": {"bucketName": "x"}})
+    assert not ours(None)

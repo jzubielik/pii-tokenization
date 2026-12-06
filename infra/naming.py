@@ -45,6 +45,11 @@ EXECUTION_POLICIES = (
 BOUNDARY_POLICY_PREFIX = "PiiTokenCdkPermissionsBoundary-"
 ROLE_PATH = f"/{PREFIX}/"
 BOOTSTRAP_PARAMETER = f"/cdk-bootstrap/{BOOTSTRAP_QUALIFIER}/version"
+# Account layer (scripts/account_observability.py): one per account and Region, no environment,
+# because the model invocation log it serves is a single account setting.
+ACCOUNT_STACK = f"{PREFIX}-account-observability"
+INVOCATION_LOG_GROUP = f"/{PREFIX}/bedrock-invocations"
+INVOCATION_ROLE = f"{PREFIX}-bedrock-logging"
 
 _ENV = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _ENV_MAX = 15
@@ -124,7 +129,7 @@ class Names:
 
     @property
     def invocation_log_group(self) -> str:
-        return f"/{PREFIX}/{self.env}/bedrock-invocations"
+        return INVOCATION_LOG_GROUP
 
     @property
     def exchange_secret(self) -> str:

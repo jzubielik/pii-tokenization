@@ -5,13 +5,11 @@ from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
-from aws_cdk import aws_logs as logs
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import Names
-from infra.stacks.masking import data_protection_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "build" / "agent"
@@ -58,7 +56,8 @@ def model_statements(model_route: dict) -> list[iam.PolicyStatement]:
 
 class AgentStack(Stack):
     """Memory, the Runtime reachable only through the gateway, the Agent target with token
-    exchange and its Policy rule, the model invocation log and the reader roles."""
+    exchange and its Policy rule and the reader roles. The model invocation
+    log is an account setting (scripts/account_observability.py); the auditor reads it."""
 
     def __init__(
         self,
@@ -155,15 +154,13 @@ class AgentStack(Stack):
         agent_log_group = Fn.join(
             "", ["/aws/bedrock-agentcore/runtimes/", self.runtime.agent_runtime_id, "-DEFAULT"]
         )
-        invocation_logs = self._invocation_log()
         self._alarm(agent_log_group)
-        self._readers(agent_log_group, gateway_log_group_name, invocation_logs)
+        self._readers(agent_log_group, gateway_log_group_name)
 
         for name, value in {
             "RuntimeArn": self.runtime.agent_runtime_arn,
             "AgentLogGroup": agent_log_group,
             "MemoryId": self.memory.memory_id,
-            "InvocationLogRoleArn": self.invocation_role.role_arn,
         }.items():
             CfnOutput(self, name, value=value)
 
@@ -299,48 +296,6 @@ class AgentStack(Stack):
         )
         self.target.node.add_dependency(policy)
 
-    def _invocation_log(self) -> logs.LogGroup:
-        """Destination of the model invocation log; the account setting itself is
-        made by make observability, which records and restores the previous state."""
-        group = logs.LogGroup(
-            self,
-            "InvocationLogs",
-            log_group_name=self.n.invocation_log_group,
-            retention=logs.RetentionDays.ONE_DAY,
-            removal_policy=RemovalPolicy.DESTROY,
-            data_protection_policy=data_protection_policy(),
-        )
-        self.invocation_role = iam.Role(
-            self,
-            "InvocationLogRole",
-            role_name=self.n.resource("bedrock-logging"),
-            assumed_by=iam.ServicePrincipal(
-                "bedrock.amazonaws.com",
-                conditions={
-                    "StringEquals": {"aws:SourceAccount": self.account},
-                    "ArnLike": {
-                        "aws:SourceArn": self.format_arn(
-                            service="bedrock", resource="*", arn_format=ArnFormat.NO_RESOURCE_NAME
-                        )
-                    },
-                },
-            ),
-        )
-        self.invocation_role.add_to_policy(
-            iam.PolicyStatement(
-                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
-                resources=[
-                    self.format_arn(
-                        service="logs",
-                        resource="log-group",
-                        resource_name=f"{self.n.invocation_log_group}:log-stream:*",
-                        arn_format=ArnFormat.COLON_RESOURCE_NAME,
-                    )
-                ],
-            )
-        )
-        return group
-
     def _alarm(self, agent_log_group: str) -> None:
         cloudwatch.Alarm(
             self,
@@ -360,7 +315,7 @@ class AgentStack(Stack):
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
 
-    def _readers(self, agent_log_group: str, gateway_log_group: str, _invocation_logs) -> None:
+    def _readers(self, agent_log_group: str, gateway_log_group: str) -> None:
         """People's roles for T7: who reads which log group, and who may unmask."""
 
         def group_arn(name: str) -> str:
