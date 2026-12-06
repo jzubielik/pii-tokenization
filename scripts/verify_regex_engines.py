@@ -88,13 +88,20 @@ def read_probe(logs_client, group: str, nonce: str, start: int, ids: set[str]) -
             filterPattern=f'"{nonce}"',
         ):
             for e in page["events"]:
-                _, _, sid, text = e["message"].split(" ", 3)
+                sid, text = split_probe(e["message"], nonce, ids)
                 found[sid] = text
         if ids <= found.keys():
             return found
         if time.monotonic() > deadline:
             raise SystemExit(f"log events missing after {WAIT}s: {sorted(ids - found.keys())}")
         time.sleep(5)
+
+
+def split_probe(message: str, nonce: str, ids: set[str]) -> tuple[str, str]:
+    """Sample id and masked text; the separator after the id may itself be masked."""
+    head = f"{MARK} {nonce} "
+    sid = max((i for i in ids if message.startswith(head + i)), key=len)
+    return sid, message[len(head) + len(sid) + 1 :]
 
 
 def main() -> int:
