@@ -1,5 +1,5 @@
-"""T4: does the Cedar rule of a tool see the data token or the restored value? Run by make
-verify-policy-order.
+"""Does the Cedar rule of a tool see the data token or the restored value?
+Run by make verify-policy-order.
 
 The request interceptor restores tokens to values before the tool runs; whether Policy decides
 before or after it is not documented for MCP targets. The rule of find_by_national_id gets one
@@ -13,7 +13,7 @@ Allowed for data under p1 (and denied under p2) means Policy sees the token, so 
 before the interceptor; the opposite means it sees the value. Equal results under p1 and p2
 make the test invalid. Ends with the variant final. Also reads the AllowDecisions and
 DenyDecisions metrics of the policy engine for the tool, per variant window. The result goes
-to results/T4.json.
+to results/policy-order.json.
 """
 
 from __future__ import annotations
@@ -129,10 +129,10 @@ def main() -> int:
         results[variant]["window"] = [t.isoformat() for t in windows[variant]]
 
     outcome_text = verdict(results)
-    out = ROOT / "results" / "T4.json"
+    out = ROOT / "results" / "policy-order.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({
-        "test": "T4", "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "test": "verify-policy-order", "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "tool": TOOL, "dataToken": data, "control": CONTROL, "variants": results,
         "verdict": outcome_text,
     }, indent=2, ensure_ascii=False, default=str) + "\n")  # fmt: skip
@@ -142,7 +142,7 @@ def main() -> int:
             f"{variant}: data {results[variant]['data']}, control {results[variant]['control']}, "
             f"AllowDecisions {m['AllowDecisions']:.0f}, DenyDecisions {m['DenyDecisions']:.0f}"
         )
-    print(f"T4: {outcome_text} ({out.relative_to(ROOT)})")
+    print(f"verify-policy-order: {outcome_text} ({out.relative_to(ROOT)})")
     return 1 if outcome_text.startswith("invalid") else 0
 
 

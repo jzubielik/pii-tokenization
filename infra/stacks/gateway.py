@@ -10,10 +10,10 @@ from infra.naming import Names
 from infra.stacks.masking import data_protection_policy
 from lambdas.tools import TOOL_SCHEMAS
 
-# final: the rules of the project. p1, p2: T4. client-login: the client_id condition
-# names the login client instead of the exchange client, everything else as final; with the
-# same exchanged token, allowed under final and denied here means Cedar reads client_id as a
-# tag.
+# final: the rules of the project. p1, p2: make verify-policy-order. client-login: the
+# client_id condition names the login client instead of the exchange client, everything else
+# as final; with the same exchanged token, allowed under final and denied here means Cedar
+# reads client_id as a tag.
 VARIANTS = ("final", "p1", "p2", "client-login")
 TOOLS = [f"{target}___{tool['name']}" for target, tools in TOOL_SCHEMAS.items() for tool in tools]
 
@@ -28,7 +28,7 @@ def tool_policy(
     """Cedar rule for a tool: the token after the exchange, from an adjuster.
 
     p1 and p2 add a condition on the national ID argument to find out whether Policy sees
-    the token or the value (T4).
+    the token or the value (verify-policy-order).
     """
     conditions = [
         'principal.hasTag("cognito:groups")',

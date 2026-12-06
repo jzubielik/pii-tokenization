@@ -1,5 +1,5 @@
-"""Does the data protection policy mask a national ID in the spans the Runtime writes? (T2 of
-), run by make verify-span-values.
+"""Does the data protection policy mask a national ID in the spans the Runtime writes?, run by make
+verify-span-values.
 
 verify-regex-engines measured the rules on events written with PutLogEvents; the Runtime sends
 its spans another way, so the rules are checked here on that path. The interceptor replaces

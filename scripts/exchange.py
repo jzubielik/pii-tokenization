@@ -1,7 +1,8 @@
 """Exchange a user's login token the way the gateway does: with the
 role pii-token-<env>-tester, read the exchange client's secret and call the Cognito token
-endpoint (RFC 8693 token exchange) for the internal audience. Used by the T1/T4 scripts and
-make mcp, to call a tool with the token the agent would hold.
+endpoint (RFC 8693 token exchange) for the internal audience. Used by make verify-gateway-logs,
+verify-policy-order, verify-read-access and make mcp, to call a tool with the token the agent
+would hold.
 """
 
 from __future__ import annotations

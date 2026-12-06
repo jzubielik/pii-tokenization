@@ -193,7 +193,7 @@ smoke-interceptor:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.smoke_interceptor
 
-# T5: every free-text sample three times through the guardrail with the probe role
+# verify-free-text: every free-text sample three times through the guardrail with the probe role
 # (scripts/verify_free_text.py). results/ is the only writable mount.
 verify-free-text:
 	$(require_env)
@@ -268,7 +268,7 @@ verify-gateway-logs:
 		-v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_gateway_logs
 
-# T7: who can do what; users through real requests, people's roles assumed, the
+# verify-read-access: who can do what; users through real requests, people's roles assumed, the
 # agent's role simulated (scripts/verify_read_access.py). Both logins are refreshed first.
 verify-read-access:
 	$(require_env)
@@ -278,7 +278,7 @@ verify-read-access:
 		$(AWS_DOCKER) -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_read_access
 
-# T6: plain values after make run USER=adjuster MODE=model, in the agent's log group,
+# verify-model-log: plain values after make run USER=adjuster MODE=model, in the agent's log group,
 # the invocation log and Memory (scripts/verify_model_log.py); no model call of its own.
 verify-model-log:
 	$(require_env)
@@ -286,7 +286,7 @@ verify-model-log:
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_model_log
 
-# T2: is a national ID the model writes masked in the Runtime's spans? One paid model
+# verify-span-values: is a national ID the model writes masked in the Runtime's spans? One paid model
 # call as adjuster (scripts/verify_span_values.py).
 verify-span-values: USER_NAME := adjuster
 verify-span-values:
@@ -328,7 +328,7 @@ verify-client-id:
 	$(AWS_DOCKER) -it -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_client_id
 
-# T4: does Policy see the data token or the value? The rule variants p1 and p2 with a
+# verify-policy-order: does Policy see the data token or the value? The rule variants p1 and p2 with a
 # data token and a control value, then final again (scripts/verify_policy_order.py).
 verify-policy-order:
 	$(require_env)

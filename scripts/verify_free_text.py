@@ -1,10 +1,11 @@
-"""T5: what ApplyGuardrail detects in free text, run by make verify-free-text.
+"""What ApplyGuardrail detects in free text, run by make verify-free-text.
 
 Every sample of tests/data/freetext.json goes RUNS times through the environment's guardrail,
 called as the interceptor calls it (source INPUT, the version the Vault stack uses), with the
-role pii-token-<env>-probe (the role of the T3/T5 scripts). Each run records the action, the
+role pii-token-<env>-probe (the role of verify-regex-engines and verify-free-text). Each run
+records the action, the
 detected PII types and regex names with their action, and the output text, into
-results/T5.json. Detection is a probabilistic model, so the runs may differ.
+results/free-text.json. Detection is a probabilistic model, so the runs may differ.
 
 Checks: no_pii and tokens_only come back with action NONE, and no token is changed in any
 output; a changed token stops the build (plan, step 21).
@@ -68,7 +69,7 @@ def problems(results: list[dict]) -> list[str]:
 
 
 def guardrail(session, env: str) -> tuple[str, str]:
-    """The guardrail of the interceptor, the agent and T3 (outputs of the Masking stack)."""
+    """The guardrail of the interceptor and the agent (outputs of the Masking stack)."""
     outputs = session.client("cloudformation").describe_stacks(StackName=f"PiiToken-{env}-Masking")
     values = {o["OutputKey"]: o["OutputValue"] for o in outputs["Stacks"][0]["Outputs"]}
     return values["GuardrailIdentifier"], values["GuardrailVersionNumber"]
@@ -106,12 +107,12 @@ def main() -> int:
     samples = json.loads(SAMPLES.read_text())
     results = [{**s, "runs": run_sample(apply, s)} for s in samples]
     found = problems(results)
-    out = ROOT / "results" / "T5.json"
+    out = ROOT / "results" / "free-text.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(
         json.dumps(
             {
-                "test": "T5",
+                "test": "verify-free-text",
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
                 "guardrailVersion": version,
                 "source": "INPUT",
@@ -128,7 +129,7 @@ def main() -> int:
         for i, run in enumerate(r["runs"], 1):
             kinds = ", ".join(d.get("type") or d.get("regex") for d in run["detected"]) or "-"
             print(f"{r['id']:<18} run {i}: {run['action']:<20} [{kinds}]  {run['output']!r}")
-    print(f"T5: {out.relative_to(ROOT)}; problems: {len(found)}")
+    print(f"verify-free-text: {out.relative_to(ROOT)}; problems: {len(found)}")
     for p in found:
         print(f"  {p}")
     return 1 if found else 0

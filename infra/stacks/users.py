@@ -89,7 +89,8 @@ class UsersStack(Stack):
             )
         cognito.UserPoolGroup(self, "Adjusters", user_pool=self.pool, group_name=REQUIRED_GROUP)
 
-        # T1 and T4 call the tools directly: the role exchanges a token as the gateway does.
+        # verify-gateway-logs and verify-policy-order call the tools directly: the role exchanges
+        # a token as the gateway does.
         self.tester_role = iam.Role(
             self,
             "TesterRole",

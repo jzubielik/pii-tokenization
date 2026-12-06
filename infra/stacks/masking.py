@@ -12,8 +12,8 @@ from infra.naming import Names
 
 PII_TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
 # Set explicitly for both directions: with only Action set, the deployed guardrail returned no
-# assessment for source INPUT, not even for the regex (T5, 2026-12-05). inputEnabled and
-# inputAction are separate fields (GuardrailPiiEntityConfig, GuardrailRegexConfig).
+# assessment for source INPUT, not even for the regex (verify-free-text, 2026-12-05).
+# inputEnabled and inputAction are separate fields (GuardrailPiiEntityConfig, GuardrailRegexConfig).
 DIRECTIONS = {
     "action": "ANONYMIZE",
     "input_action": "ANONYMIZE",
@@ -69,7 +69,7 @@ class MaskingStack(Stack):
             "ProbeRole",
             role_name=n.resource("probe"),
             assumed_by=iam.AccountRootPrincipal(),
-            description="T3/T5 scripts: ApplyGuardrail and writes to the regex probe log group",
+            description="Test scripts: ApplyGuardrail and writes to the regex probe log group",
         )
         self.probe_role.add_to_policy(
             iam.PolicyStatement(
