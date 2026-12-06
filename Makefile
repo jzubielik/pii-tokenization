@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
 
 image:
 	docker build -t $(IMAGE) .
@@ -267,6 +267,20 @@ verify-gateway-logs:
 	@$(refresh_login) && $(AWS_DOCKER) -v $(HOME)/.config/pii-tokenization:/tokens:ro \
 		-v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_gateway_logs
+
+# T7: who can do what; users through real requests, people's roles assumed, the
+# agent's role simulated (scripts/verify_read_access.py). Both logins are refreshed first.
+verify-read-access:
+	$(require_env)
+	@mkdir -p results
+	@$(MAKE) --no-print-directory refresh-login USER=adjuster && \
+		$(MAKE) --no-print-directory refresh-login USER=intern && \
+		$(AWS_DOCKER) -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
+		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_read_access
+
+refresh-login:
+	$(require_env)
+	@$(refresh_login)
 
 # Candidate identifier patterns measured on a temporary guardrail and log group, both deleted
 # at the end (scripts/probe_patterns.py).
