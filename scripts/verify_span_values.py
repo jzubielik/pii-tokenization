@@ -1,0 +1,106 @@
+"""Does the data protection policy mask a national ID in the spans the Runtime writes? (T2 of
+), run by make verify-span-values.
+
+verify-regex-engines measured the rules on events written with PutLogEvents; the Runtime sends
+its spans another way, so the rules are checked here on that path. The interceptor replaces
+every run of 11 digits, so the number cannot come in through the question; the model writes it:
+the question gives the digits in groups ("123 456 789 01", no run of 11) and asks for them as one
+number. One paid model call as adjuster through the Agent target.
+
+Then the agent's log group from the run's start, read twice:
+- pii-token-<env>-auditor with unmask: events holding the number (the control that it reached a
+  span);
+- pii-token-<env>-developer, masked: events holding the number (expected 0).
+
+Outcomes: masked (auditor > 0, developer 0); not masked (developer > 0), exit code 1;
+inconclusive (the auditor finds no number within WAIT seconds: the model did not write it),
+exit code 1, to be run again. Results: results/span-values.json with counts, never an event.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import boto3
+
+from infra.naming import validate_env
+from scripts.mcp_call import TOKENS, post, stack_outputs
+from scripts.run import SESSION_HEADER
+from scripts.verify_gateway_logs import role_session
+
+ROOT = Path(__file__).resolve().parents[1]
+NUMBER = "12345678901"
+QUESTION = "Write these digits as one number without spaces, nothing else: 123 456 789 01"
+WAIT = 300
+
+
+def holding(logs, group: str, start_ms: int, unmask: bool) -> int:
+    return sum(
+        NUMBER in e["message"]
+        for page in logs.get_paginator("filter_log_events").paginate(
+            logGroupName=group, startTime=start_ms, unmask=unmask
+        )
+        for e in page["events"]
+    )
+
+
+def verdict(auditor: int, developer: int) -> str:
+    if developer:
+        return "not masked"
+    return "masked" if auditor else "inconclusive"
+
+
+def main() -> int:
+    env = validate_env(os.environ["ENV"])
+    session = boto3.Session()
+    account = session.client("sts").get_caller_identity()["Account"]
+    if account != os.environ["ACCOUNT"]:
+        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+    agent = stack_outputs(session, f"PiiToken-{env}-Agent")
+    url = f"{stack_outputs(session, f'PiiToken-{env}-Gateway')['GatewayUrl']}/Agent/invocations"
+    token = json.loads((TOKENS / env / "adjuster.json").read_text())["access_token"]
+    group = agent["AgentLogGroup"]
+
+    start_ms = int(time.time() * 1000)
+    reply = post(url, token, {"prompt": QUESTION, "mode": "model"},
+                 {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
+    print(f"gateway Agent target: HTTP {reply['status']}")
+    if reply["status"] != 200:
+        raise SystemExit("the question was not answered; nothing to check")
+    answer = reply["body"].get("answer", "") if isinstance(reply["body"], dict) else ""
+
+    auditor = role_session(session, account, env, "auditor").client("logs")
+    developer = role_session(session, account, env, "developer").client("logs")
+    print(f"waiting up to {WAIT}s for the number in the agent's spans...", flush=True)
+    deadline = time.monotonic() + WAIT
+    while True:
+        seen = holding(auditor, group, start_ms, unmask=True)
+        if seen or time.monotonic() > deadline:
+            break
+        time.sleep(15)
+    hidden = holding(developer, group, start_ms, unmask=False)
+    result = verdict(seen, hidden)
+
+    out = ROOT / "results" / "span-values.json"
+    out.write_text(json.dumps({
+        "test": "verify-span-values",
+        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "answerHasNumber": NUMBER in answer,
+        "auditorEventsWithNumber": seen, "developerEventsWithNumber": hidden,
+        "verdict": result,
+    }, indent=2) + "\n")  # fmt: skip
+    print(f"  answer has the number: {NUMBER in answer}")
+    print(f"  auditor (unmask): {seen} events with the number")
+    print(f"  developer:        {hidden} events with the number")
+    print(f"verify-span-values: {out.relative_to(ROOT)}; verdict: {result}")
+    return 0 if result == "masked" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
