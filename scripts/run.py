@@ -130,6 +130,7 @@ def main() -> int:
             {
                 "test": "run-direct" if direct else "run",
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
+                "start": datetime.fromtimestamp(start_ms / 1000, UTC).isoformat(),
                 "user": user,
                 "mode": mode,
                 "sessionIdSent": session_id,
