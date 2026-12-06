@@ -50,7 +50,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # expiry and writes ~/.aws/sso/cache, which the containers see read-only.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e ROTATE=$(ROTATE) -e STACK=$(STACK) -e VARIANT=$(VARIANT) -v $(HOME)/.aws:/tmp/.aws:ro
+	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -v $(HOME)/.aws:/tmp/.aws:ro
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
@@ -60,8 +60,8 @@ cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
-.PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
+.PHONY: image lint test flow synth package regex-ref whoami model-route \
+	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
 
 image:
 	docker build -t $(IMAGE) .
@@ -86,7 +86,7 @@ synth: build/agent/main.py
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a
 # direct code deployment may not exceed 250 MB.
-agent-package: build/agent/main.py
+package: build/agent/main.py
 
 # Rebuilt only when the agent code or its pinned dependencies change.
 build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent/scripted_model.py agent/entry.py
@@ -145,8 +145,8 @@ account-observability:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.account_observability apply
 
-# The environment's agent log group with retention and data protection, right after
-# make deploy STACK=Agent and before the first call (scripts/observability.py).
+# The environment's agent log group with retention and data protection
+# (scripts/observability.py); make deploy runs it after the Agent stack.
 observability:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.observability
@@ -156,14 +156,9 @@ unbootstrap:
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap
 
-# The environment's HMAC key in SSM (scripts/key.py); an existing key is kept unless ROTATE=1.
-key:
-	$(require_env)
-	@$(AWS_RUN) python -m scripts.key
-
-# One stack of the environment (scripts/deploy.py): the boundary stack first, then
-# cdk deploy STACK=<Masking|Users|Vault|Gateway|Agent> alone. Interactive: cdk asks before
-# IAM changes. The Agent stack needs the Runtime package (make agent-package).
+# The environment (scripts/deploy.py): the boundary stack, all five stacks, then the agent log
+# group. STACK=<Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
+# asks before IAM changes. Builds the Runtime package first when the agent code changed.
 deploy: build/agent/main.py
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy
@@ -280,6 +275,13 @@ verify-read-access:
 
 # verify-model-log: plain values after make run USER=adjuster MODE=model, in the agent's log group,
 # the invocation log and Memory (scripts/verify_model_log.py); no model call of its own.
+# The HMAC key in KMS and its callers in CloudTrail (scripts/verify_key.py), after make run.
+verify-key:
+	$(require_env)
+	@mkdir -p results
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
+		python -m scripts.verify_key
+
 verify-model-log:
 	$(require_env)
 	@mkdir -p results

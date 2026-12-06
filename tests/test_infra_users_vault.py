@@ -147,7 +147,7 @@ def test_roles_are_narrow(app):
     assert actions(interceptor) == {
         "logs:CreateLogStream",
         "logs:PutLogEvents",
-        "ssm:GetParameter",
+        "kms:GenerateMac",
         "dynamodb:PutItem",
         "dynamodb:GetItem",
         "dynamodb:BatchGetItem",
@@ -158,4 +158,26 @@ def test_roles_are_narrow(app):
         assert s["Resource"] != "*"
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
-    assert ":parameter/pii-token/test/hmac-key" in json.dumps(interceptor)
+
+    (key_id,) = t.find_resources("AWS::KMS::Key")
+    (mac,) = [s for s in interceptor if s["Action"] == "kms:GenerateMac"]
+    assert mac["Resource"] == {"Fn::GetAtt": [key_id, "Arn"]}
+
+
+def test_hmac_key_is_kms_hmac_with_shortest_deletion_window(app):
+    t = template(app, "PiiToken-test-Vault")
+    t.has_resource(
+        "AWS::KMS::Key",
+        {
+            "Properties": {
+                "KeySpec": "HMAC_256",
+                "KeyUsage": "GENERATE_VERIFY_MAC",
+                "PendingWindowInDays": 7,
+            },
+            "DeletionPolicy": "Delete",
+        },
+    )
+    functions = t.find_resources("AWS::Lambda::Function").values()
+    name = "pii-token-test-interceptor"
+    (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
+    assert "KEY_ARN" in interceptor["Properties"]["Environment"]["Variables"]

@@ -7,7 +7,7 @@ step 16), before the gateway exists; run by make smoke-interceptor:
    the function must restore 12345678903 from the vault;
 3. the number of items in the vault table.
 
-Exercises the HMAC key in SSM, the vault table and ApplyGuardrail with the function's own role.
+Exercises the HMAC key in KMS, the vault table and ApplyGuardrail with the function's own role.
 """
 
 from __future__ import annotations

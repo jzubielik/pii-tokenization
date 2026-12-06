@@ -120,10 +120,6 @@ class Names:
         return f"{PREFIX}-{self.env}-{self.login_suffix}"
 
     @property
-    def key_parameter(self) -> str:
-        return f"/{PREFIX}/{self.env}/hmac-key"
-
-    @property
     def probe_group(self) -> str:
         return f"/{PREFIX}/{self.env}/regex-probe"
 

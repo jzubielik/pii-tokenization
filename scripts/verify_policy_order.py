@@ -93,7 +93,7 @@ def main() -> int:
     results, windows, data = {}, {}, None
     try:
         for variant in VARIANTS:
-            deploy(session, "Gateway", variant)
+            deploy(session, ["Gateway"], variant)
             gateway = stack_outputs(session, f"PiiToken-{env}-Gateway")
             url = f"{gateway['GatewayUrl']}/mcp"
             data = data or data_token(url, token)
@@ -110,7 +110,7 @@ def main() -> int:
             print(f"--- {variant}: data {results[variant]['data']}, "
                   f"control {results[variant]['control']}")  # fmt: skip
     finally:
-        deploy(session, "Gateway", "final")
+        deploy(session, ["Gateway"], "final")
 
     engine = stack_outputs(session, f"PiiToken-{env}-Gateway")["PolicyEngineArn"].split("/")[-1]
     cw = session.client("cloudwatch")

@@ -37,7 +37,6 @@ def test_names_carry_the_environment():
     assert x.stack("Gateway") == "PiiToken-qa-2-Gateway"
     assert x.resource("interceptor") == "pii-token-qa-2-interceptor"
     assert x.runtime == "pii_token_qa_2_agent"
-    assert x.key_parameter == "/pii-token/qa-2/hmac-key"
     assert x.audience_internal == "https://pii-token-qa-2.invalid/internal"
     assert x.domain_prefix == "pii-token-qa-2-0a1b2c3d"
 

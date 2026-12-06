@@ -23,7 +23,7 @@ from agent.scripted_model import ScriptedModel
 from lambdas import interceptor, tools
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
-from piitoken.vault import MemoryStore, Vault
+from piitoken.vault import MemoryStore, Vault, local_mac
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
@@ -169,7 +169,7 @@ def _reply(response: dict) -> tuple[int, dict]:
 
 def run() -> tuple[Hops, str]:
     hops = Hops()
-    vault = Vault(b"local-flow-key-0123456789abcdef!", MemoryStore())
+    vault = Vault(local_mac(b"local-flow-key-0123456789abcdef!"), MemoryStore())
     tokenizer = Tokenizer(Identifiers.load(), vault, local_guardrail)
     gateway = LocalGateway(interceptor.make_handler(tokenizer), hops)
 

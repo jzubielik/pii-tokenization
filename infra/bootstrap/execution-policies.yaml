@@ -5,7 +5,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 # AdministratorAccess.
 #
 # Actions: the handlers of the CloudFormation resource schemas (describe-type) of the types in
-# the five stacks, without the options the stacks do not use (VPC, customer KMS keys, Kinesis,
+# the five stacks, without the options the stacks do not use (VPC, KMS keys for encryption, Kinesis,
 # autoscaling). A deploy that reports a missing action adds that one action here, scoped to
 # this project's names.
 # Creates that have no name in their ARN require this project's tag (CloudFormation copies the
@@ -87,6 +87,26 @@ Resources:
             Effect: Allow
             Action: secretsmanager:GetRandomPassword
             Resource: "*"
+          - Sid: HmacKeyCreate
+            # CreateKey has no resource to name; the request must carry the project tag.
+            Effect: Allow
+            Action: kms:CreateKey
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: HmacKey
+            # The AWS::KMS::Key handlers (describe-type), without rotation updates: HMAC keys
+            # have no automatic rotation. Key ids are generated: key/* with the project tag.
+            Effect: Allow
+            Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy, kms:GetKeyRotationStatus,
+                     kms:EnableKeyRotation, kms:DisableKeyRotation, kms:EnableKey, kms:DisableKey,
+                     kms:UpdateKeyDescription, kms:ScheduleKeyDeletion,
+                     kms:TagResource, kms:UntagResource, kms:ListResourceTags]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
           - Sid: Vault
             Effect: Allow
             Action: [dynamodb:CreateTable, dynamodb:UpdateTable, dynamodb:DeleteTable, dynamodb:Describe*,

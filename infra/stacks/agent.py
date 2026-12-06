@@ -83,7 +83,7 @@ class AgentStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         if not (PACKAGE / "main.py").exists():
-            raise FileNotFoundError("build/agent is missing: run make agent-package first")
+            raise FileNotFoundError("build/agent is missing: run make package first")
         self.n = n
         self.model_route = model_route
 

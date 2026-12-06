@@ -4,7 +4,8 @@ The Runtime writes /aws/bedrock-agentcore/runtimes/<id>-DEFAULT, a group it crea
 A data protection policy masks only events ingested after it is set, so the group is made here,
 right after the deploy: created if missing, retention 1 day, the policy of the CDK stacks.
 The account settings (invocation log, Transaction Search) must be in place already: they are
-checked, not changed (make account-observability).
+checked, not changed (make account-observability). make deploy runs this after the Agent stack;
+make observability runs it alone.
 """
 
 from __future__ import annotations
@@ -26,15 +27,14 @@ def agent_log_group(session, env: str) -> str:
     return values["AgentLogGroup"]
 
 
-def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+def require_account_settings(session) -> None:
     account = state(session)
     if not all(account.values()):
         raise SystemExit(f"account settings missing ({account}): make account-observability first")
 
+
+def protect_agent_logs(session, env: str) -> None:
+    require_account_settings(session)
     logs = session.client("logs")
     group = agent_log_group(session, env)
     try:
@@ -52,6 +52,14 @@ def main() -> int:
     identifiers = json.loads(policy["policyDocument"])["Configuration"]["CustomDataIdentifier"]
     print(f"{group}: retention 1 day; data protection {[i['Name'] for i in identifiers]}")
     print("account settings: invocation log and trace segments point at this project")
+
+
+def main() -> int:
+    env = validate_env(os.environ["ENV"])
+    session = boto3.Session()
+    if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
+        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+    protect_agent_logs(session, env)
     return 0
 
 

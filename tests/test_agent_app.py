@@ -8,7 +8,7 @@ from agent.app import bearer, create_app, handle, make_model
 from lambdas import interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
-from piitoken.vault import MemoryStore, Vault
+from piitoken.vault import MemoryStore, Vault, local_mac
 from scripts.flow import Hops, LocalGateway, gateway_tools, local_guardrail
 
 
@@ -44,7 +44,7 @@ class Tools:
 
 @pytest.fixture
 def vault():
-    return Vault(b"k" * 32, MemoryStore())
+    return Vault(local_mac(b"k" * 32), MemoryStore())
 
 
 @pytest.fixture

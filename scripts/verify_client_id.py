@@ -65,7 +65,7 @@ def main() -> int:
 
     steps = []
     for variant, expected in STEPS:
-        deploy(session, "Gateway", variant)
+        deploy(session, ["Gateway"], variant)
         url = stack_outputs(session, f"PiiToken-{env}-Gateway")["GatewayUrl"]
         result = call_tool(f"{url}/mcp", token, TOOL, DEFAULT_ARGS[TOOL])
         steps.append({"variant": variant, "expected": expected, "observed": outcome(result),

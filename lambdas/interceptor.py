@@ -221,11 +221,10 @@ def _build() -> Callable[[dict, Any], dict]:
     import boto3
 
     from piitoken.identifiers import Identifiers
-    from piitoken.vault import DynamoStore, Vault
+    from piitoken.vault import DynamoStore, Vault, kms_mac
 
-    key = boto3.client("ssm").get_parameter(Name=os.environ["KEY_PARAMETER"], WithDecryption=True)
     vault = Vault(
-        bytes.fromhex(key["Parameter"]["Value"]),
+        kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]),
         DynamoStore(boto3.resource("dynamodb"), os.environ["VAULT_TABLE"]),
     )
     mask = guardrail_masker(

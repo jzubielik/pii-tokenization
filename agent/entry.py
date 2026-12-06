@@ -1,4 +1,4 @@
-# Copied to main.py at the root of the Runtime package (make agent-package); the Runtime
+# Copied to main.py at the root of the Runtime package (make package); the Runtime
 # starts it as `opentelemetry-instrument main.py`.
 from agent.app import create_app
 

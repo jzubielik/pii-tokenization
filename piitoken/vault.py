@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import re
+from collections.abc import Callable
 from typing import Protocol
 
 # Two 8-character groups: a run of hex digits can never reach the 11 digits the
@@ -49,13 +50,32 @@ class DynamoStore:
         return found
 
 
+Mac = Callable[[bytes], bytes]
+
+
+def local_mac(key: bytes) -> Mac:
+    """HMAC-SHA256 computed in process; for tests, where no KMS key exists."""
+    return lambda message: hmac.new(key, message, hashlib.sha256).digest()
+
+
+def kms_mac(client, key_id: str) -> Mac:
+    """HMAC-SHA256 computed by KMS with an HMAC_256 key; the key material never leaves KMS."""
+
+    def mac(message: bytes) -> bytes:
+        return client.generate_mac(KeyId=key_id, Message=message, MacAlgorithm="HMAC_SHA_256")[
+            "Mac"
+        ]
+
+    return mac
+
+
 class Vault:
-    def __init__(self, key: bytes, store: Store) -> None:
-        self._key = key
+    def __init__(self, mac: Mac, store: Store) -> None:
+        self._mac = mac
         self.store = store
 
     def tokenize(self, kind: str, value: str) -> str:
-        mac = hmac.new(self._key, f"{kind}:{value}".encode(), hashlib.sha256).hexdigest()
+        mac = self._mac(f"{kind}:{value}".encode()).hex()
         token = f"{kind}_{mac[:8]}-{mac[8:16]}"
         self.store.put(token, kind, value)
         return token

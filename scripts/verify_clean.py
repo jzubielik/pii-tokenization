@@ -1,8 +1,8 @@
 """Nothing of the project left in the account, run by make verify-clean
 after make destroy, and after make unbootstrap for the account scope.
 
-Environment scope (ENV): stacks, tagged resources, log groups, the key parameter, secrets
-(including those planned for deletion), IAM roles and the named service resources of that
+Environment scope (ENV): stacks, tagged resources, log groups, secrets (including those planned
+for deletion), IAM roles and the named service resources of that
 environment. Account scope, only once no environment of the project is left: the bootstrap and
 account stacks, the assets bucket, the invocation log group, and the account settings equal to
 state/account/preflight.json.
@@ -41,6 +41,23 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
 WAIT = 600
 GONE = ("DELETE_COMPLETE",)
+# KMS does not delete a key at once: the Vault stack schedules it, and it is unusable until then.
+KEY_GONE = ("PendingDeletion",)
+
+
+def tagged_left(arn: str, cognito, kms) -> bool:
+    """Whether a resource the tagging API lists still exists: it lists deleted pools for a
+    while, and keys scheduled for deletion until KMS deletes them."""
+    try:
+        if ":userpool/" in arn:
+            cognito.describe_user_pool(UserPoolId=arn.rsplit("/", 1)[1])
+        elif ":key/" in arn and ":kms:" in arn:
+            return kms.describe_key(KeyId=arn)["KeyMetadata"]["KeyState"] not in KEY_GONE
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("ResourceNotFoundException", "NotFoundException"):
+            return False
+        raise
+    return True
 
 
 def paged(client, op: str, key: str, **kwargs) -> list:
@@ -61,19 +78,8 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
         tagging = session.client("resourcegroupstaggingapi")
         found = paged(tagging, "get_resources", "ResourceTagMappingList", TagFilters=[
             {"Key": "project", "Values": [PROJECT]}, {"Key": "env", "Values": [env]}])  # fmt: skip
-        cognito = session.client("cognito-idp")
-        left = []
-        for r in found:
-            arn = r["ResourceARN"]
-            if ":userpool/" in arn:  # the tagging API lists deleted pools for a while
-                try:
-                    cognito.describe_user_pool(UserPoolId=arn.rsplit("/", 1)[1])
-                except ClientError as e:
-                    if e.response["Error"]["Code"] == "ResourceNotFoundException":
-                        continue
-                    raise
-            left.append(arn)
-        return left
+        cognito, kms = session.client("cognito-idp"), session.client("kms")
+        return [r["ResourceARN"] for r in found if tagged_left(r["ResourceARN"], cognito, kms)]
 
     def log_groups() -> list[str]:
         prefixes = (
@@ -87,12 +93,6 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
             for p in prefixes
             for g in paged(logs, "describe_log_groups", "logGroups", logGroupNamePrefix=p)
         ]
-
-    def parameters() -> list[str]:
-        ssm = session.client("ssm")
-        found = paged(ssm, "describe_parameters", "Parameters", ParameterFilters=[
-            {"Key": "Name", "Option": "BeginsWith", "Values": [f"/{PREFIX}/{env}/"]}])  # fmt: skip
-        return [p["Name"] for p in found]
 
     def secrets() -> list[str]:
         sm = session.client("secretsmanager")
@@ -123,7 +123,7 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
         )  # fmt: skip
 
     return {"stack": stacks, "tagged": tagged, "log group": log_groups,
-            "parameter": parameters, "secret": secrets, "role": roles,
+            "secret": secrets, "role": roles,
             "service resource": services}  # fmt: skip
 
 

@@ -8,7 +8,7 @@ import pytest
 from lambdas.interceptor import REJECTED, WITHHELD, guardrail_masker, make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
-from piitoken.vault import MemoryStore, Vault
+from piitoken.vault import MemoryStore, Vault, local_mac
 
 CLAIM = {
     "claimId": "CLM-1001",
@@ -42,7 +42,7 @@ def guardrail():
 
 @pytest.fixture
 def vault():
-    return Vault(b"k" * 32, MemoryStore())
+    return Vault(local_mac(b"k" * 32), MemoryStore())
 
 
 @pytest.fixture
@@ -180,7 +180,7 @@ class BrokenStore(MemoryStore):
 
 
 def test_restore_failure_rejects_call_without_invoking_tool(caplog):
-    vault = Vault(b"k" * 32, BrokenStore())
+    vault = Vault(local_mac(b"k" * 32), BrokenStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, FakeGuardrail()))
     token = vault.tokenize("NATIONAL_ID", "12345678903")
     body = call_body(4, "Policies___find_by_national_id", {"nationalId": token})

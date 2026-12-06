@@ -1,4 +1,5 @@
-"""Deploy one stack of an environment, run by make deploy:
+"""Deploy an environment, or one stack of it with STACK, run by
+make deploy:
 
 1. the project's CDK bootstrap must exist in the Region (make bootstrap);
 2. stack pii-token-<env>-boundary (infra/bootstrap/boundary.yaml) with the operator's own
@@ -6,9 +7,11 @@
    boundary; every role of the environment carries this one;
 3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
    synthesizes all five stacks, so every deploy needs it;
-4. cdk deploy PiiToken-<env>-<STACK> --exclusively: only that stack; the stacks it imports
-   from must already exist (the order of the plan). The synthesized output goes to a
-   temporary directory, the repository stays read-only.
+4. cdk deploy --exclusively of the named stacks: without STACK all five, which cdk orders by
+   their imports; with STACK only that one, and the stacks it imports from must already exist.
+   The synthesized output goes to a temporary directory, the repository stays read-only;
+5. after the Agent stack, the agent log group with data protection (scripts/observability.py),
+   before the agent's first call.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from botocore.exceptions import ClientError
 from infra.config import MODEL
 from infra.naming import BOOTSTRAP_PARAMETER, PROJECT, STACK_PARTS, names
 from scripts.model_route import route
+from scripts.observability import protect_agent_logs, require_account_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 BOUNDARY_TEMPLATE = ROOT / "infra/bootstrap/boundary.yaml"
@@ -48,16 +52,20 @@ def need_bootstrap(session) -> str:
         raise
 
 
-def deploy(session, part: str, variant: str | None = None) -> None:
-    """Boundary stack, model route, then cdk deploy of PiiToken-<env>-<part>. variant sets the
-    context policyVariant of the Gateway stack (infra/stacks/gateway.py VARIANTS)."""
+def deploy(session, parts: list[str], variant: str | None = None) -> None:
+    """Boundary stack, model route, then cdk deploy of PiiToken-<env>-<part> for each part.
+    variant sets the context policyVariant of the Gateway stack (infra/stacks/gateway.py
+    VARIANTS)."""
     me = session.client("sts").get_caller_identity()
     if me["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
     region = os.environ["AWS_REGION"]
     n = names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"])
-    stack = n.stack(part)
-    print(f"deploy: {stack} in {region}; CDK bootstrap version {need_bootstrap(session)}")
+    stacks = [n.stack(p) for p in parts]
+    print(f"deploy: {', '.join(stacks)} in {region}; CDK bootstrap version "
+          f"{need_bootstrap(session)}")  # fmt: skip
+    if "Agent" in parts:
+        require_account_settings(session)  # before any change, not after the Agent stack
 
     print(f"--- {n.boundary_stack} (permissions boundary of the environment's roles)")
     run(["aws", "cloudformation", "deploy", "--stack-name", n.boundary_stack,
@@ -69,21 +77,30 @@ def deploy(session, part: str, variant: str | None = None) -> None:
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
 
-    print(f"--- {stack}" + (f" (policyVariant {variant})" if variant else ""))
+    print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
     extra = ["-c", f"policyVariant={variant}"] if variant else []
     with tempfile.TemporaryDirectory() as out:
-        run(["cdk", "deploy", stack, "--exclusively", "--no-notices", "--output", out,
+        run(["cdk", "deploy", *stacks, "--exclusively", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
              *extra], cwd=ROOT)  # fmt: skip
-    print(f"deploy: done ({stack})")
+    if "Agent" in parts:
+        print("--- agent log group")
+        protect_agent_logs(session, n.env)
+    print(f"deploy: done ({', '.join(stacks)})")
+
+
+def parts_to_deploy(stack: str) -> list[str]:
+    if not stack:
+        return list(STACK_PARTS)
+    if stack not in STACK_PARTS:
+        raise SystemExit(f"STACK must be one of {', '.join(STACK_PARTS)}")
+    return [stack]
 
 
 def main() -> int:
-    part = os.environ.get("STACK", "")
-    if part not in STACK_PARTS:
-        raise SystemExit(f"STACK is required: one of {', '.join(STACK_PARTS)}")
-    deploy(boto3.Session(), part, os.environ.get("VARIANT") or None)
+    parts = parts_to_deploy(os.environ.get("STACK", ""))
+    deploy(boto3.Session(), parts, os.environ.get("VARIANT") or None)
     return 0
 
 

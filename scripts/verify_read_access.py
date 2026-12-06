@@ -117,7 +117,7 @@ MATRIX: dict[str, dict[str, tuple[bool, str | None]]] = {
     },
     "vault GetItem": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "vault Scan": {p: (False, None) for p in (*PEOPLE, "agent role")},
-    "key GetParameter": {p: (False, None) for p in (*PEOPLE, "agent role")},
+    "key GenerateMac": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "Memory ListEvents": {
         "developer": (True, None), "gw-operator": (False, None),
         "auditor": (False, None), "agent role": (False, None),
@@ -188,6 +188,7 @@ def user_cells(session, account: str, env: str, outputs: dict) -> tuple[dict, st
 
 def role_cells(session, account: str, env: str, outputs: dict, session_id: str) -> dict:
     users, agent = outputs["Users"], outputs["Agent"]
+    key_arn = outputs["Vault"]["KeyArn"]
     region = session.region_name
     n = Names(env, account, region, "")
     agent_group, gw_group = agent["AgentLogGroup"], gateway_group(session, env)
@@ -210,8 +211,8 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
             "vault GetItem": lambda: ddb.get_item(
                 TableName=table, Key={"token": {"S": "NATIONAL_ID_0"}}),
             "vault Scan": lambda: ddb.scan(TableName=table, Limit=1),
-            "key GetParameter": lambda: s.client("ssm").get_parameter(
-                Name=n.key_parameter, WithDecryption=True),
+            "key GenerateMac": lambda: s.client("kms").generate_mac(
+                KeyId=key_arn, Message=b"NATIONAL_ID:0", MacAlgorithm="HMAC_SHA_256"),
             "Memory ListEvents": lambda: s.client("bedrock-agentcore").list_events(
                 memoryId=memory_id, actorId=actor, sessionId=session_id),
         }  # fmt: skip
@@ -229,8 +230,7 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
         "gateway log group": ("logs:FilterLogEvents", f"{logs_arn}{gw_group}:*"),
         "vault GetItem": ("dynamodb:GetItem", f"arn:aws:dynamodb:{region}:{account}:table/{table}"),
         "vault Scan": ("dynamodb:Scan", f"arn:aws:dynamodb:{region}:{account}:table/{table}"),
-        "key GetParameter": (
-            "ssm:GetParameter", f"arn:aws:ssm:{region}:{account}:parameter{n.key_parameter}"),
+        "key GenerateMac": ("kms:GenerateMac", key_arn),
         "Memory ListEvents": (
             "bedrock-agentcore:ListEvents",
             f"arn:aws:bedrock-agentcore:{region}:{account}:memory/{memory_id}"),

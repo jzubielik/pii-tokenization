@@ -118,9 +118,14 @@ Resources:
             Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem]
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-${Env}-vault
           - Sid: HmacKey
+            # Key ids are generated: key/* of this environment by its tags.
             Effect: Allow
-            Action: ssm:GetParameter
-            Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/pii-token/${Env}/hmac-key
+            Action: kms:GenerateMac
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+                aws:ResourceTag/env: !Ref Env
           - Sid: Traces
             Effect: Allow
             Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]

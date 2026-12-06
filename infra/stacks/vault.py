@@ -1,8 +1,9 @@
 from pathlib import Path
 
-from aws_cdk import ArnFormat, Duration, RemovalPolicy, Stack
+from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_kms as kms
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
@@ -40,7 +41,20 @@ class VaultStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.code = lambda_code()
-        table_name, key_parameter = n.resource("vault"), n.key_parameter
+        table_name = n.resource("vault")
+
+        # HMAC key for the tokens. Deleting the stack only schedules its deletion: KMS keeps it
+        # for PendingWindowInDays (7 is the minimum) and it can be used by no one meanwhile.
+        self.key = kms.Key(
+            self,
+            "HmacKey",
+            description=f"HMAC key of the {table_name} tokens",
+            key_spec=kms.KeySpec.HMAC_256,
+            key_usage=kms.KeyUsage.GENERATE_VERIFY_MAC,
+            pending_window=Duration.days(7),
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        CfnOutput(self, "KeyArn", value=self.key.key_arn)
 
         self.table = dynamodb.TableV2(
             self,
@@ -61,7 +75,7 @@ class VaultStack(Stack):
             "lambdas.interceptor.lambda_handler",
             timeout=Duration.seconds(15),
             environment={
-                "KEY_PARAMETER": key_parameter,
+                "KEY_ARN": self.key.key_arn,
                 "VAULT_TABLE": table_name,
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
@@ -69,16 +83,7 @@ class VaultStack(Stack):
         )
         role = self.interceptor.role
         role.add_to_policy(
-            iam.PolicyStatement(
-                actions=["ssm:GetParameter"],
-                resources=[
-                    self.format_arn(
-                        service="ssm",
-                        resource="parameter",
-                        resource_name=key_parameter.lstrip("/"),
-                    )
-                ],
-            )
+            iam.PolicyStatement(actions=["kms:GenerateMac"], resources=[self.key.key_arn])
         )
         role.add_to_policy(
             iam.PolicyStatement(

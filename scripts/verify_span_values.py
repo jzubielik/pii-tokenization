@@ -12,9 +12,12 @@ Then the agent's log group from the run's start, read twice:
   span);
 - pii-token-<env>-developer, masked: events holding the number (expected 0).
 
+The model does not always write the number, so a question without it in the spans is asked
+again, up to ATTEMPTS paid calls, each in a new session and counted from its own start.
+
 Outcomes: masked (auditor > 0, developer 0); not masked (developer > 0), exit code 1;
-inconclusive (the auditor finds no number within WAIT seconds: the model did not write it),
-exit code 1, to be run again. Results: results/span-values.json with counts, never an event.
+inconclusive (no attempt put the number in a span within WAIT seconds), exit code 1.
+Results: results/span-values.json with counts, never an event.
 """
 
 from __future__ import annotations
@@ -37,7 +40,8 @@ from scripts.verify_gateway_logs import role_session
 ROOT = Path(__file__).resolve().parents[1]
 NUMBER = "12345678901"
 QUESTION = "Write these digits as one number without spaces, nothing else: 123 456 789 01"
-WAIT = 300
+WAIT = 180
+ATTEMPTS = 3
 
 
 def holding(logs, group: str, start_ms: int, unmask: bool) -> int:
@@ -67,23 +71,26 @@ def main() -> int:
     token = json.loads((TOKENS / env / "adjuster.json").read_text())["access_token"]
     group = agent["AgentLogGroup"]
 
-    start_ms = int(time.time() * 1000)
-    reply = post(url, token, {"prompt": QUESTION, "mode": "model"},
-                 {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
-    print(f"gateway Agent target: HTTP {reply['status']}")
-    if reply["status"] != 200:
-        raise SystemExit("the question was not answered; nothing to check")
-    answer = reply["body"].get("answer", "") if isinstance(reply["body"], dict) else ""
-
     auditor = role_session(session, account, env, "auditor").client("logs")
     developer = role_session(session, account, env, "developer").client("logs")
-    print(f"waiting up to {WAIT}s for the number in the agent's spans...", flush=True)
-    deadline = time.monotonic() + WAIT
-    while True:
-        seen = holding(auditor, group, start_ms, unmask=True)
-        if seen or time.monotonic() > deadline:
+    for attempt in range(1, ATTEMPTS + 1):
+        start_ms = int(time.time() * 1000)
+        reply = post(url, token, {"prompt": QUESTION, "mode": "model"},
+                     {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
+        print(f"attempt {attempt}/{ATTEMPTS}: gateway Agent target: HTTP {reply['status']}")
+        if reply["status"] != 200:
+            raise SystemExit("the question was not answered; nothing to check")
+        answer = reply["body"].get("answer", "") if isinstance(reply["body"], dict) else ""
+        print(f"  waiting up to {WAIT}s for the number in the agent's spans...", flush=True)
+        deadline = time.monotonic() + WAIT
+        while True:
+            seen = holding(auditor, group, start_ms, unmask=True)
+            if seen or time.monotonic() > deadline:
+                break
+            time.sleep(15)
+        if seen:
             break
-        time.sleep(15)
+        print("  the model did not write the number; asking again")
     hidden = holding(developer, group, start_ms, unmask=False)
     result = verdict(seen, hidden)
 
@@ -91,7 +98,7 @@ def main() -> int:
     out.write_text(json.dumps({
         "test": "verify-span-values",
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
-        "answerHasNumber": NUMBER in answer,
+        "attempts": attempt, "answerHasNumber": NUMBER in answer,
         "auditorEventsWithNumber": seen, "developerEventsWithNumber": hidden,
         "verdict": result,
     }, indent=2) + "\n")  # fmt: skip

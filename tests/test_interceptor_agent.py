@@ -10,7 +10,7 @@ import pytest
 from lambdas.interceptor import make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
-from piitoken.vault import MemoryStore, Vault
+from piitoken.vault import MemoryStore, Vault, local_mac
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 CONTEXT = SimpleNamespace(aws_request_id="req-1")
@@ -56,7 +56,7 @@ class BrokenStore(MemoryStore):
 
 @pytest.fixture
 def vault():
-    return Vault(b"k" * 32, MemoryStore())
+    return Vault(local_mac(b"k" * 32), MemoryStore())
 
 
 @pytest.fixture
@@ -115,7 +115,7 @@ def test_unknown_mode_is_400(handler):
 
 
 def test_tokenization_failure_is_503_and_question_is_not_forwarded(caplog):
-    vault = Vault(b"k" * 32, BrokenStore())
+    vault = Vault(local_mac(b"k" * 32), BrokenStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
     with caplog.at_level(logging.INFO):
         out = handler(request_event(encode({"prompt": QUESTION})), CONTEXT)
@@ -127,7 +127,7 @@ def test_tokenization_failure_is_503_and_question_is_not_forwarded(caplog):
 
 
 def test_detokenization_failure_is_502():
-    vault = Vault(b"k" * 32, BrokenStore())
+    vault = Vault(local_mac(b"k" * 32), BrokenStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
     body = encode({"answer": "PERSON_0a1b2c3d-4e5f6a7b holds POL-77."})
     assert reply(handler(response_event(200, body), CONTEXT)) == (
