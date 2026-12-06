@@ -10,5 +10,12 @@
   {"id": "two_in_line", "text": "IDs 12345678903 and 98765432106 match."},
   {"id": "spaced", "text": "ID 123 456 789 03 as written."},
   {"id": "token_new", "text": "Holder NATIONAL_ID_12345678-90123456 confirmed."},
-  {"id": "token_old", "text": "Holder NATIONAL_ID_a12345678903bcde confirmed."}
+  {"id": "token_old", "text": "Holder NATIONAL_ID_a12345678903bcde confirmed."},
+  {"id": "only", "text": "12345678903"},
+  {"id": "at_start", "text": "12345678903 is the ID."},
+  {"id": "at_end", "text": "The ID is 12345678903"},
+  {"id": "comma_pair", "text": "IDs 12345678903,98765432106 match."},
+  {"id": "timestamp_13", "text": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}"},
+  {"id": "account_12", "text": "{\"account_id\":\"123456789012\"}"},
+  {"id": "nanos_19", "text": "{\"timeUnixNano\":1796549092736245248}"}
 ]

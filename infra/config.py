@@ -13,5 +13,15 @@ CALLBACK_URL = "http://localhost:8976/callback"
 
 
 def identifier_patterns() -> list[dict]:
-    """The pattern entries from identifiers.json; Guardrails and CloudWatch Logs get these."""
+    """The pattern entries from identifiers.json."""
     return json.loads(DEFAULT_CONFIG.read_text())["patterns"]
+
+
+def cloudwatch_identifiers() -> list[dict]:
+    """CloudWatch Logs custom data identifiers: one per position of the number in the event.
+
+    CloudWatch forbids parentheses, so a digit-run boundary is a [^0-9] that is part of the
+    match: the mask covers exactly the 11-digit runs and one character on each side, and never
+    a longer run such as a timestamp (make probe-patterns, 2026-12-06).
+    """
+    return [rule for p in identifier_patterns() for rule in p["cloudwatch"]]

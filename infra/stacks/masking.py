@@ -7,7 +7,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import PROBE_STREAM, identifier_patterns
+from infra.config import PROBE_STREAM, cloudwatch_identifiers
 from infra.naming import Names
 
 PII_TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
@@ -27,7 +27,7 @@ def data_protection_policy() -> logs.DataProtectionPolicy:
     return logs.DataProtectionPolicy(
         name="pii-token",
         identifiers=[
-            logs.CustomDataIdentifier(p["name"], p["regex"]) for p in identifier_patterns()
+            logs.CustomDataIdentifier(r["name"], r["regex"]) for r in cloudwatch_identifiers()
         ],
     )
 
@@ -37,19 +37,15 @@ class MaskingStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
         probe_group = n.probe_group
 
-        # Both rules on purpose. piitoken tokenizes only identifiers that pass the checksum;
-        # the guardrail's pattern has none and masks any 11 digits, so a mistyped identifier
-        # that piitoken left as text is still masked. An 11-digit phone gets both markers,
-        # {PHONE}{NATIONAL_ID}: over-masking, the safe direction (T5, 2026-12-05).
+        # Built-in types only. An identifier that fails its check digit is masked as {NATIONAL_ID}
+        # by the interceptor, exactly on the digit run; a guardrail regex cannot express the
+        # boundary without lookaround and missed the second of two IDs joined by a comma
+        # (make probe-patterns, 2026-12-06).
         self.guardrail, self.version = self._guardrail(
             "Guardrail",
             n.guardrail,
-            {
-                "pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES],
-                "regexes": [{"name": p["name"], "pattern": p["regex"], **DIRECTIONS}
-                            for p in identifier_patterns()],
-            },
-        )  # fmt: skip
+            {"pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES]},
+        )
 
         self.probe_group = logs.LogGroup(
             self,

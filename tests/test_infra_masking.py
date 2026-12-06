@@ -4,7 +4,7 @@ import pytest
 from aws_cdk import App
 from aws_cdk.assertions import Match, Template
 
-from infra.config import identifier_patterns
+from infra.config import cloudwatch_identifiers
 from infra.naming import names
 from infra.stacks.masking import MaskingStack
 from tests.conftest import TEST_CONTEXT
@@ -26,7 +26,7 @@ BOTH = {
 }
 
 
-def test_guardrail_has_builtin_types_and_identifier_patterns(template):
+def test_guardrail_has_builtin_types_and_no_regex(template):
     template.has_resource_properties(
         "AWS::Bedrock::Guardrail",
         {
@@ -34,14 +34,11 @@ def test_guardrail_has_builtin_types_and_identifier_patterns(template):
                 "PiiEntitiesConfig": [
                     {"Type": t, **BOTH} for t in ["PHONE", "EMAIL", "NAME", "ADDRESS"]
                 ],
-                "RegexesConfig": [
-                    {"Name": p["name"], "Pattern": p["regex"], **BOTH}
-                    for p in identifier_patterns()
-                ],
             }
         },
     )
-    template.resource_count_is("AWS::Bedrock::Guardrail", 1)
+    [guardrail] = template.find_resources("AWS::Bedrock::Guardrail").values()
+    assert "RegexesConfig" not in guardrail["Properties"]["SensitiveInformationPolicyConfig"]
     template.resource_count_is("AWS::Bedrock::GuardrailVersion", 1)
 
 
@@ -51,8 +48,8 @@ def test_probe_group_masks_the_same_patterns(template):
     assert props["RetentionInDays"] == 1
     assert group["DeletionPolicy"] == "Delete"
     policy = json.dumps(props["DataProtectionPolicy"])
-    for p in identifier_patterns():
-        assert p["regex"] in policy
+    for rule in cloudwatch_identifiers():
+        assert json.dumps(rule["regex"])[1:-1] in policy
 
 
 def test_probe_role_is_narrow(template):

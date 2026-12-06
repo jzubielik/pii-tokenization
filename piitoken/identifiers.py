@@ -66,11 +66,27 @@ class Identifiers:
         ]
         return sorted(found, key=lambda m: m.start)
 
-    def replace(self, text: str, substitute: Callable[[str, str], str]) -> str:
+    def replace(
+        self, text: str, substitute: Callable[[str, str], str], *, mask_invalid: bool = True
+    ) -> str:
+        """Valid identifiers become substitute(kind, value); a run that matches a pattern but
+        fails its validator becomes the {KIND} marker, so it reaches no one in clear
+        (mask_invalid=False leaves it, for a caller that masks it later)."""
+        found = sorted(
+            ((m.start(), m.end(), p, m.group()) for p in self.patterns
+             for m in p.regex.finditer(text)),
+            key=lambda f: f[0],
+        )  # fmt: skip
         out, pos = [], 0
-        for m in self.find(text):
-            if m.start < pos:
+        for start, end, pattern, value in found:
+            if start < pos:
                 continue
-            out += [text[pos : m.start], substitute(m.kind, m.value)]
-            pos = m.end
+            if pattern.validate(value):
+                new = substitute(pattern.name, value)
+            elif mask_invalid:
+                new = f"{{{pattern.name}}}"
+            else:
+                continue
+            out += [text[pos:start], new]
+            pos = end
         return "".join(out) + text[pos:]

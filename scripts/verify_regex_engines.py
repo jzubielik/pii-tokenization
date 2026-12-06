@@ -1,17 +1,19 @@
-"""Whether the identifier pattern matches the same text in Python, Guardrails and CloudWatch Logs.
+"""Whether CloudWatch Logs masks the same identifiers the tokenizer finds, run by make
+verify-regex-engines.
 
-Run by make verify-regex-engines. Every sample of tests/data/regex_samples.json goes through:
-- Python: re.findall on the raw pattern (scripts.regex_ref);
-- Guardrails: ApplyGuardrail on the environment's guardrail, regexes[].match per pattern name;
+Every sample of tests/data/regex_samples.json goes through:
+- Python: the tokenizer's patterns (scripts.regex_ref), every run of exactly 11 digits;
 - CloudWatch Logs: written to the regex-probe group by the probe role, read back masked by the
   caller (no unmask); the mask keeps the text length, one asterisk per masked character.
 
-Expected: Guardrails matches exactly what Python matches, and the Logs mask covers every Python
-match. Either broken is a failure (exit code 1). Logs masking more than Python matches is
-recorded as a note: Logs masks the whole run of 11+ digits, Python and Guardrails take
-non-overlapping 11-digit matches and leave the rest visible (2026-12-06). The sample "valid"
-not matched in an engine, or log events missing after WAIT seconds, stop the script: both
-mean a broken setup.
+The guardrail has no identifier pattern since 2026-12-06: the interceptor masks a
+run that fails the check digit, so there is no third engine to compare.
+
+Expected: every Python match is under the mask, and the mask covers no other digit. The
+CloudWatch rules carry the digit-run boundary as a [^0-9] inside the match, so one character on
+each side of a number is masked too; that is recorded, not a failure. A Python match left
+visible or another digit masked fails the test (exit code 1). The sample "valid" not matched,
+or log events missing after WAIT seconds, stop the script: both mean a broken setup.
 """
 
 from __future__ import annotations
@@ -30,9 +32,8 @@ import boto3
 
 from infra.config import PROBE_STREAM
 from infra.naming import PREFIX, validate_env
-from piitoken.identifiers import DEFAULT_CONFIG
-from scripts.regex_ref import reference
-from scripts.verify_free_text import guardrail, probe_session
+from piitoken.identifiers import Identifiers
+from scripts.verify_free_text import probe_session
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "tests/data/regex_samples.json"
@@ -42,40 +43,25 @@ MARK = "regex-engines"
 STARS = re.compile(r"\*+")
 
 
-def guardrail_matches(out: dict, names: list[str]) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {n: [] for n in names}
-    for a in out.get("assessments", []):
-        for r in a.get("sensitiveInformationPolicy", {}).get("regexes", []):
-            found.setdefault(r["name"], []).append(r.get("match"))
-    return found
-
-
 def python_spans(text: str) -> list[tuple[int, int]]:
-    return [m.span() for p in patterns() for m in re.finditer(p["regex"], text)]
+    return [m.span() for p in Identifiers.load().patterns for m in p.regex.finditer(text)]
 
 
-def patterns() -> list[dict]:
-    return json.loads(DEFAULT_CONFIG.read_text())["patterns"]
-
-
-def mask_check(original: str, masked: str) -> tuple[list[str], list[str], list[str]]:
-    """Logs matches, Python matches left visible, and text masked beyond Python's matches."""
+def mask_check(original: str, masked: str) -> dict:
+    """What the mask covers, compared with Python's matches, position by position."""
     if len(masked) != len(original):
         raise SystemExit(f"mask changed the text length: {masked!r}")
     stars = {i for m in STARS.finditer(masked) for i in range(*m.span())}
-    logs = [original[slice(*m.span())] for m in STARS.finditer(masked)]
     spans = python_spans(original)
-    visible = [original[a:b] for a, b in spans if not set(range(a, b)) <= stars]
     inside = {i for a, b in spans for i in range(a, b)}
-    extra = sorted(stars - inside)
-    runs, start = [], None
-    for k, i in enumerate(extra):
-        if start is None:
-            start = i
-        if k + 1 == len(extra) or extra[k + 1] != i + 1:
-            runs.append(original[start : i + 1])
-            start = None
-    return logs, visible, runs
+    outside = sorted(stars - inside)
+    return {
+        "masked": masked,
+        "python": [original[a:b] for a, b in spans],
+        "visible": [original[a:b] for a, b in spans if not set(range(a, b)) <= stars],
+        "otherDigits": "".join(original[i] for i in outside if original[i].isdigit()),
+        "neighbours": "".join(original[i] for i in outside if not original[i].isdigit()),
+    }
 
 
 def write_probe(logs_client, group: str, nonce: str, samples: list[dict]) -> int:
@@ -117,47 +103,24 @@ def main() -> int:
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    gid, version = guardrail(session, env)
-    probe = probe_session(session, account, env)
-    runtime = probe.client("bedrock-runtime")
     group = f"/{PREFIX}/{env}/regex-probe"
-
     samples = json.loads(SAMPLES.read_text())
-    python = reference()
-    names = sorted({n for per in python.values() for n in per})
 
     nonce = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
-    start = write_probe(probe.client("logs"), group, nonce, samples)
-
-    results, failures, notes = [], [], []
-    for s in samples:
-        out = runtime.apply_guardrail(
-            guardrailIdentifier=gid,
-            guardrailVersion=version,
-            source="INPUT",
-            content=[{"text": {"text": s["text"]}}],
-        )
-        results.append({**s, "guardrail": guardrail_matches(out, names)})
-
+    start = write_probe(probe_session(session, account, env).client("logs"), group, nonce, samples)
     masked = read_probe(session.client("logs"), group, nonce, start, {s["id"] for s in samples})
-    for r in results:
-        logs_found, visible, extra = mask_check(r["text"], masked[r["id"]])
-        r["python"] = python[r["id"]]
-        r["logs"] = {"masked": masked[r["id"]], "matches": logs_found}
-        py_all = [m for n in names for m in r["python"].get(n, [])]
-        gr_all = [m for n in names for m in r["guardrail"].get(n, [])]
-        if r["id"] == CONTROL and not (py_all and gr_all and logs_found):
-            raise SystemExit(f"{CONTROL} is not matched in every engine: a setup error ({r})")
-        r["status"] = "ok"
-        if py_all != gr_all:
-            failures.append(f"{r['id']}: python {py_all} guardrail {gr_all}  {r['text']!r}")
-            r["status"] = "fail"
-        if visible:
-            failures.append(f"{r['id']}: logs leave {visible} visible  {r['text']!r}")
-            r["status"] = "fail"
-        if extra and r["status"] == "ok":
-            notes.append(f"{r['id']}: logs mask more than python: {extra}  {r['text']!r}")
-            r["status"] = "logs masks more"
+
+    results, failures = [], []
+    for s in samples:
+        r = {"id": s["id"], "text": s["text"], **mask_check(s["text"], masked[s["id"]])}
+        if r["id"] == CONTROL and not r["python"]:
+            raise SystemExit(f"{CONTROL} is not matched by Python: a setup error ({r})")
+        if r["visible"]:
+            failures.append(f"{r['id']}: left visible {r['visible']}  {s['text']!r}")
+        if r["otherDigits"]:
+            failures.append(f"{r['id']}: other digits masked {r['otherDigits']!r}  {s['text']!r}")
+        r["status"] = "fail" if r["visible"] or r["otherDigits"] else "ok"
+        results.append(r)
 
     out = ROOT / "results" / "regex-engines.json"
     out.parent.mkdir(exist_ok=True)
@@ -166,28 +129,21 @@ def main() -> int:
             {
                 "test": "verify-regex-engines",
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
-                "guardrailVersion": version,
-                "patterns": names,
                 "samples": results,
                 "failures": failures,
-                "notes": notes,
             },
             indent=2,
             ensure_ascii=False,
         )
         + "\n"
     )
-    print(f"{'sample':<18} {'python':<28} {'guardrail':<28} {'logs':<28} status")
+    print(f"{'sample':<18} {'python':<26} {'status':<6} {'neighbours':<10} masked")
     for r in results:
-        py = ",".join(m for n in names for m in r["python"].get(n, [])) or "-"
-        gr = ",".join(m for n in names for m in r["guardrail"].get(n, [])) or "-"
-        lg = ",".join(r["logs"]["matches"]) or "-"
-        print(f"{r['id']:<18} {py:<28} {gr:<28} {lg:<28} {r['status']}")
+        py = ",".join(r["python"]) or "-"
+        print(f"{r['id']:<18} {py:<26} {r['status']:<6} {r['neighbours']!r:<10} {r['masked']!r}")
     print(f"verify-regex-engines: {out.relative_to(ROOT)}; failures: {len(failures)}")
     for f in failures:
         print(f"  FAIL {f}")
-    for n in notes:
-        print(f"  note {n}")
     return 1 if failures else 0
 
 

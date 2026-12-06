@@ -4,15 +4,46 @@
     "holderName": "PERSON",
     "claimantAddress": "ADDRESS"
   },
-  "freeTextFields": ["description"],
+  "freeTextFields": [
+    "description"
+  ],
   "patterns": [
     {
       "name": "NATIONAL_ID",
       "regex": "[0-9]{11}",
       "validator": {
         "type": "weighted_mod10",
-        "weights": [1, 3, 7, 9, 1, 3, 7, 9, 1, 3]
-      }
+        "weights": [
+          1,
+          3,
+          7,
+          9,
+          1,
+          3,
+          7,
+          9,
+          1,
+          3
+        ]
+      },
+      "cloudwatch": [
+        {
+          "name": "NATIONAL_ID_ALL",
+          "regex": "^[0-9]{11}$"
+        },
+        {
+          "name": "NATIONAL_ID_START",
+          "regex": "^[0-9]{11}[^0-9]"
+        },
+        {
+          "name": "NATIONAL_ID_END",
+          "regex": "[^0-9][0-9]{11}$"
+        },
+        {
+          "name": "NATIONAL_ID_MID",
+          "regex": "[^0-9][0-9]{11}[^0-9]"
+        }
+      ]
     }
   ]
 }

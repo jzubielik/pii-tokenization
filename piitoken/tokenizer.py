@@ -50,10 +50,12 @@ class Tokenizer:
             count[0] += 1
             return self.vault.tokenize(kind, value)
 
-        text = self.identifiers.replace(node, substitute)
-        if field in self.identifiers.free_text_fields:
-            text = self.mask_free_text(text)
-        return text
+        if field not in self.identifiers.free_text_fields:
+            return self.identifiers.replace(node, substitute)
+        # Free text: the guardrail first, so a phone number keeps its {PHONE} marker; a run it
+        # leaves is masked by the second pass.
+        text = self.identifiers.replace(node, substitute, mask_invalid=False)
+        return self.identifiers.replace(self.mask_free_text(text), substitute)
 
     def _detokenize_text(self, text: str, count: list[int]) -> str:
         count[0] += len(TOKEN.findall(text))

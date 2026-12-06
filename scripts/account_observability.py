@@ -24,7 +24,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.config import identifier_patterns
+from infra.config import cloudwatch_identifiers
 from infra.naming import (
     ACCOUNT_STACK,
     INVOCATION_LOG_GROUP,
@@ -46,7 +46,7 @@ BEDROCK = "arn:" + HERE.replace("{service}", "bedrock") + ":*"
 
 def protection_policy() -> dict:
     """The data protection policy that the CDK stacks get from logs.DataProtectionPolicy."""
-    names = [p["name"] for p in identifier_patterns()]
+    names = [r["name"] for r in cloudwatch_identifiers()]
     return {
         "Name": PREFIX,
         "Version": "2021-06-01",
@@ -57,8 +57,8 @@ def protection_policy() -> dict:
              "Operation": {"Deidentify": {"MaskConfig": {}}}},
         ],
         "Configuration": {
-            "CustomDataIdentifier": [{"Name": p["name"], "Regex": p["regex"]}
-                                     for p in identifier_patterns()]
+            "CustomDataIdentifier": [{"Name": r["name"], "Regex": r["regex"]}
+                                     for r in cloudwatch_identifiers()]
         },
     }  # fmt: skip
 

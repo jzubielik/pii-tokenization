@@ -1,24 +1,25 @@
-"""Writes Python's matches of the raw identifier patterns for every T3 sample.
+"""Writes Python's matches of the identifier patterns for every regex sample.
 
-The raw pattern is the one Guardrails and CloudWatch Logs receive (no digit-run
-boundaries), so T3 compares the three engines on the same input.
+The patterns are the tokenizer's, with digit-run boundaries and without the check digit:
+every run of exactly 11 digits, which the tokenizer turns into a token or the {KIND} marker
+and the CloudWatch rules must mask (make verify-regex-engines).
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
-from piitoken.identifiers import DEFAULT_CONFIG
+from piitoken.identifiers import Identifiers
 
 DATA = Path("tests/data")
 
 
 def reference() -> dict[str, dict[str, list[str]]]:
-    patterns = json.loads(DEFAULT_CONFIG.read_text())["patterns"]
+    patterns = Identifiers.load().patterns
     samples = json.loads((DATA / "regex_samples.json").read_text())
     return {
-        s["id"]: {p["name"]: re.findall(p["regex"], s["text"]) for p in patterns} for s in samples
+        s["id"]: {p.name: [m.group() for m in p.regex.finditer(s["text"])] for p in patterns}
+        for s in samples
     }
 
 

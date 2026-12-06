@@ -205,3 +205,23 @@ def test_request_with_null_gateway_response_is_a_request(handler):
     event["mcp"]["gatewayResponse"] = None
     out = handler(event, CONTEXT)
     assert out["mcp"]["transformedGatewayRequest"]["body"] == body
+
+
+def test_notification_response_without_body_passes_unchanged(handler, guardrail):
+    """A JSON-RPC notification gets no answer, so the gateway's response has no body (KeyError
+    'body' in the deployed gateway's log on every MCP connection, 2026-12-06)."""
+    body = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    event = request_event(body)
+    event["mcp"]["gatewayResponse"] = {"statusCode": 202}
+    out = handler(event, CONTEXT)
+    assert out["mcp"]["transformedGatewayResponse"] == {"statusCode": 202}
+    assert guardrail.seen == []
+
+
+def test_free_text_keeps_guardrail_markers_and_masks_what_it_leaves(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    text = "Phone 12025550143, typo ID 12345678901, ID 12345678903."
+    out, _ = tokenizer.tokenize({"description": text})
+    assert out["description"].startswith("Phone {PHONE}, typo ID {NATIONAL_ID}, ID NATIONAL_ID_")
+    [seen] = guardrail.seen
+    assert "12345678903" not in seen

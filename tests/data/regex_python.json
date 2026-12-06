@@ -15,18 +15,13 @@
     ]
   },
   "account_26": {
-    "NATIONAL_ID": [
-      "61109010140",
-      "00007121981"
-    ]
+    "NATIONAL_ID": []
   },
   "digits_10": {
     "NATIONAL_ID": []
   },
   "digits_12": {
-    "NATIONAL_ID": [
-      "12345678903"
-    ]
+    "NATIONAL_ID": []
   },
   "glued_letters": {
     "NATIONAL_ID": [
@@ -54,5 +49,35 @@
     "NATIONAL_ID": [
       "12345678903"
     ]
+  },
+  "only": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "at_start": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "at_end": {
+    "NATIONAL_ID": [
+      "12345678903"
+    ]
+  },
+  "comma_pair": {
+    "NATIONAL_ID": [
+      "12345678903",
+      "98765432106"
+    ]
+  },
+  "timestamp_13": {
+    "NATIONAL_ID": []
+  },
+  "account_12": {
+    "NATIONAL_ID": []
+  },
+  "nanos_19": {
+    "NATIONAL_ID": []
   }
 }
