@@ -212,10 +212,29 @@ def test_notification_response_without_body_passes_unchanged(handler, guardrail)
     'body' in the deployed gateway's log on every MCP connection, 2026-12-06)."""
     body = {"jsonrpc": "2.0", "method": "notifications/initialized"}
     event = request_event(body)
-    event["mcp"]["gatewayResponse"] = {"statusCode": 202}
+    event["mcp"]["gatewayResponse"] = {
+        "statusCode": 202,
+        "headers": {},
+        "httpMethod": "POST",
+        "path": "/mcp",
+        "isStreamingResponse": False,
+    }
     out = handler(event, CONTEXT)
     assert out["mcp"]["transformedGatewayResponse"] == {"statusCode": 202}
     assert guardrail.seen == []
+
+
+def test_notification_response_logs_status_and_keys_only(handler, caplog):
+    body = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    event = request_event(body)
+    event["mcp"]["gatewayResponse"] = {"statusCode": 202, "headers": {"x": "1"}}
+    with caplog.at_level(logging.INFO):
+        handler(event, CONTEXT)
+    [record] = caplog.records
+    logged = json.loads(record.getMessage())
+    assert logged["direction"] == "notification-response"
+    assert logged["status"] == 202
+    assert logged["keys"] == ["headers", "statusCode"]
 
 
 def test_free_text_keeps_guardrail_markers_and_masks_what_it_leaves(vault, guardrail):

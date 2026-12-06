@@ -119,6 +119,20 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
     # The request phase carries "gatewayResponse": null, not an absent key.
     response = mcp.get("gatewayResponse")
     if response is not None:
+        # A notification (no "id") gets no answer: the response has no body to transform.
+        if "body" not in response:
+            _log(
+                request_id,
+                "notification-response",
+                0,
+                status=response.get("statusCode"),
+                keys=sorted(response),
+            )
+            # Only the documented output fields: echoing the input (httpMethod, path,
+            # isStreamingResponse) made the gateway answer 500.
+            return _output(
+                "mcp", "transformedGatewayResponse", {"statusCode": response.get("statusCode")}
+            )
         new_body, count = response["body"], 0
         if is_call:
             try:
@@ -169,6 +183,7 @@ def _log(
     count: int,
     error: str | None = None,
     status: int | None = None,
+    keys: list[str] | None = None,
 ) -> None:
     record: dict[str, Any] = {
         "requestId": request_id,
@@ -177,6 +192,8 @@ def _log(
     }
     if status is not None:
         record["status"] = status
+    if keys is not None:
+        record["keys"] = keys
     if error:
         record["error"] = error
     logger.info(json.dumps(record))
