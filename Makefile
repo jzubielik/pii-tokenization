@@ -61,7 +61,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth agent-package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order
+	preflight bootstrap unbootstrap key deploy users login smoke-interceptor verify-free-text destroy mcp verify-client-id verify-policy-order verify-regex-engines
 
 image:
 	docker build -t $(IMAGE) .
@@ -187,6 +187,13 @@ verify-free-text:
 	@mkdir -p results
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_free_text
+
+# The identifier pattern in Python, Guardrails and CloudWatch Logs masking
+verify-regex-engines:
+	$(require_env)
+	@mkdir -p results
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
+		python -m scripts.verify_regex_engines
 
 # Deletes STACK=<part>, or every stack of the environment and its boundary, after you type the
 # name (scripts/destroy.py). The bootstrap stays.
