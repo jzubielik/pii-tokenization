@@ -5,7 +5,9 @@ step 16), before the gateway exists; run by make smoke-interceptor:
    it with tokens (PERSON_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
 2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1:
    the function must restore 12345678903 from the vault;
-3. the number of items in the vault table.
+3. a tools/call response whose text has two IDs with a wrong check digit separated by a comma
+   only (the guardrail let the second one through): both must come back as
+   {NATIONAL_ID} and no run of 11 digits may be left.
 
 Exercises the HMAC key in KMS, the vault table and ApplyGuardrail with the function's own role.
 """
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 import boto3
@@ -30,6 +33,20 @@ CLAIM = {
 }
 PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
 NATIONAL_ID = "12345678903"
+# Same digits as NATIONAL_ID with other check digits: not valid national IDs.
+INVALID_PAIR = "12345678901,12345678902"
+ELEVEN_DIGITS = re.compile(r"\d{11}")
+
+
+def check_invalid_pair(mcp: dict) -> list[str]:
+    text = mcp["transformedGatewayResponse"]["body"]["result"]["content"][0]["text"]
+    problems = []
+    if text.count("{NATIONAL_ID}") != 2:
+        problems.append(f"{text.count('{NATIONAL_ID}')} {{NATIONAL_ID}} markers, expected 2")
+    if ELEVEN_DIGITS.search(text):
+        problems.append("a run of 11 digits is left")
+    print(f"invalid pair: {text!r}")
+    return problems
 
 
 def mcp_event(body: dict, result: dict | None = None) -> dict:
@@ -97,7 +114,16 @@ def main() -> int:
     mcp = invoke(lam, function, mcp_event(body))
     args = mcp["transformedGatewayRequest"]["body"]["params"]["arguments"]
     print(f"request: {token} -> {args['nationalId']} (expected {NATIONAL_ID})")
-    return 0 if args["nationalId"] == NATIONAL_ID else 1
+    failures = [] if args["nationalId"] == NATIONAL_ID else ["request: value not restored"]
+
+    body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})
+    text = f"Claimant gave IDs {INVALID_PAIR} on two forms."
+    result = {"content": [{"type": "text", "text": text}]}
+    failures += check_invalid_pair(invoke(lam, function, mcp_event(body, result)))
+
+    for f in failures:
+        print(f"  FAIL {f}")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

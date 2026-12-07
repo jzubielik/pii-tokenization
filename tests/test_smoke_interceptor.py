@@ -5,7 +5,15 @@ from lambdas.interceptor import make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
-from scripts.smoke_interceptor import CLAIM, NATIONAL_ID, call, check_response, mcp_event
+from scripts.smoke_interceptor import (
+    CLAIM,
+    INVALID_PAIR,
+    NATIONAL_ID,
+    call,
+    check_invalid_pair,
+    check_response,
+    mcp_event,
+)
 
 
 def test_events_round_trip_through_the_local_handler():
@@ -20,3 +28,22 @@ def test_events_round_trip_through_the_local_handler():
     out = handler(mcp_event(call(2, "Policies___find_by_national_id", {"nationalId": token})), ctx)
     args = out["mcp"]["transformedGatewayRequest"]["body"]["params"]["arguments"]
     assert args == {"nationalId": NATIONAL_ID}
+
+
+def test_invalid_pair_both_masked_by_the_local_handler():
+    """Guardrail stand-in that masks nothing: the interceptor alone must mask both IDs."""
+    vault = Vault(local_mac(b"k" * 32), MemoryStore())
+    handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
+    body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})
+    result = {"content": [{"type": "text", "text": f"IDs {INVALID_PAIR} on file."}]}
+    mcp = handler(mcp_event(body, result), SimpleNamespace(aws_request_id="r"))["mcp"]
+    assert check_invalid_pair(mcp) == []
+
+
+def test_invalid_pair_check_reports_a_leftover():
+    text = "IDs {NATIONAL_ID},12345678902 on file."
+    mcp = {"transformedGatewayResponse": {"body": {"result": {"content": [{"text": text}]}}}}
+    assert check_invalid_pair(mcp) == [
+        "1 {NATIONAL_ID} markers, expected 2",
+        "a run of 11 digits is left",
+    ]
