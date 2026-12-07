@@ -61,7 +61,9 @@ def operator_role(session, caller_arn: str) -> str:
     return session.client("iam").get_role(RoleName=name)["Role"]["Arn"]
 
 
-def deploy(session, parts: list[str], variant: str | None = None) -> None:
+def deploy(
+    session, parts: list[str], variant: str | None = None, require_approval: str = "broadening"
+) -> None:
     """Boundary stack, model route, then cdk deploy of PiiToken-<env>-<part> for each part.
     variant sets the context policyVariant of the Gateway stack (infra/stacks/gateway.py
     VARIANTS)."""
@@ -90,6 +92,7 @@ def deploy(session, parts: list[str], variant: str | None = None) -> None:
     extra = ["-c", f"policyVariant={variant}"] if variant else []
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "deploy", *stacks, "--exclusively", "--no-notices", "--output", out,
+             "--require-approval", require_approval,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
              "-c", f"operatorRole={operator_role(session, me['Arn'])}",
@@ -108,9 +111,21 @@ def parts_to_deploy(stack: str) -> list[str]:
     return [stack]
 
 
+APPROVALS = ("broadening", "any-change", "never")
+
+
+def approval(value: str) -> str:
+    """cdk --require-approval; empty keeps cdk's default (broadening: asks before IAM changes)."""
+    value = value or "broadening"
+    if value not in APPROVALS:
+        raise SystemExit(f"APPROVE must be one of {', '.join(APPROVALS)}")
+    return value
+
+
 def main() -> int:
     parts = parts_to_deploy(os.environ.get("STACK", ""))
-    deploy(boto3.Session(), parts, os.environ.get("VARIANT") or None)
+    deploy(boto3.Session(), parts, os.environ.get("VARIANT") or None,
+           approval(os.environ.get("APPROVE", "")))  # fmt: skip
     return 0
 
 

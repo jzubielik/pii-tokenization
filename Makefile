@@ -50,7 +50,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # expiry and writes ~/.aws/sso/cache, which the containers see read-only.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -v $(HOME)/.aws:/tmp/.aws:ro
+	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -v $(HOME)/.aws:/tmp/.aws:ro
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
@@ -159,7 +159,8 @@ unbootstrap:
 
 # The environment (scripts/deploy.py): the boundary stack, all five stacks, then the agent log
 # group. STACK=<Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
-# asks before IAM changes. Builds the Runtime package first when the agent code changed.
+# asks before IAM changes; APPROVE=never deploys without asking. Builds the Runtime package
+# first when the agent code changed.
 deploy: build/agent/main.py
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy
