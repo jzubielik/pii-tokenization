@@ -16,7 +16,10 @@ from infra.stacks.masking import MaskingStack
 from infra.stacks.users import UsersStack
 from infra.stacks.vault import VaultStack
 
-REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute")
+# guardrailVersion: the version scripts/deploy.py read from the deployed Masking stack. It is a
+# value in the consumers' templates, not a cross-stack export: an export cannot change while
+# another stack imports it, and a new guardrail version must reach Vault and Agent.
+REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute", "guardrailVersion")
 
 
 def model_route(app: App) -> dict:
@@ -63,6 +66,7 @@ def build(context: dict | None = None) -> App:
         }
 
     masking = MaskingStack(app, n.stack("Masking"), **common())
+    guardrail_version = str(app.node.try_get_context("guardrailVersion"))
     users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
     vault = VaultStack(
         app,
@@ -70,7 +74,7 @@ def build(context: dict | None = None) -> App:
         **common(),
         guardrail_arn=masking.guardrail.attr_guardrail_arn,
         guardrail_id=masking.guardrail.attr_guardrail_id,
-        guardrail_version=masking.version.attr_version,
+        guardrail_version=guardrail_version,
         project_key=masking.key,
     )
     gateway = GatewayStack(
@@ -100,7 +104,7 @@ def build(context: dict | None = None) -> App:
         policy_engine_id=gateway.engine.attr_policy_engine_id,
         guardrail_arn=masking.guardrail.attr_guardrail_arn,
         guardrail_id=masking.guardrail.attr_guardrail_id,
-        guardrail_version=masking.version.attr_version,
+        guardrail_version=guardrail_version,
         model_route=model_route(app),
         key=masking.key,
         # Days Memory keeps session events (CreateMemory: 3 to 3650); context memoryExpiryDays

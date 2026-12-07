@@ -4,6 +4,7 @@ import pytest
 from aws_cdk import App
 from aws_cdk.assertions import Match, Template
 
+from infra.app import build
 from infra.config import cloudwatch_identifiers
 from infra.naming import names
 from infra.stacks.masking import MaskingStack
@@ -67,3 +68,24 @@ def test_probe_role_is_narrow(template):
     template.has_resource_properties(
         "AWS::Logs::LogStream", {"LogStreamName": Match.exact("probe")}
     )
+
+
+def test_guardrail_version_reaches_consumers_through_deploy_not_an_export(test_context):
+    app = build(test_context)
+    stacks = {s.stack_name: s.template for s in app.synth().stacks}
+    masking = stacks["PiiToken-test-Masking"]
+    version_outputs = [o for o in masking.get("Outputs", {}).values()
+                       if "Export" in o and "Version" in json.dumps(o["Value"])]  # fmt: skip
+    assert not version_outputs
+    for name in ("PiiToken-test-Vault", "PiiToken-test-Agent"):
+        text = json.dumps(stacks[name])
+        assert '"GUARDRAIL_VERSION": "3"' in text
+
+
+def test_old_guardrail_versions_stay_when_a_new_one_replaces_them(test_context):
+    masking = {s.stack_name: s.template for s in build(test_context).synth().stacks}[
+        "PiiToken-test-Masking"
+    ]
+    [version] = [r for r in masking["Resources"].values()
+                 if r["Type"] == "AWS::Bedrock::GuardrailVersion"]  # fmt: skip
+    assert version["UpdateReplacePolicy"] == "Retain"

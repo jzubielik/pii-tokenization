@@ -180,4 +180,7 @@ class MaskingStack(Stack):
             guardrail_identifier=guardrail.attr_guardrail_id,
             description=f"policy {digest}",
         )
+        # A new version replaces this one; the old one stays, so instances that still use it keep
+        # working. Deleting the guardrail deletes all of its versions (DeleteGuardrail).
+        version.apply_removal_policy(RemovalPolicy.RETAIN)
         return guardrail, version

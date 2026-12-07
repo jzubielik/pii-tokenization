@@ -59,7 +59,8 @@ cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 
 # `make synth` checks the templates without an account or a Region: placeholder values that
 # only pass the naming rules; a deploy passes REGION and the route found there.
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
-CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
+CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE)) \
+	-c guardrailVersion=1
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
 	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import

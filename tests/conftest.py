@@ -10,6 +10,7 @@ TEST_CONTEXT = {
     "account": "123456789012",
     "region": "us-east-2",
     "loginSuffix": "0a1b2c3d",
+    "guardrailVersion": "3",
     "modelRoute": json.dumps(
         {
             "modelId": "us.test-model",

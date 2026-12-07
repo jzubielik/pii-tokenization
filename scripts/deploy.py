@@ -154,8 +154,25 @@ def environment(session):
     return me, names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"])
 
 
-def synth(session, n, out: str, variant: str | None = None) -> None:
-    """The CDK app synthesized into out with the model route found in the Region."""
+# Placeholder guardrailVersion for a synthesis from which only the Masking stack is deployed.
+UNKNOWN_VERSION = "pending"
+
+
+def guardrail_version(cfn, n) -> str:
+    """The guardrail version the deployed Masking stack published (its output)."""
+    try:
+        stack = cfn.describe_stacks(StackName=n.stack("Masking"))["Stacks"][0]
+    except ClientError as e:
+        if "does not exist" in str(e):
+            raise SystemExit(f"{n.stack('Masking')} is not deployed: deploy it first") from None
+        raise
+    outputs = {o["OutputKey"]: o["OutputValue"] for o in stack.get("Outputs", [])}
+    return outputs["GuardrailVersionNumber"]
+
+
+def synth(session, n, out: str, version: str, variant: str | None = None) -> None:
+    """The CDK app synthesized into out with the model route found in the Region and the
+    guardrail version for the Vault and Agent stacks."""
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
     extra = ["-c", f"policyVariant={variant}"] if variant else []
@@ -164,7 +181,22 @@ def synth(session, n, out: str, variant: str | None = None) -> None:
     run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
          "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
          "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
-         *extra], cwd=ROOT)  # fmt: skip
+         "-c", f"guardrailVersion={version}", *extra], cwd=ROOT)  # fmt: skip
+
+
+def deploy_stack(cfn, stack: str, app: str, require_approval: str) -> None:
+    """One stack from the synthesized app through a checked change set."""
+    print(f"--- {stack}", flush=True)
+    run(["cdk", "deploy", stack, "--app", app, "--exclusively", "--no-notices",
+         "--require-approval", require_approval,
+         "--method=prepare-change-set", "--change-set-name", CHANGE_SET],
+        cwd=ROOT)  # fmt: skip
+    try:
+        execute_checked(cfn, stack)
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ChangeSetNotFound":
+            raise
+        print(f"{stack}: no changes")
 
 
 def refuse_retained_without_stack(session, cfn, n, parts: list[str]) -> None:
@@ -221,20 +253,19 @@ def deploy(
     execute_checked(cfn, n.vault_key_stack)
 
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
-    with tempfile.TemporaryDirectory() as out:
-        synth(session, n, out, variant)
-        for stack in stacks:
-            print(f"--- {stack}", flush=True)
-            run(["cdk", "deploy", stack, "--app", out, "--exclusively", "--no-notices",
-                 "--require-approval", require_approval,
-                 "--method=prepare-change-set", "--change-set-name", CHANGE_SET],
-                cwd=ROOT)  # fmt: skip
-            try:
-                execute_checked(cfn, stack)
-            except ClientError as e:
-                if e.response["Error"]["Code"] != "ChangeSetNotFound":
-                    raise
-                print(f"{stack}: no changes")
+    rest = [p for p in parts if p != "Masking"]
+    if "Masking" in parts:
+        # Masking first: it publishes the guardrail version the other stacks are built with.
+        with tempfile.TemporaryDirectory() as out:
+            synth(session, n, out, UNKNOWN_VERSION, variant)
+            deploy_stack(cfn, n.stack("Masking"), out, require_approval)
+    if rest:
+        version = guardrail_version(cfn, n)
+        print(f"--- guardrail version {version}")
+        with tempfile.TemporaryDirectory() as out:
+            synth(session, n, out, version, variant)
+            for part in rest:
+                deploy_stack(cfn, n.stack(part), out, require_approval)
     if "Agent" in parts:
         print("--- agent log group")
         protect_agent_logs(session, n.env)

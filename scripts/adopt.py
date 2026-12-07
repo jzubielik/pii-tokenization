@@ -30,6 +30,7 @@ from scripts.deploy import (
     ROOT,
     deploy,
     environment,
+    guardrail_version,
     run,
     stack_exists,
     synth,
@@ -194,7 +195,7 @@ def main() -> int:
     # (the project key) before any cdk import; stacks without changes are left as they are.
     deploy(session, ["Masking"], require_approval="never")
     with tempfile.TemporaryDirectory() as out:
-        synth(session, n, out)
+        synth(session, n, out, guardrail_version(cfn, n))
         templates = {p.name.removesuffix(".template.json"): json.loads(p.read_text())
                      for p in Path(out).glob("PiiToken-*.template.json")}  # fmt: skip
         mappings = cdk_mappings(templates, left)
