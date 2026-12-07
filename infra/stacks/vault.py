@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
@@ -8,15 +8,8 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.naming import BOOTSTRAP_QUALIFIER, Names
-from infra.stacks.encryption import (
-    ADMIN,
-    OPERATOR,
-    USE,
-    guardrail_key,
-    kms_via,
-    own_log_group_key,
-)
+from infra.naming import ROLE_PATH, Names
+from infra.stacks.encryption import guardrail_key, own_log_group_key
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -46,7 +39,6 @@ class VaultStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         project_key: kms.IKey,
-        operator_role: str,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -71,6 +63,16 @@ class VaultStack(Stack):
             "Interceptor",
             n.resource("interceptor"),
             "lambdas.interceptor.lambda_handler",
+            role=iam.Role.from_role_arn(
+                self,
+                "InterceptorRole",
+                self.format_arn(
+                    service="iam",
+                    region="",
+                    resource="role",
+                    resource_name=f"{ROLE_PATH.strip('/')}/{n.resource('interceptor')}",
+                ),
+            ),
             timeout=Duration.seconds(15),
             environment={
                 "KEY_ARN": self.key.key_arn,
@@ -80,7 +82,11 @@ class VaultStack(Stack):
             },
         )
         role = self.interceptor.role
-        self.vault_key = self._vault_key(role.role_arn, operator_role, table_name)
+        # The vault key and the interceptor role belong to the operator's stack
+        # pii-token-<env>-vault-key (infra/bootstrap/vault-key.yaml).
+        self.vault_key = kms.Key.from_key_arn(
+            self, "VaultKey", Fn.import_value(f"{n.vault_key_stack}-arn")
+        )
         self.table = dynamodb.TableV2(
             self,
             "Vault",
@@ -95,19 +101,19 @@ class VaultStack(Stack):
             encryption=dynamodb.TableEncryptionV2.customer_managed_key(self.vault_key),
         )
 
-        role.add_to_policy(
+        role.add_to_principal_policy(
             iam.PolicyStatement(actions=["kms:GenerateMac"], resources=[self.key.key_arn])
         )
-        role.add_to_policy(
+        role.add_to_principal_policy(
             iam.PolicyStatement(
                 actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:BatchGetItem"],
                 resources=[self.table.table_arn],
             )
         )
-        role.add_to_policy(
+        role.add_to_principal_policy(
             iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
         )
-        role.add_to_policy(guardrail_key(self, project_key.key_arn, guardrail_id))
+        role.add_to_principal_policy(guardrail_key(self, project_key.key_arn, guardrail_id))
 
         self.tools = self._function(
             "Tools",
@@ -115,45 +121,6 @@ class VaultStack(Stack):
             "lambdas.tools.lambda_handler",
             timeout=Duration.seconds(5),
         )
-
-    def _vault_key(self, interceptor_role: str, operator_role: str, table_name: str):
-        """The token table's key. Its policy does not delegate to the account: only the
-        interceptor uses it, through DynamoDB; the CDK execution role creates the table with it
-        and manages it; the operator reads its metadata and can revoke grants (DynamoDB guide,
-        "Key policy for a customer managed key"). L1, so CDK adds no account statement."""
-        execution_role = (
-            f"arn:{self.partition}:iam::{self.account}:role/"
-            f"cdk-{BOOTSTRAP_QUALIFIER}-cfn-exec-role-{self.account}-{self.region}"
-        )
-        dynamodb_use = USE + ["kms:CreateGrant"]
-        via = {"StringEquals": {"kms:ViaService": kms_via("dynamodb", self.region)}}
-
-        def allow(sid: str, principal: str, actions: list[str], condition=None) -> dict:
-            statement = {"Sid": sid, "Effect": "Allow", "Principal": {"AWS": principal},
-                         "Action": actions, "Resource": "*"}  # fmt: skip
-            if condition:
-                statement["Condition"] = condition
-            return statement
-
-        key = kms.CfnKey(
-            self,
-            "VaultKey",
-            description=f"Encryption of the {table_name} table",
-            enable_key_rotation=True,
-            pending_window_in_days=7,
-            key_policy={
-                "Version": "2012-10-17",
-                "Statement": [
-                    allow("InterceptorThroughDynamoDB", interceptor_role, dynamodb_use, via),
-                    allow("ExecutionRoleThroughDynamoDB", execution_role, dynamodb_use, via),
-                    allow("ExecutionRoleAdmin", execution_role, ADMIN),
-                    allow("OperatorReadAndRevoke", operator_role, OPERATOR),
-                ],
-            },
-        )
-        key.apply_removal_policy(RemovalPolicy.DESTROY)
-        CfnOutput(self, "VaultKeyArn", value=key.attr_arn)
-        return kms.Key.from_cfn_key(key)
 
     def _function(
         self,
@@ -163,6 +130,7 @@ class VaultStack(Stack):
         *,
         timeout: Duration,
         environment: dict[str, str] | None = None,
+        role: iam.IRole | None = None,
     ) -> lambda_.Function:
         # Own role and log group: no managed policy with Resource "*", and the group is
         # part of the stack, so it goes away with it.
@@ -174,13 +142,13 @@ class VaultStack(Stack):
             encryption_key=self.project_key,
             removal_policy=RemovalPolicy.DESTROY,
         )
-        role = iam.Role(
+        role = role or iam.Role(
             self,
             f"{construct_id}Role",
             role_name=name,
             assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
         )
-        role.add_to_policy(
+        role.add_to_principal_policy(
             iam.PolicyStatement(
                 actions=["logs:CreateLogStream", "logs:PutLogEvents"],
                 resources=[
@@ -193,7 +161,9 @@ class VaultStack(Stack):
                 ],
             )
         )
-        role.add_to_policy(own_log_group_key(self, self.project_key.key_arn, f"/aws/lambda/{name}"))
+        role.add_to_principal_policy(
+            own_log_group_key(self, self.project_key.key_arn, f"/aws/lambda/{name}")
+        )
         return lambda_.Function(
             self,
             construct_id,

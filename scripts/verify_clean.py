@@ -72,7 +72,8 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
 
     def stacks() -> list[str]:
         live = project_stacks(session)
-        return [s for s in live if s.startswith(f"PiiToken-{env}-") or s == n.boundary_stack]
+        operator = (n.boundary_stack, n.vault_key_stack)
+        return [s for s in live if s.startswith(f"PiiToken-{env}-") or s in operator]
 
     def tagged() -> list[str]:
         tagging = session.client("resourcegroupstaggingapi")
@@ -182,7 +183,7 @@ def main() -> int:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     checks = env_checks(session, env)
     others = [s for s in project_stacks(session) if not s.startswith(f"PiiToken-{env}-")
-              and s != f"{PREFIX}-{env}-boundary"]  # fmt: skip
+              and s not in (f"{PREFIX}-{env}-boundary", f"{PREFIX}-{env}-vault-key")]  # fmt: skip
     if others:
         print(f"account scope skipped: other environments deployed ({', '.join(others)})")
     else:

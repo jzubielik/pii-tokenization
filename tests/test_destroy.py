@@ -21,6 +21,7 @@ def test_whole_environment_in_reverse_order_then_boundary():
         "PiiToken-dev-Vault",
         "PiiToken-dev-Users",
         "PiiToken-dev-Masking",
+        "pii-token-dev-vault-key",
         "pii-token-dev-boundary",
     ]
 

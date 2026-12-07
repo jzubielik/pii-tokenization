@@ -24,8 +24,12 @@ the account from it. Run `make bootstrap` again after any change in `infra/boots
 
     make deploy ENV=dev
 
-Deploys the five stacks (Masking, Users, Vault, Gateway, Agent) and then the agent log
-group with data protection, before the agent's first call. cdk asks before IAM changes.
+Deploys, with the operator's credentials, the permissions boundary and the vault key stack
+(`pii-token-dev-vault-key`: the vault table's key, administered by the operator, and the
+interceptor role its policy names), then the five CDK stacks (Masking, Users, Vault, Gateway,
+Agent) and the agent log group with data protection, before the agent's first call. The CDK
+execution role uses the vault key only through DynamoDB and cannot change its policy.
+cdk asks before IAM changes; `APPROVE=never` deploys without asking.
 `STACK=<part>` deploys one stack when the stacks it imports from exist.
 
     make smoke-interceptor ENV=dev      # tokens out, values back, before any user call
@@ -69,8 +73,8 @@ with 1 only on a real problem.
     make unbootstrap ENV=dev    # once no environment is left
     make verify-clean ENV=dev   # expects "verify-clean: left: 0"
 
-The HMAC key is scheduled for deletion with the Vault stack and stays in
-`PendingDeletion` for 7 days: unusable and not billed. `verify-clean` accepts it.
+The HMAC key (Vault stack) and the vault key (vault key stack) are scheduled for deletion and
+stay in `PendingDeletion` for 7 days: unusable and not billed. `verify-clean` accepts them.
 
 ## Deploy again after a teardown
 

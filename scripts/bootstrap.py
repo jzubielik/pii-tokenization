@@ -127,14 +127,17 @@ def session_status(session, stack: str) -> str:
 
 
 def project_stacks(session) -> list[str]:
-    """Environments still deployed: their CDK stacks or boundary stacks."""
+    """Environments still deployed: their CDK stacks, boundary or vault key stacks."""
     pages = session.client("cloudformation").get_paginator("list_stacks")
     return [
         s["StackName"]
         for page in pages.paginate(StackStatusFilter=LIVE)
         for s in page["StackSummaries"]
         if s["StackName"].startswith("PiiToken-")
-        or (s["StackName"].startswith("pii-token-") and s["StackName"].endswith("-boundary"))
+        or (
+            s["StackName"].startswith("pii-token-")
+            and s["StackName"].endswith(("-boundary", "-vault-key"))
+        )
     ]
 
 

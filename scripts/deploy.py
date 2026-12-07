@@ -5,6 +5,9 @@ make deploy:
 2. stack pii-token-<env>-boundary (infra/bootstrap/boundary.yaml) with the operator's own
    credentials: the CDK execution role may not create policies, so it cannot set its own
    boundary; every role of the environment carries this one;
+2a. stack pii-token-<env>-vault-key (infra/bootstrap/vault-key.yaml), also with the operator's
+   credentials: the vault key, administered by the operator so that no template deployed by
+   the execution role can change its policy, and the interceptor role its policy names;
 3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
    synthesizes all five stacks, so every deploy needs it;
 4. cdk deploy --exclusively of the named stacks: without STACK all five, which cdk orders by
@@ -33,6 +36,7 @@ from scripts.observability import protect_agent_logs, require_account_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 BOUNDARY_TEMPLATE = ROOT / "infra/bootstrap/boundary.yaml"
+VAULT_KEY_TEMPLATE = ROOT / "infra/bootstrap/vault-key.yaml"
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
@@ -54,7 +58,7 @@ def need_bootstrap(session) -> str:
 
 def operator_role(session, caller_arn: str) -> str:
     """The IAM role behind the operator's session (with its path, e.g. an SSO role under
-    /aws-reserved/), for the vault key's policy."""
+    /aws-reserved/): the vault key's administrator."""
     if ":assumed-role/" not in caller_arn:
         raise SystemExit(f"deploy needs a role session, not {caller_arn}")
     name = caller_arn.split(":assumed-role/", 1)[1].split("/", 1)[0]
@@ -85,6 +89,14 @@ def deploy(
          "--capabilities", "CAPABILITY_NAMED_IAM", "--no-fail-on-empty-changeset",
          "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
 
+    print(f"--- {n.vault_key_stack} (vault key, administered by the operator; interceptor role)")
+    run(["aws", "cloudformation", "deploy", "--stack-name", n.vault_key_stack,
+         "--template-file", str(VAULT_KEY_TEMPLATE),
+         "--parameter-overrides", f"Env={n.env}",
+         f"OperatorRole={operator_role(session, me['Arn'])}",
+         "--capabilities", "CAPABILITY_NAMED_IAM", "--no-fail-on-empty-changeset",
+         "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
+
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
 
@@ -95,7 +107,6 @@ def deploy(
              "--require-approval", require_approval,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
-             "-c", f"operatorRole={operator_role(session, me['Arn'])}",
              *extra], cwd=ROOT)  # fmt: skip
     if "Agent" in parts:
         print("--- agent log group")

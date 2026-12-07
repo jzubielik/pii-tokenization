@@ -131,11 +131,13 @@ def test_functions(app):
 
 
 def statements(t: Template, role_name: str) -> list[dict]:
+    """Statements of the policies attached to the role: by Ref when the stack creates the role,
+    by name when it imports it (the interceptor role of the vault key stack)."""
     roles = t.find_resources("AWS::IAM::Role", {"Properties": {"RoleName": role_name}})
-    [role_id] = roles
+    refs = [{"Ref": role_id} for role_id in roles] + [role_name]
     found = []
     for policy in t.find_resources("AWS::IAM::Policy").values():
-        if {"Ref": role_id} in policy["Properties"]["Roles"]:
+        if any(r in policy["Properties"]["Roles"] for r in refs):
             found += policy["Properties"]["PolicyDocument"]["Statement"]
     return found
 
@@ -205,20 +207,29 @@ def test_hmac_key_is_kms_hmac_with_shortest_deletion_window(app):
     assert "KEY_ARN" in interceptor["Properties"]["Environment"]["Variables"]
 
 
-def test_vault_key_policy_names_its_users_and_no_account_delegation(app):
+def test_vault_stack_creates_neither_the_vault_key_nor_the_interceptor_role(app):
+    t = template(app, "PiiToken-test-Vault")
+    specs = [k["Properties"].get("KeySpec") for k in t.find_resources("AWS::KMS::Key").values()]
+    assert specs == ["HMAC_256"]
+    names = [r["Properties"].get("RoleName") for r in t.find_resources("AWS::IAM::Role").values()]
+    assert "pii-token-test-interceptor" not in names
+
+
+def test_table_uses_the_vault_key_of_the_operator_stack(app):
     t = template(app, "PiiToken-test-Vault")
     [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
-    assert table["Properties"]["SSESpecification"]["SSEType"] == "KMS"
-    keys = [
-        k for k in t.find_resources("AWS::KMS::Key").values()
-        if k["Properties"].get("KeySpec") != "HMAC_256"
-    ]  # fmt: skip
-    (vault_key,) = keys
-    policy = vault_key["Properties"]["KeyPolicy"]["Statement"]
-    assert ":root" not in json.dumps(policy)
-    via = {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
-    by_sid = {s["Sid"]: s for s in policy}
-    assert by_sid["InterceptorThroughDynamoDB"]["Condition"]["StringEquals"] == via
-    assert by_sid["ExecutionRoleThroughDynamoDB"]["Condition"]["StringEquals"] == via
-    assert not [a for a in by_sid["OperatorReadAndRevoke"]["Action"]
-                if a in ("kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*")]  # fmt: skip
+    sse = table["Properties"]["SSESpecification"]
+    assert sse["SSEType"] == "KMS"
+    key = table["Properties"]["Replicas"][0]["SSESpecification"]["KMSMasterKeyId"]
+    assert key == {"Fn::ImportValue": "pii-token-test-vault-key-arn"}
+
+
+def test_interceptor_runs_with_the_operator_stack_role(app):
+    t = template(app, "PiiToken-test-Vault")
+    functions = t.find_resources("AWS::Lambda::Function").values()
+    name = "pii-token-test-interceptor"
+    (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
+    assert f"role/pii-token/{name}" in json.dumps(interceptor["Properties"]["Role"])
+    policies = t.find_resources("AWS::IAM::Policy").values()
+    attached = [p for p in policies if p["Properties"].get("Roles") == [name]]
+    assert attached, "the interceptor's permissions stay in the Vault stack"

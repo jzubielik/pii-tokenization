@@ -16,7 +16,7 @@ from infra.stacks.masking import MaskingStack
 from infra.stacks.users import UsersStack
 from infra.stacks.vault import VaultStack
 
-REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute", "operatorRole")
+REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute")
 
 
 def model_route(app: App) -> dict:
@@ -72,7 +72,6 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=masking.version.attr_version,
         project_key=masking.key,
-        operator_role=app.node.try_get_context("operatorRole"),
     )
     gateway = GatewayStack(
         app,

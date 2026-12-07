@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# pii-token-<env>-vault-key. Deployed by make deploy with the operator's own credentials after
+# the boundary stack and before the CDK stacks; removed by make destroy after them.
+# The vault key is managed by the operator, not by the CDK execution role: its policy does not
+# delegate to the account, so no template deployed through the execution role can change it.
+# The interceptor role is created here because a key policy may name only principals that
+# exist (KMS PutKeyPolicy); the Vault stack attaches its permissions.
+Description: pii-tokenization vault key and interceptor role of one environment
+
+Parameters:
+  Env:
+    Type: String
+    Description: Environment name (naming.py validate_env)
+    AllowedPattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    MaxLength: 15
+  OperatorRole:
+    Type: String
+    Description: ARN of the operator's IAM role (with its path), the key's administrator
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$"
+
+Resources:
+  InterceptorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub pii-token-${Env}-interceptor
+      Path: /pii-token/
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Tags:
+        - {Key: project, Value: pii-tokenization}
+        - {Key: env, Value: !Ref Env}
+
+  VaultKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub Encryption of the pii-token-${Env}-vault table
+      EnableKeyRotation: true
+      PendingWindowInDays: 7
+      Tags:
+        - {Key: project, Value: pii-tokenization}
+        - {Key: env, Value: !Ref Env}
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: InterceptorThroughDynamoDB
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt InterceptorRole.Arn
+            Action: [kms:Decrypt, kms:Encrypt, kms:ReEncrypt*, kms:GenerateDataKey*,
+                     kms:DescribeKey, kms:CreateGrant]
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub dynamodb.${AWS::Region}.amazonaws.com
+          - Sid: ExecutionRoleThroughDynamoDB
+            # The execution role creates and deletes the table with the key (grant to DynamoDB).
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-piitoken-cfn-exec-role-${AWS::AccountId}-${AWS::Region}
+            Action: [kms:Decrypt, kms:Encrypt, kms:ReEncrypt*, kms:GenerateDataKey*,
+                     kms:DescribeKey, kms:CreateGrant]
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub dynamodb.${AWS::Region}.amazonaws.com
+          - Sid: ExecutionRoleDescribe
+            # The DynamoDB::GlobalTable handler calls DescribeKey with the execution role's own
+            # session, not through DynamoDB (AccessDenied on create, 2026-12-07). Metadata only.
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-piitoken-cfn-exec-role-${AWS::AccountId}-${AWS::Region}
+            Action: kms:DescribeKey
+            Resource: "*"
+          - Sid: OperatorAdmin
+            # Metadata, policy, lifecycle and grants; no cryptographic operation.
+            Effect: Allow
+            Principal:
+              AWS: !Ref OperatorRole
+            Action: [kms:Describe*, kms:Get*, kms:List*, kms:PutKeyPolicy, kms:UpdateKeyDescription,
+                     kms:EnableKey, kms:DisableKey, kms:EnableKeyRotation, kms:DisableKeyRotation,
+                     kms:TagResource, kms:UntagResource, kms:ScheduleKeyDeletion,
+                     kms:CancelKeyDeletion, kms:RevokeGrant]
+            Resource: "*"
+
+Outputs:
+  VaultKeyArn:
+    Value: !GetAtt VaultKey.Arn
+    Export:
+      Name: !Sub ${AWS::StackName}-arn

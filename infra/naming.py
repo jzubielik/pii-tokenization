@@ -97,6 +97,10 @@ class Names:
         return f"{PREFIX}-{self.env}-boundary"
 
     @property
+    def vault_key_stack(self) -> str:
+        return f"{PREFIX}-{self.env}-vault-key"
+
+    @property
     def guardrail(self) -> str:
         return f"{PREFIX}-{self.env}"
 

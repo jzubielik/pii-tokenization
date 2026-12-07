@@ -128,3 +128,39 @@ def test_stock_template_narrows_to_the_caller():
         statements = out["Resources"][name]["Properties"]["AssumeRolePolicyDocument"]["Statement"]
         assert statements and all("Fn::If" not in st for st in statements)
         assert "arn:aws:iam::1:role/deployer" in json.dumps(statements)
+
+
+def vault_key_template() -> dict:
+    return load("vault-key.yaml")
+
+
+def test_vault_key_policy_has_no_account_delegation_and_no_execution_role_admin():
+    t = vault_key_template()
+    (key,) = [r for r in t["Resources"].values() if r["Type"] == "AWS::KMS::Key"]
+    statements = {s["Sid"]: s for s in key["Properties"]["KeyPolicy"]["Statement"]}
+    assert ":root" not in json.dumps(statements)
+    via = {"kms:ViaService": "dynamodb.${AWS::Region}.amazonaws.com"}
+    assert statements["InterceptorThroughDynamoDB"]["Condition"]["StringEquals"] == via
+    assert statements["ExecutionRoleThroughDynamoDB"]["Condition"]["StringEquals"] == via
+    execution = [s for s in statements.values() if "cfn-exec-role" in json.dumps(s["Principal"])]
+    sids = [s["Sid"] for s in execution]
+    assert sids == ["ExecutionRoleThroughDynamoDB", "ExecutionRoleDescribe"]
+    assert statements["ExecutionRoleDescribe"]["Action"] == "kms:DescribeKey"
+    admin = statements["OperatorAdmin"]
+    assert "kms:PutKeyPolicy" in admin["Action"]
+    assert not [a for a in admin["Action"] if a.startswith(("kms:Decrypt", "kms:Encrypt",
+                                                             "kms:GenerateDataKey"))]  # fmt: skip
+
+
+def test_vault_key_stack_role_has_the_path_and_boundary_and_no_policy():
+    t = vault_key_template()
+    (role,) = [r for r in t["Resources"].values() if r["Type"] == "AWS::IAM::Role"]
+    props = role["Properties"]
+    assert props["Path"] == ROLE_PATH
+    assert BOUNDARY_POLICY_PREFIX in props["PermissionsBoundary"]
+    assert "Policies" not in props and "ManagedPolicyArns" not in props
+
+
+def test_vault_key_stack_exports_what_the_vault_stack_imports():
+    exports = [o["Export"]["Name"] for o in vault_key_template()["Outputs"].values()]
+    assert exports == ["${AWS::StackName}-arn"]

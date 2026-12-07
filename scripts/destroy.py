@@ -4,7 +4,9 @@ run by make destroy:
   STACK=<part>  only PiiToken-<env>-<part>; CloudFormation refuses while another stack
                 imports from it
   no STACK      every stack of the environment, in reverse order of the plan
-                (Agent, Gateway, Vault, Users, Masking), then pii-token-<env>-boundary
+                (Agent, Gateway, Vault, Users, Masking), then pii-token-<env>-vault-key
+                (vault key: deletion scheduled, 7 days; interceptor role) and
+                pii-token-<env>-boundary
 
 CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).
 After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
@@ -49,7 +51,8 @@ def targets(env: str, part: str) -> list[str]:
         if part not in STACK_PARTS:
             raise SystemExit(f"STACK must be one of {', '.join(STACK_PARTS)}")
         return [f"PiiToken-{env}-{part}"]
-    return [f"PiiToken-{env}-{p}" for p in reversed(STACK_PARTS)] + [f"{PREFIX}-{env}-boundary"]
+    stacks = [f"PiiToken-{env}-{p}" for p in reversed(STACK_PARTS)]
+    return stacks + [f"{PREFIX}-{env}-vault-key", f"{PREFIX}-{env}-boundary"]
 
 
 def runtime_log_prefix(env: str) -> str:
