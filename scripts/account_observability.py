@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
 TRACES = "CloudWatchLogs"
 HERE = "${AWS::Partition}:{service}:${AWS::Region}:${AWS::AccountId}"
+ROOT_PRINCIPAL = "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
 LOGS = "arn:" + HERE.replace("{service}", "logs") + ":log-group:"
 XRAY = "arn:" + HERE.replace("{service}", "xray") + ":*"
 BEDROCK = "arn:" + HERE.replace("{service}", "bedrock") + ":*"
@@ -89,6 +90,53 @@ def template() -> dict:
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": "pii-tokenization: account settings shared by every environment",
         "Resources": {
+            # The invocation log's key belongs to the account layer, not to an environment: a
+            # group shared by every environment cannot depend on a key one of them deletes.
+            "InvocationLogKey": {
+                "Type": "AWS::KMS::Key",
+                "DeletionPolicy": "Delete",
+                "Properties": {
+                    "Description": f"{PREFIX}: encryption of {INVOCATION_LOG_GROUP}",
+                    "EnableKeyRotation": True,
+                    "PendingWindowInDays": 7,
+                    "KeyPolicy": {
+                        "Version": "2012-10-17",
+                        "Statement": [
+                            {
+                                "Sid": "AccountDelegation",
+                                "Effect": "Allow",
+                                "Principal": {"AWS": {"Fn::Sub": ROOT_PRINCIPAL}},
+                                "Action": "kms:*",
+                                "Resource": "*",
+                            },
+                            {
+                                # CloudWatch Logs guide, "Step 2: Set permissions on the KMS key".
+                                "Sid": "LogsInvocationGroup",
+                                "Effect": "Allow",
+                                "Principal": {
+                                    "Service": {"Fn::Sub": "logs.${AWS::Region}.amazonaws.com"}
+                                },
+                                "Action": [
+                                    "kms:Encrypt",
+                                    "kms:Decrypt",
+                                    "kms:ReEncrypt*",
+                                    "kms:GenerateDataKey*",
+                                    "kms:Describe*",
+                                ],
+                                "Resource": "*",
+                                "Condition": {
+                                    "ArnEquals": {
+                                        "kms:EncryptionContext:aws:logs:arn": {
+                                            "Fn::Sub": f"{LOGS}{INVOCATION_LOG_GROUP}"
+                                        }
+                                    }
+                                },
+                            },
+                        ],
+                    },
+                    "Tags": tags + [{"Key": "layer", "Value": "account"}],
+                },
+            },
             "InvocationLogs": {
                 "Type": "AWS::Logs::LogGroup",
                 "DeletionPolicy": "Delete",
@@ -96,6 +144,7 @@ def template() -> dict:
                     "LogGroupName": INVOCATION_LOG_GROUP,
                     "RetentionInDays": 1,
                     "DataProtectionPolicy": protection_policy(),
+                    "KmsKeyId": {"Fn::GetAtt": ["InvocationLogKey", "Arn"]},
                     "Tags": tags,
                 },
             },
@@ -132,7 +181,27 @@ def template() -> dict:
                                         "Resource": {
                                             "Fn::Sub": f"{LOGS}{INVOCATION_LOG_GROUP}:log-stream:*"
                                         },
-                                    }
+                                    },
+                                    {
+                                        # Denied GenerateDataKey with this role's session,
+                                        # invokedBy bedrock (CloudTrail, 2026-12-07).
+                                        "Sid": "OwnLogGroupKey",
+                                        "Effect": "Allow",
+                                        "Action": "kms:GenerateDataKey",
+                                        "Resource": {"Fn::GetAtt": ["InvocationLogKey", "Arn"]},
+                                        "Condition": {
+                                            "StringEquals": {
+                                                "kms:ViaService": {
+                                                    "Fn::Sub": "logs.${AWS::Region}.amazonaws.com"
+                                                }
+                                            },
+                                            "ArnEquals": {
+                                                "kms:EncryptionContext:aws:logs:arn": {
+                                                    "Fn::Sub": f"{LOGS}{INVOCATION_LOG_GROUP}"
+                                                }
+                                            },
+                                        },
+                                    },
                                 ],
                             },
                         }

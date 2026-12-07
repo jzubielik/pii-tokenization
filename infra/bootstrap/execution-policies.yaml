@@ -87,26 +87,6 @@ Resources:
             Effect: Allow
             Action: secretsmanager:GetRandomPassword
             Resource: "*"
-          - Sid: HmacKeyCreate
-            # CreateKey has no resource to name; the request must carry the project tag.
-            Effect: Allow
-            Action: kms:CreateKey
-            Resource: "*"
-            Condition:
-              StringEquals:
-                aws:RequestTag/project: pii-tokenization
-          - Sid: HmacKey
-            # The AWS::KMS::Key handlers (describe-type), without rotation updates: HMAC keys
-            # have no automatic rotation. Key ids are generated: key/* with the project tag.
-            Effect: Allow
-            Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy, kms:GetKeyRotationStatus,
-                     kms:EnableKeyRotation, kms:DisableKeyRotation, kms:EnableKey, kms:DisableKey,
-                     kms:UpdateKeyDescription, kms:ScheduleKeyDeletion,
-                     kms:TagResource, kms:UntagResource, kms:ListResourceTags]
-            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
-            Condition:
-              StringEquals:
-                aws:ResourceTag/project: pii-tokenization
           - Sid: Vault
             Effect: Allow
             Action: [dynamodb:CreateTable, dynamodb:UpdateTable, dynamodb:DeleteTable, dynamodb:Describe*,
@@ -363,6 +343,59 @@ Resources:
             Action: logs:DescribeDeliveries
             Resource: "*"
 
+  ExecutionKeysPolicy:
+    # KMS keys of the environment: the HMAC key, the vault and project keys (infra/stacks).
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: PiiTokenCdkExecutionKeys
+      Description: CloudFormation execution policy (KMS) of the pii-tokenization CDK bootstrap
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: HmacKeyCreate
+            # CreateKey has no resource to name; the request must carry the project tag.
+            Effect: Allow
+            Action: kms:CreateKey
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: HmacKey
+            # The AWS::KMS::Key handlers (describe-type), without rotation updates: HMAC keys
+            # have no automatic rotation. Key ids are generated: key/* with the project tag.
+            Effect: Allow
+            Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy, kms:GetKeyRotationStatus,
+                     kms:EnableKeyRotation, kms:DisableKeyRotation, kms:EnableKey, kms:DisableKey,
+                     kms:UpdateKeyDescription, kms:ScheduleKeyDeletion,
+                     kms:TagResource, kms:UntagResource, kms:ListResourceTags]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: KeysThroughServices
+            # Creating resources encrypted with the project and vault keys: the service uses the
+            # key on behalf of this role (kms:ViaService; infra/stacks/encryption.py for sources).
+            Effect: Allow
+            Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
+                     kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey, kms:CreateGrant]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+              StringLike:
+                kms:ViaService: [dynamodb.*.amazonaws.com, secretsmanager.*.amazonaws.com,
+                                 bedrock-agentcore.*.amazonaws.com, logs.*.amazonaws.com]
+          - Sid: KeysUnmeasured
+            # Guardrail creation with a customer key: no page gives the service of the call
+            # (Bedrock guide, "Create a customer managed key for your guardrail"); account only
+            # until CloudTrail shows it.
+            Effect: Allow
+            Action: [kms:Decrypt, kms:GenerateDataKey, kms:DescribeKey, kms:CreateGrant]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+                kms:CallerAccount: !Ref AWS::AccountId
 Outputs:
   ExecutionPolicyArn:
     Value: !Ref ExecutionPolicy
@@ -370,3 +403,5 @@ Outputs:
     Value: !Ref ExecutionRolesPolicy
   ExecutionAgentCorePolicyArn:
     Value: !Ref ExecutionAgentCorePolicy
+  ExecutionKeysPolicyArn:
+    Value: !Ref ExecutionKeysPolicy

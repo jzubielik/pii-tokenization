@@ -52,6 +52,15 @@ def need_bootstrap(session) -> str:
         raise
 
 
+def operator_role(session, caller_arn: str) -> str:
+    """The IAM role behind the operator's session (with its path, e.g. an SSO role under
+    /aws-reserved/), for the vault key's policy."""
+    if ":assumed-role/" not in caller_arn:
+        raise SystemExit(f"deploy needs a role session, not {caller_arn}")
+    name = caller_arn.split(":assumed-role/", 1)[1].split("/", 1)[0]
+    return session.client("iam").get_role(RoleName=name)["Role"]["Arn"]
+
+
 def deploy(session, parts: list[str], variant: str | None = None) -> None:
     """Boundary stack, model route, then cdk deploy of PiiToken-<env>-<part> for each part.
     variant sets the context policyVariant of the Gateway stack (infra/stacks/gateway.py
@@ -83,6 +92,7 @@ def deploy(session, parts: list[str], variant: str | None = None) -> None:
         run(["cdk", "deploy", *stacks, "--exclusively", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
+             "-c", f"operatorRole={operator_role(session, me['Arn'])}",
              *extra], cwd=ROOT)  # fmt: skip
     if "Agent" in parts:
         print("--- agent log group")

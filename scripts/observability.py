@@ -21,10 +21,13 @@ from infra.naming import PROJECT, validate_env
 from scripts.account_observability import protection_policy, state
 
 
+def outputs(session, stack: str) -> dict:
+    found = session.client("cloudformation").describe_stacks(StackName=stack)
+    return {o["OutputKey"]: o["OutputValue"] for o in found["Stacks"][0]["Outputs"]}
+
+
 def agent_log_group(session, env: str) -> str:
-    stack = session.client("cloudformation").describe_stacks(StackName=f"PiiToken-{env}-Agent")
-    values = {o["OutputKey"]: o["OutputValue"] for o in stack["Stacks"][0]["Outputs"]}
-    return values["AgentLogGroup"]
+    return outputs(session, f"PiiToken-{env}-Agent")["AgentLogGroup"]
 
 
 def require_account_settings(session) -> None:
@@ -37,13 +40,18 @@ def protect_agent_logs(session, env: str) -> None:
     require_account_settings(session)
     logs = session.client("logs")
     group = agent_log_group(session, env)
+    key = outputs(session, f"PiiToken-{env}-Masking")["ProjectKeyArn"]
     try:
-        logs.create_log_group(logGroupName=group, tags={"project": PROJECT, "env": env})
-        print(f"{group}: created")
+        logs.create_log_group(
+            logGroupName=group, kmsKeyId=key, tags={"project": PROJECT, "env": env}
+        )
+        print(f"{group}: created with the project key")
     except ClientError as e:
         if e.response["Error"]["Code"] != "ResourceAlreadyExistsException":
             raise
-        print(f"{group}: exists")
+        # The Runtime may create its group first; the key then covers events from now on.
+        logs.associate_kms_key(logGroupName=group, kmsKeyId=key)
+        print(f"{group}: exists; project key associated")
     logs.put_retention_policy(logGroupName=group, retentionInDays=1)
     logs.put_data_protection_policy(
         logGroupIdentifier=group, policyDocument=json.dumps(protection_policy())

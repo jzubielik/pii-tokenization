@@ -55,10 +55,13 @@ def test_probe_group_masks_the_same_patterns(template):
 def test_probe_role_is_narrow(template):
     [policy] = template.find_resources("AWS::IAM::Policy").values()
     statements = policy["Properties"]["PolicyDocument"]["Statement"]
-    assert sorted(s["Action"] for s in statements) == [
+    assert sorted(str(s["Action"]) for s in statements) == [
         "bedrock:ApplyGuardrail",
+        "kms:Decrypt",
         "logs:PutLogEvents",
     ]
+    [key] = [s for s in statements if s.get("Sid") == "GuardrailKey"]
+    assert list(key["Condition"]["StringEquals"]) == ["kms:ViaService"]
     assert all(s["Resource"] != "*" for s in statements)
     template.has_resource_properties("AWS::IAM::Role", {"RoleName": "pii-token-test-probe"})
     template.has_resource_properties(

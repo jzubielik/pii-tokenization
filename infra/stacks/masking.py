@@ -1,14 +1,16 @@
 import hashlib
 import json
 
-from aws_cdk import ArnFormat, CfnOutput, RemovalPolicy, Stack
+from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_kms as kms
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
 from infra.config import PROBE_STREAM, cloudwatch_identifiers
-from infra.naming import Names
+from infra.naming import PREFIX, Names
+from infra.stacks.encryption import guardrail_key, log_group_arns
 
 PII_TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
 # Set explicitly for both directions: with only Action set, the deployed guardrail returned no
@@ -36,6 +38,7 @@ class MaskingStack(Stack):
     def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
         probe_group = n.probe_group
+        self.key = self._project_key(n)
 
         # Built-in types only. An identifier that fails its check digit is masked as {NATIONAL_ID}
         # by the interceptor, exactly on the digit run; a guardrail regex cannot express the
@@ -54,6 +57,7 @@ class MaskingStack(Stack):
             retention=logs.RetentionDays.ONE_DAY,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
+            encryption_key=self.key,
         )
         # Created here so the probe role needs PutLogEvents only, not CreateLogStream.
         self.probe_stream = logs.LogStream(
@@ -90,11 +94,62 @@ class MaskingStack(Stack):
                 ],
             )
         )
+        self.probe_role.add_to_policy(guardrail_key(self, self.key.key_arn, None))
         for name, value in {
+            "ProjectKeyArn": self.key.key_arn,
             "GuardrailIdentifier": self.guardrail.attr_guardrail_id,
             "GuardrailVersionNumber": self.version.attr_version,
         }.items():
             CfnOutput(self, name, value=value)
+
+    def _project_key(self, n: Names) -> kms.Key:
+        """The project key; the default key policy delegates to the account (IAM decides), plus
+        the two log services, which are not principals of this account."""
+        key = kms.Key(
+            self,
+            "ProjectKey",
+            description=f"{PREFIX}-{n.env}: guardrail, secret, gateway, Memory, log groups",
+            enable_key_rotation=True,
+            pending_window=Duration.days(7),
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        snake = n.env.replace("-", "_")
+        groups = log_group_arns(self, [
+            f"/{PREFIX}/{n.env}/*",
+            f"/aws/lambda/{PREFIX}-{n.env}-*",
+            f"/aws/bedrock-agentcore/runtimes/pii_token_{snake}_agent-*",
+            f"/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/{PREFIX}-{n.env}-*",
+        ])  # fmt: skip
+        # CloudWatch Logs encrypts and decrypts with its own principal, bound to a log group by
+        # the encryption context (CloudWatch Logs guide, "Step 2: Set permissions on the KMS key").
+        key.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="LogsProjectGroups",
+                principals=[iam.ServicePrincipal(f"logs.{self.region}.amazonaws.com")],
+                actions=[
+                    "kms:Encrypt",
+                    "kms:Decrypt",
+                    "kms:ReEncrypt*",
+                    "kms:GenerateDataKey*",
+                    "kms:Describe*",
+                ],
+                resources=["*"],
+                conditions={"ArnLike": {"kms:EncryptionContext:aws:logs:arn": groups}},
+            )  # fmt: skip
+        )
+        # Vended log delivery of the gateway (AgentCore guide, "Encrypt your AgentCore gateway
+        # with a customer-managed KMS key", statement AllowKMSDecryptionLogging).
+        account_logs = f"arn:{self.partition}:logs:{self.region}:{self.account}:*"
+        key.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="LogDelivery",
+                principals=[iam.ServicePrincipal("delivery.logs.amazonaws.com")],
+                actions=["kms:GenerateDataKey", "kms:Decrypt"],
+                resources=["*"],
+                conditions={"StringEquals": {"kms:EncryptionContext:SourceArn": account_logs}},
+            )  # fmt: skip
+        )
+        return key
 
     def _guardrail(self, construct_id: str, name: str, policy: dict):
         message = f"Blocked by the {name} guardrail."
@@ -104,6 +159,7 @@ class MaskingStack(Stack):
             name=name,
             blocked_input_messaging=message,
             blocked_outputs_messaging=message,
+            kms_key_arn=self.key.key_arn,
             sensitive_information_policy_config=bedrock.CfnGuardrail.SensitiveInformationPolicyConfigProperty(
                 pii_entities_config=[
                     bedrock.CfnGuardrail.PiiEntityConfigProperty(**e) for e in policy.get("pii", [])

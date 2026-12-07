@@ -69,6 +69,41 @@ def test_role_is_narrow(t):
             assert statement["Resource"] != "*"
 
 
+def key_statements(t: Template) -> dict:
+    return {
+        s.get("Sid"): s
+        for p in resources(t, "AWS::IAM::Policy").values()
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+    }
+
+
+def test_gateway_data_keys_by_context_without_via_service(t):
+    s = key_statements(t)["DataKeys"]
+    assert list(s["Condition"]) == ["StringLike"]
+    assert list(s["Condition"]["StringLike"]) == [
+        "kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn"
+    ]
+
+
+def test_target_data_keys_bound_to_this_projects_gateways(t):
+    s = key_statements(t)["TargetDataKeys"]
+    assert s["Action"] == ["kms:Decrypt", "kms:GenerateDataKey"]
+    assert list(s["Condition"]["StringEquals"]) == ["kms:EncryptionContext:accountId"]
+    assert s["Condition"]["StringLike"] == {
+        "kms:EncryptionContext:gatewayId": "pii-token-test-gateway-*"
+    }
+
+
+def test_log_delivery_data_key_bound_to_the_accounts_logs(t):
+    s = key_statements(t)["LogDeliveryDataKey"]
+    assert s["Action"] == "kms:GenerateDataKey"
+    assert set(s["Condition"]["StringEquals"]) == {
+        "kms:EncryptionContext:SourceAccount",
+        "kms:EncryptionContext:SourceArn",
+    }
+    assert "TargetDataKeyUnmeasured" not in key_statements(t)
+
+
 def test_application_logs(t):
     [group] = resources(t, "AWS::Logs::LogGroup").values()
     assert group["Properties"]["RetentionInDays"] == 1

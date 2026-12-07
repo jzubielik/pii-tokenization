@@ -41,6 +41,7 @@ EXECUTION_POLICIES = (
     "PiiTokenCdkExecution",
     "PiiTokenCdkExecutionRoles",
     "PiiTokenCdkExecutionAgentCore",
+    "PiiTokenCdkExecutionKeys",
 )
 BOUNDARY_POLICY_PREFIX = "PiiTokenCdkPermissionsBoundary-"
 ROLE_PATH = f"/{PREFIX}/"

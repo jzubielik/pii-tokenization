@@ -117,6 +117,26 @@ Resources:
             Effect: Allow
             Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem]
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-${Env}-vault
+          - Sid: DataKeys
+            # The project and vault keys (infra/stacks/encryption.py); each role's own policy
+            # narrows the service with kms:ViaService. Key ids are generated: key/* by tags.
+            Effect: Allow
+            Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
+                     kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey, kms:CreateGrant]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+                aws:ResourceTag/env: !Ref Env
+          - Sid: InvocationLogKey
+            # The account layer's key of the invocation log (scripts/account_observability.py).
+            Effect: Allow
+            Action: [kms:Decrypt, kms:DescribeKey]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+                aws:ResourceTag/layer: account
           - Sid: HmacKey
             # Key ids are generated: key/* of this environment by its tags.
             Effect: Allow

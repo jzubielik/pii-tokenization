@@ -5,11 +5,19 @@ from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_kms as kms
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
-from infra.naming import Names
+from infra.naming import PROJECT, Names
+from infra.stacks.encryption import (
+    READ,
+    guardrail_key,
+    memory_key,
+    own_log_group_key,
+    use_statement,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "build" / "agent"
@@ -79,9 +87,12 @@ class AgentStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         model_route: dict,
+        key: kms.IKey,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        self.key = key
+        self.guardrail_id = guardrail_id
         if not (PACKAGE / "main.py").exists():
             raise FileNotFoundError("build/agent is missing: run make package first")
         self.n = n
@@ -92,7 +103,9 @@ class AgentStack(Stack):
             "Memory",
             memory_name=n.memory,
             expiration_duration=Duration.days(7),
+            kms_key=key,
         )
+        self._limit_memory_role_key()
 
         self.runtime = agentcore.Runtime(
             self,
@@ -164,6 +177,18 @@ class AgentStack(Stack):
         }.items():
             CfnOutput(self, name, value=value)
 
+    def _limit_memory_role_key(self) -> None:
+        """The Memory construct gives its service role the key without a condition; limited
+        here to AgentCore, the value of "Encrypt your Amazon Bedrock AgentCore Memory"."""
+        policy = self.memory.execution_role.node.find_child("DefaultPolicy")
+        statements = self.resolve(policy.document)["Statement"]
+        (index,) = [i for i, s in enumerate(statements)
+                    if any(str(a).startswith("kms:") for a in s["Action"])]  # fmt: skip
+        policy.node.default_child.add_property_override(
+            f"PolicyDocument.Statement.{index}.Condition",
+            {"StringEquals": {"kms:ViaService": f"bedrock-agentcore.{self.region}.amazonaws.com"}},
+        )
+
     def _grant_agent(self, guardrail_arn: str) -> None:
         self.memory.grant_write(self.runtime)
         for statement in model_statements(self.model_route):
@@ -171,6 +196,12 @@ class AgentStack(Stack):
         self.runtime.add_to_role_policy(
             iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
         )
+        self.runtime.add_to_role_policy(guardrail_key(self, self.key.key_arn, self.guardrail_id))
+        self.runtime.add_to_role_policy(memory_key(self, self.key.key_arn, self.memory.memory_id))
+        self.runtime.add_to_role_policy(
+            own_log_group_key(self, self.key.key_arn,
+                              f"/aws/bedrock-agentcore/runtimes/{self.n.runtime}-*")
+        )  # fmt: skip
         # AgentCore lets X-Ray deliver spans to the agent's log group with this (obs-config).
         # A prefix, because the runtime id is not known before the Runtime exists.
         self.runtime.add_to_role_policy(
@@ -292,6 +323,9 @@ class AgentStack(Stack):
                     actions=["secretsmanager:GetSecretValue"],
                     resources=[exchange_secret.secret_arn],
                 ),
+                use_statement(
+                    self, self.key.key_arn, ["kms:Decrypt"], "secretsmanager", "SecretKey"
+                ),
             ],
         )
         self.target.node.add_dependency(policy)
@@ -342,7 +376,22 @@ class AgentStack(Stack):
                 assumed_by=iam.AccountRootPrincipal(),
             )
             role.add_to_policy(iam.PolicyStatement(actions=read, resources=groups))
+            role.add_to_policy(use_statement(self, self.key.key_arn, READ, "logs", "LogsKey"))
+            if invocations in groups:
+                # The invocation log has the account layer's key (account_observability.py).
+                role.add_to_policy(
+                    iam.PolicyStatement(
+                        sid="InvocationLogKey", actions=READ,
+                        resources=[self.format_arn(service="kms", resource="key",
+                                                   resource_name="*")],
+                        conditions={"StringEquals": {
+                            "kms:ViaService": f"logs.{self.region}.amazonaws.com",
+                            "aws:ResourceTag/project": PROJECT,
+                            "aws:ResourceTag/layer": "account"}},
+                    )
+                )  # fmt: skip
             if unmask:
                 role.add_to_policy(iam.PolicyStatement(actions=["logs:Unmask"], resources=groups))
             if name == "developer":
                 self.memory.grant_read_short_term_memory(role)
+                role.add_to_policy(memory_key(self, self.key.key_arn, self.memory.memory_id))

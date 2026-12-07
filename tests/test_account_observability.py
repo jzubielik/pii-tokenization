@@ -13,6 +13,15 @@ def test_invocation_log_group_has_no_environment():
     assert role["RoleName"] == "pii-token-bedrock-logging" and role["Path"] == "/pii-token/"
     writes = json.dumps(role["Policies"])
     assert "/pii-token/bedrock-invocations:log-stream:*" in writes
+    [doc] = [p["PolicyDocument"] for p in role["Policies"]]
+    [key] = [s for s in doc["Statement"] if s.get("Sid") == "OwnLogGroupKey"]
+    assert key["Action"] == "kms:GenerateDataKey"
+    assert key["Resource"] == {"Fn::GetAtt": ["InvocationLogKey", "Arn"]}
+    assert "kms:ViaService" in key["Condition"]["StringEquals"]
+    assert key["Condition"]["ArnEquals"]["kms:EncryptionContext:aws:logs:arn"] == {
+        "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}"
+        ":log-group:/pii-token/bedrock-invocations"
+    }
 
 
 def test_xray_writes_only_the_span_groups():

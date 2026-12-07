@@ -62,9 +62,15 @@ def test_exchange_secret_readable_only_by_tester(app):
     t = template(app, "PiiToken-test-Users")
     [secret] = t.find_resources("AWS::SecretsManager::Secret").values()
     assert secret["DeletionPolicy"] == "Delete"
-    assert actions(statements(t, "pii-token-test-tester")) == {
+    tester = statements(t, "pii-token-test-tester")
+    assert actions(tester) == {
         "secretsmanager:GetSecretValue",
         "secretsmanager:DescribeSecret",
+        "kms:Decrypt",
+    }
+    (decrypt,) = [s for s in tester if s["Action"] == "kms:Decrypt"]
+    assert decrypt["Condition"] == {
+        "StringEquals": {"kms:ViaService": "secretsmanager.us-east-2.amazonaws.com"}
     }
     readers = [
         s
@@ -152,14 +158,30 @@ def test_roles_are_narrow(app):
         "dynamodb:GetItem",
         "dynamodb:BatchGetItem",
         "bedrock:ApplyGuardrail",
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
     }
-    assert actions(tools) == {"logs:CreateLogStream", "logs:PutLogEvents"}
+    (guardrail,) = [s for s in interceptor if s.get("Sid") == "GuardrailKey"]
+    assert set(guardrail["Condition"]["StringEquals"]) == {
+        "kms:ViaService",
+        "kms:EncryptionContext:aws:bedrock:guardrail-id",
+    }
+    for name, role in (("interceptor", interceptor), ("tools", tools)):
+        (own,) = [s for s in role if s.get("Sid") == "OwnLogGroupKey"]
+        assert own["Action"] == "kms:GenerateDataKey"
+        assert "kms:ViaService" in own["Condition"]["StringEquals"]
+        group = json.dumps(own["Condition"]["ArnEquals"]["kms:EncryptionContext:aws:logs:arn"])
+        assert f':log-group:/aws/lambda/pii-token-test-{name}"' in group
+    assert actions(tools) == {"logs:CreateLogStream", "logs:PutLogEvents", "kms:GenerateDataKey"}
     for s in interceptor + tools:
         assert s["Resource"] != "*"
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
 
-    (key_id,) = t.find_resources("AWS::KMS::Key")
+    (key_id,) = [
+        k for k, v in t.find_resources("AWS::KMS::Key").items()
+        if v["Properties"].get("KeySpec") == "HMAC_256"
+    ]  # fmt: skip
     (mac,) = [s for s in interceptor if s["Action"] == "kms:GenerateMac"]
     assert mac["Resource"] == {"Fn::GetAtt": [key_id, "Arn"]}
 
@@ -181,3 +203,22 @@ def test_hmac_key_is_kms_hmac_with_shortest_deletion_window(app):
     name = "pii-token-test-interceptor"
     (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
     assert "KEY_ARN" in interceptor["Properties"]["Environment"]["Variables"]
+
+
+def test_vault_key_policy_names_its_users_and_no_account_delegation(app):
+    t = template(app, "PiiToken-test-Vault")
+    [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
+    assert table["Properties"]["SSESpecification"]["SSEType"] == "KMS"
+    keys = [
+        k for k in t.find_resources("AWS::KMS::Key").values()
+        if k["Properties"].get("KeySpec") != "HMAC_256"
+    ]  # fmt: skip
+    (vault_key,) = keys
+    policy = vault_key["Properties"]["KeyPolicy"]["Statement"]
+    assert ":root" not in json.dumps(policy)
+    via = {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
+    by_sid = {s["Sid"]: s for s in policy}
+    assert by_sid["InterceptorThroughDynamoDB"]["Condition"]["StringEquals"] == via
+    assert by_sid["ExecutionRoleThroughDynamoDB"]["Condition"]["StringEquals"] == via
+    assert not [a for a in by_sid["OperatorReadAndRevoke"]["Action"]
+                if a in ("kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*")]  # fmt: skip

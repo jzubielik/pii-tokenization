@@ -1,17 +1,21 @@
 from aws_cdk import CfnOutput, RemovalPolicy, SecretValue, Stack
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_kms as kms
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from infra.config import CALLBACK_URL, REQUIRED_GROUP
 from infra.naming import Names
+from infra.stacks.encryption import use_statement
 
 
 class UsersStack(Stack):
     """User pool, the login client, the token exchange client and its secret."""
 
-    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
+    def __init__(
+        self, scope: Construct, construct_id: str, *, n: Names, key: kms.IKey, **kwargs
+    ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         self.pool = cognito.UserPool(
@@ -76,6 +80,7 @@ class UsersStack(Stack):
             secret_name=n.exchange_secret,
             description=f"Client secret of the {n.resource('exchange')} token exchange client",
             secret_object_value={"client_secret": self._client_secret()},
+            encryption_key=key,
             removal_policy=RemovalPolicy.DESTROY,
         )
 
@@ -98,7 +103,17 @@ class UsersStack(Stack):
             assumed_by=iam.AccountRootPrincipal(),
             description="Test scripts: read the exchange client secret to exchange a token",
         )
-        self.exchange_secret.grant_read(self.tester_role)
+        # Not grant_read: with a customer key it writes the role into the key policy of the
+        # Masking stack, a reference back to this stack.
+        self.tester_role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+                resources=[self.exchange_secret.secret_arn],
+            )
+        )
+        self.tester_role.add_to_policy(
+            use_statement(self, key.key_arn, ["kms:Decrypt"], "secretsmanager", "SecretKey")
+        )
 
         self.discovery_url = (
             f"https://cognito-idp.{self.region}.amazonaws.com/{self.pool.user_pool_id}"

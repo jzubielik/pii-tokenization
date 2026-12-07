@@ -97,10 +97,6 @@ def main() -> int:
     mcp = invoke(lam, function, mcp_event(body))
     args = mcp["transformedGatewayRequest"]["body"]["params"]["arguments"]
     print(f"request: {token} -> {args['nationalId']} (expected {NATIONAL_ID})")
-
-    table = f"{PREFIX}-{env}-vault"
-    count = session.client("dynamodb").scan(TableName=table, Select="COUNT")["Count"]
-    print(f"vault {table}: {count} items")
     return 0 if args["nationalId"] == NATIONAL_ID else 1
 
 

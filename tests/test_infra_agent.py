@@ -139,3 +139,44 @@ def test_model_access_follows_the_route(t):
     assert "bedrock:InferenceProfileArn" in json.dumps(model["Condition"])
     runtime = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]
     assert runtime["EnvironmentVariables"]["MODEL_ID"] == "us.test-model"
+
+
+def test_every_kms_statement_of_the_agent_stack_has_a_condition(t):
+    found = []
+    for r in t.find_resources("AWS::IAM::Policy").values():
+        for s in r["Properties"]["PolicyDocument"]["Statement"]:
+            names = s["Action"] if isinstance(s["Action"], list) else [s["Action"]]
+            if any(a.startswith("kms:") for a in names):
+                found.append(s)
+    assert found and all(s.get("Condition") for s in found)
+
+
+def kms_statements(t: Template) -> list[dict]:
+    return [
+        s
+        for r in t.find_resources("AWS::IAM::Policy").values()
+        for s in r["Properties"]["PolicyDocument"]["Statement"]
+        if s.get("Sid") in {"GuardrailKey", "MemoryKey", "OwnLogGroupKey"}
+    ]
+
+
+def test_no_kms_statement_is_account_only(t):
+    for r in t.find_resources("AWS::IAM::Policy").values():
+        assert "kms:CallerAccount" not in json.dumps(r)
+
+
+def test_runtime_and_developer_keys_follow_the_measured_context(t):
+    by_sid: dict[str, list[dict]] = {}
+    for s in kms_statements(t):
+        by_sid.setdefault(s["Sid"], []).append(s)
+    assert len(by_sid["MemoryKey"]) == 2  # Runtime, developer
+    for s in by_sid["MemoryKey"]:
+        assert s["Action"] == "kms:Decrypt"
+        assert "kms:EncryptionContext:branchKeyId" in s["Condition"]["StringEquals"]
+    [guardrail] = by_sid["GuardrailKey"]
+    context = guardrail["Condition"]["StringEquals"]
+    assert "kms:EncryptionContext:aws:bedrock:guardrail-id" in context
+    [own] = by_sid["OwnLogGroupKey"]
+    assert "/aws/bedrock-agentcore/runtimes/pii_token_test_agent-*" in json.dumps(
+        own["Condition"]["ArnLike"]
+    )

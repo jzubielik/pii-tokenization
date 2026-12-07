@@ -1,12 +1,14 @@
 from aws_cdk import ArnFormat, CfnOutput, Fn, RemovalPolicy, Stack
 from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_kms as kms
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import Names
+from infra.stacks.encryption import kms_via
 from infra.stacks.masking import data_protection_policy
 from lambdas.tools import TOOL_SCHEMAS
 
@@ -64,10 +66,12 @@ class GatewayStack(Stack):
         exchange_client_id: str,
         interceptor: lambda_.IFunction,
         tools: lambda_.IFunction,
+        key: kms.IKey,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
+        self.key = key
         variant = self.node.try_get_context("policyVariant") or "final"
         if variant not in VARIANTS:
             raise ValueError(f"policyVariant must be one of {VARIANTS}")
@@ -119,6 +123,8 @@ class GatewayStack(Stack):
             ],
         )
 
+        key_access = self._key_access(gateways)
+
         G = agentcore.CfnGateway
         # L1: the Gateway construct always sets the MCP protocol with semantic search, and a
         # gateway with a Runtime target must have no protocol type.
@@ -127,6 +133,7 @@ class GatewayStack(Stack):
             "Gateway",
             name=n.gateway,
             role_arn=self.role.role_arn,
+            kms_key_arn=key.key_arn,
             authorizer_type="CUSTOM_JWT",
             authorizer_configuration=G.AuthorizerConfigurationProperty(
                 custom_jwt_authorizer=G.CustomJWTAuthorizerConfigurationProperty(
@@ -154,6 +161,7 @@ class GatewayStack(Stack):
         )
         self.gateway.apply_removal_policy(RemovalPolicy.DESTROY)
         self.gateway.node.add_dependency(engine_access)
+        self.gateway.node.add_dependency(key_access)
         self.gateway.node.add_dependency(self.role)
 
         T = agentcore.CfnGatewayTarget
@@ -225,6 +233,70 @@ class GatewayStack(Stack):
         }.items():
             CfnOutput(self, name, value=value)
 
+    def _key_access(self, gateways: str) -> iam.Policy:
+        """The gateway role's use of the project key, as in "Encrypt your AgentCore gateway with
+        a customer-managed KMS key" (AgentCore guide): through AgentCore only, and for data
+        and grants bound to this project's gateways by the encryption context."""
+        via = {"kms:ViaService": kms_via("bedrock-agentcore", self.region)}
+        context = {"kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn": gateways}
+        return iam.Policy(
+            self,
+            "GatewayKeyAccess",
+            roles=[self.role],
+            statements=[
+                iam.PolicyStatement(
+                    sid="DescribeKey", actions=["kms:DescribeKey"], resources=[self.key.key_arn],
+                    conditions={"StringEquals": via},
+                ),
+                # No kms:ViaService: AgentCore calls KMS with this role's session
+                # (GenesisEndpointEncryption), so the guide's ViaService condition never holds;
+                # Decrypt was AccessDenied once the account-only statement was gone
+                # (CloudTrail, 2026-12-07 08:41).
+                iam.PolicyStatement(
+                    sid="DataKeys", actions=["kms:Decrypt", "kms:GenerateDataKey"],
+                    resources=[self.key.key_arn],
+                    conditions={"StringLike": context},
+                ),
+                # Targets: session GenesisMCPTargetTargetEncryption, context gatewayId (the id,
+                # not the ARN), accountId, uniqueRequestId and sometimes targetId; no
+                # aws:bedrock-agentcore-gateway:arn (CloudTrail, 2026-12-07).
+                iam.PolicyStatement(
+                    sid="TargetDataKeys", actions=["kms:Decrypt", "kms:GenerateDataKey"],
+                    resources=[self.key.key_arn],
+                    conditions={
+                        "StringEquals": {"kms:EncryptionContext:accountId": self.account},
+                        "StringLike": {"kms:EncryptionContext:gatewayId": f"{self.n.gateway}-*"},
+                    },
+                ),
+                # Session gateway-ih, GenerateDataKey with context SourceArn (the account's
+                # logs, with a wildcard) and SourceAccount (CloudTrail, 2026-12-07).
+                iam.PolicyStatement(
+                    sid="LogDeliveryDataKey", actions=["kms:GenerateDataKey"],
+                    resources=[self.key.key_arn],
+                    conditions={
+                        "StringEquals": {
+                            "kms:EncryptionContext:SourceAccount": self.account,
+                            "kms:EncryptionContext:SourceArn":
+                                f"arn:{self.partition}:logs:{self.region}:{self.account}:*",
+                        },
+                    },
+                ),
+                iam.PolicyStatement(
+                    sid="Grants", actions=["kms:CreateGrant"], resources=[self.key.key_arn],
+                    conditions={
+                        "StringEquals": {
+                            **via,
+                            "kms:GrantConstraintType": "EncryptionContextSubset",
+                        },
+                        "ForAllValues:StringEquals": {
+                            "kms:GrantOperations": ["Decrypt", "GenerateDataKey"]
+                        },
+                        "StringLike": context,
+                    },
+                ),
+            ],
+        )  # fmt: skip
+
     def _application_logs(self) -> None:
         """APPLICATION_LOGS (requestBody, responseBody) to a group with the stack's lifetime,
         retention one day and the data protection policy."""
@@ -242,6 +314,7 @@ class GatewayStack(Stack):
             retention=logs.RetentionDays.ONE_DAY,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
+            encryption_key=self.key,
         )
         # The log delivery service writes to this group only. With the policy in the template,
         # creating the delivery needs logs:CreateLogDelivery alone; otherwise AWS writes it and

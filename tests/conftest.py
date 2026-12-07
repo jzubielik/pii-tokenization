@@ -5,11 +5,15 @@ import pytest
 # A test environment: the values only have to pass the naming rules. The model route has the
 # geographic-profile shape, the stricter of the two (scripts/model_route.py).
 PROFILE_ARN = "arn:aws:bedrock:us-east-2:123456789012:inference-profile/us.test-model"
+OPERATOR_ROLE = (
+    "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_0a1b"
+)
 TEST_CONTEXT = {
     "env": "test",
     "account": "123456789012",
     "region": "us-east-2",
     "loginSuffix": "0a1b2c3d",
+    "operatorRole": OPERATOR_ROLE,
     "modelRoute": json.dumps(
         {
             "modelId": "us.test-model",

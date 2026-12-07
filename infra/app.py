@@ -16,7 +16,7 @@ from infra.stacks.masking import MaskingStack
 from infra.stacks.users import UsersStack
 from infra.stacks.vault import VaultStack
 
-REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute")
+REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute", "operatorRole")
 
 
 def model_route(app: App) -> dict:
@@ -63,7 +63,7 @@ def build(context: dict | None = None) -> App:
         }
 
     masking = MaskingStack(app, n.stack("Masking"), **common())
-    users = UsersStack(app, n.stack("Users"), **common())
+    users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
     vault = VaultStack(
         app,
         n.stack("Vault"),
@@ -71,6 +71,8 @@ def build(context: dict | None = None) -> App:
         guardrail_arn=masking.guardrail.attr_guardrail_arn,
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=masking.version.attr_version,
+        project_key=masking.key,
+        operator_role=app.node.try_get_context("operatorRole"),
     )
     gateway = GatewayStack(
         app,
@@ -81,6 +83,7 @@ def build(context: dict | None = None) -> App:
         exchange_client_id=users.exchange_client.user_pool_client_id,
         interceptor=vault.interceptor,
         tools=vault.tools,
+        key=masking.key,
     )
     AgentStack(
         app,
@@ -100,6 +103,7 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=masking.version.attr_version,
         model_route=model_route(app),
+        key=masking.key,
     )
     boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{n.boundary_policy}"
     Aspects.of(app).add(RoleRules(boundary))
