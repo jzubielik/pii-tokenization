@@ -180,3 +180,9 @@ def test_runtime_and_developer_keys_follow_the_measured_context(t):
     assert "/aws/bedrock-agentcore/runtimes/pii_token_test_agent-*" in json.dumps(
         own["Condition"]["ArnLike"]
     )
+
+
+def test_memory_is_retained(t):
+    [memory] = t.find_resources("AWS::BedrockAgentCore::Memory").values()
+    assert memory["DeletionPolicy"] == "Retain"
+    assert memory["UpdateReplacePolicy"] == "Retain"

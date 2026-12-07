@@ -9,10 +9,13 @@ run by make destroy:
                 pii-token-<env>-boundary
 
 CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).
+The data is retained (DeletionPolicy Retain): both keys, the vault table, the user pool and
+Memory. PURGE=1 (whole environment only) then deletes them with the operator's credentials,
+found by their project and env tags, also when an earlier destroy left them behind.
 After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
 outside CloudFormation, one per Runtime id, so every redeploy would leave one behind.
-The HMAC key is part of the Vault stack: CloudFormation only schedules its deletion (7 days,
-VaultStack), and make verify-clean accepts a key in PendingDeletion.
+Keys are only scheduled for deletion (7 days), and make verify-clean accepts a key in
+PendingDeletion.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ import sys
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.naming import PREFIX, STACK_PARTS, Names, validate_env
+from infra.naming import PREFIX, PROJECT, STACK_PARTS, Names, validate_env
 
 RUNTIME_LOGS = "/aws/bedrock-agentcore/runtimes/"
 
@@ -55,6 +58,27 @@ def targets(env: str, part: str) -> list[str]:
     return stacks + [f"{PREFIX}-{env}-vault-key", f"{PREFIX}-{env}-boundary"]
 
 
+# Resources kept by DeletionPolicy Retain (infra/stacks, infra/bootstrap/vault-key.yaml), by
+# the service and resource type of their ARN.
+RETAINED = {
+    ("kms", "key"): "key",
+    ("dynamodb", "table"): "table",
+    ("cognito-idp", "userpool"): "user pool",
+    ("bedrock-agentcore", "memory"): "memory",
+}
+
+
+def purge_targets(arns: list[str]) -> list[tuple[str, str]]:
+    """(kind, id) of the retained resources among the ARNs, in the order given."""
+    found = []
+    for arn in arns:
+        service, resource = arn.split(":", 5)[2], arn.split(":", 5)[5]
+        kind, _, ident = resource.partition("/")
+        if (service, kind) in RETAINED:
+            found.append((RETAINED[service, kind], ident))
+    return found
+
+
 def runtime_log_prefix(env: str) -> str:
     return f"{RUNTIME_LOGS}{Names(env, '', '', '').runtime}-"
 
@@ -68,20 +92,70 @@ def runtime_log_groups(logs, env: str) -> list[str]:
     ]
 
 
+def retained(session, env: str) -> list[tuple[str, str]]:
+    """Retained resources of the environment still in the account, found by their tags: what a
+    destroy just left behind and what an earlier destroy without PURGE left. Keys already in
+    PendingDeletion are skipped."""
+    tagging, kms = session.client("resourcegroupstaggingapi"), session.client("kms")
+    arns = [
+        r["ResourceARN"]
+        for page in tagging.get_paginator("get_resources").paginate(
+            TagFilters=[{"Key": "project", "Values": [PROJECT]}, {"Key": "env", "Values": [env]}]
+        )
+        for r in page["ResourceTagMappingList"]
+    ]
+    found = []
+    for kind, ident in purge_targets(arns):
+        if kind == "key":
+            state = kms.describe_key(KeyId=ident)["KeyMetadata"]["KeyState"]
+            if state == "PendingDeletion":
+                continue
+        found.append((kind, ident))
+    return found
+
+
+def purge(session, kind: str, ident: str) -> None:
+    """Deletes one retained resource; deletion protection is switched off first."""
+    print(f"--- {kind} {ident}", flush=True)
+    if kind == "key":
+        session.client("kms").schedule_key_deletion(KeyId=ident, PendingWindowInDays=7)
+    elif kind == "table":
+        ddb = session.client("dynamodb")
+        ddb.update_table(TableName=ident, DeletionProtectionEnabled=False)
+        ddb.get_waiter("table_exists").wait(TableName=ident)
+        ddb.delete_table(TableName=ident)
+    elif kind == "user pool":
+        idp = session.client("cognito-idp")
+        idp.update_user_pool(UserPoolId=ident, DeletionProtection="INACTIVE")
+        idp.delete_user_pool(UserPoolId=ident)
+    elif kind == "memory":
+        session.client("bedrock-agentcore-control").delete_memory(memoryId=ident)
+
+
 def main() -> int:
     env = validate_env(os.environ["ENV"])
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     cfn, logs = session.client("cloudformation"), session.client("logs")
-    stacks = targets(env, os.environ.get("STACK", ""))
+    part = os.environ.get("STACK", "")
+    purging = os.environ.get("PURGE") == "1"
+    if purging and part:
+        raise SystemExit("PURGE=1 deletes the whole environment's data; run it without STACK")
+    stacks = targets(env, part)
     present = [s for s in stacks if exists(cfn, s)]
     groups = runtime_log_groups(logs, env) if f"PiiToken-{env}-Agent" in stacks else []
-    if not present and not groups:
+    if not present and not groups and not purging:
         print("destroy: nothing to delete")
         return 0
-    print("destroy: deletes " + ", ".join(present + groups))
-    single = len(present) == 1 and not groups
+    if present or groups:
+        print("destroy: deletes " + ", ".join(present + groups))
+    if purging:
+        print("destroy: PURGE=1 also deletes the retained data: keys (7 days PendingDeletion),"
+              " the vault table, the user pool and Memory")  # fmt: skip
+    else:
+        print("destroy: keeps the data (keys, vault table, user pool, Memory); PURGE=1 deletes it")
+    single = len(present) == 1 and not groups and not purging
     confirm = present[0] if single else f"{PREFIX}-{env}"
     if input(f"Type {confirm} to delete: ").strip() != confirm:
         raise SystemExit("the name did not match; nothing deleted")
@@ -90,6 +164,9 @@ def main() -> int:
     for group in groups:
         print(f"--- {group}", flush=True)
         logs.delete_log_group(logGroupName=group)
+    if purging:
+        for kind, ident in retained(session, env):
+            purge(session, kind, ident)
     print("destroy: done")
     return 0
 

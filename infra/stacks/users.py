@@ -28,8 +28,10 @@ class UsersStack(Stack):
             sign_in_aliases=cognito.SignInAliases(username=True),
             # No e-mail or phone: nothing is sent, so no SES or SNS setup.
             account_recovery=cognito.AccountRecovery.NONE,
-            deletion_protection=False,
-            removal_policy=RemovalPolicy.DESTROY,
+            # The users: retained on stack deletion or replacement and protected against deletion
+            # (make destroy PURGE=1 deletes it).
+            deletion_protection=True,
+            removal_policy=RemovalPolicy.RETAIN,
         )
         self.pool.add_domain(
             "LoginDomain",

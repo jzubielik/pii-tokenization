@@ -352,17 +352,19 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: HmacKeyCreate
-            # CreateKey has no resource to name; the request must carry the project tag.
+          - Sid: KeyCreate
+            # The project key (Masking stack). CreateKey has no resource to name; the request must
+            # carry the project tag.
             Effect: Allow
             Action: kms:CreateKey
             Resource: "*"
             Condition:
               StringEquals:
                 aws:RequestTag/project: pii-tokenization
-          - Sid: HmacKey
-            # The AWS::KMS::Key handlers (describe-type), without rotation updates: HMAC keys
-            # have no automatic rotation. Key ids are generated: key/* with the project tag.
+          - Sid: KeyLifecycle
+            # The AWS::KMS::Key handlers (describe-type) for the project key. Key ids are
+            # generated: key/* with the project tag. The vault and HMAC keys are in the operator's
+            # stack (vault-key.yaml); their policies do not let this role manage them.
             Effect: Allow
             Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy, kms:GetKeyRotationStatus,
                      kms:EnableKeyRotation, kms:DisableKeyRotation, kms:EnableKey, kms:DisableKey,

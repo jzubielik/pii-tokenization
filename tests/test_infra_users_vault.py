@@ -29,11 +29,8 @@ def test_user_pool(app):
         {
             "UserPoolName": "pii-token-test-users",
             "UserPoolTier": "ESSENTIALS",
-            "DeletionProtection": "INACTIVE",
         },
     )
-    [pool] = t.find_resources("AWS::Cognito::UserPool").values()
-    assert pool["DeletionPolicy"] == "Delete"
     t.has_resource_properties("AWS::Cognito::UserPoolDomain", {"ManagedLoginVersion": 2})
     t.resource_count_is("AWS::Cognito::ManagedLoginBranding", 1)
     t.has_resource_properties("AWS::Cognito::UserPoolGroup", {"GroupName": "adjusters"})
@@ -99,15 +96,9 @@ def test_vault_table(app):
     t = template(app, "PiiToken-test-Vault")
     [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
     props = table["Properties"]
-    assert table["DeletionPolicy"] == "Delete"
     assert props["TableName"] == "pii-token-test-vault"
     assert props["BillingMode"] == "PAY_PER_REQUEST"
     [replica] = props["Replicas"]
-    assert replica.get("DeletionProtectionEnabled", False) is False
-    assert (
-        replica.get("PointInTimeRecoverySpecification", {}).get("PointInTimeRecoveryEnabled", False)
-        is False
-    )
 
 
 def test_functions(app):
@@ -155,7 +146,6 @@ def test_roles_are_narrow(app):
     assert actions(interceptor) == {
         "logs:CreateLogStream",
         "logs:PutLogEvents",
-        "kms:GenerateMac",
         "dynamodb:PutItem",
         "dynamodb:GetItem",
         "dynamodb:BatchGetItem",
@@ -179,38 +169,21 @@ def test_roles_are_narrow(app):
         assert s["Resource"] != "*"
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
-
-    (key_id,) = [
-        k for k, v in t.find_resources("AWS::KMS::Key").items()
-        if v["Properties"].get("KeySpec") == "HMAC_256"
-    ]  # fmt: skip
-    (mac,) = [s for s in interceptor if s["Action"] == "kms:GenerateMac"]
-    assert mac["Resource"] == {"Fn::GetAtt": [key_id, "Arn"]}
+    assert "kms:GenerateMac" not in actions(interceptor), "granted by the HMAC key's policy"
 
 
-def test_hmac_key_is_kms_hmac_with_shortest_deletion_window(app):
+def test_interceptor_gets_the_hmac_key_of_the_operator_stack(app):
     t = template(app, "PiiToken-test-Vault")
-    t.has_resource(
-        "AWS::KMS::Key",
-        {
-            "Properties": {
-                "KeySpec": "HMAC_256",
-                "KeyUsage": "GENERATE_VERIFY_MAC",
-                "PendingWindowInDays": 7,
-            },
-            "DeletionPolicy": "Delete",
-        },
-    )
     functions = t.find_resources("AWS::Lambda::Function").values()
     name = "pii-token-test-interceptor"
     (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
-    assert "KEY_ARN" in interceptor["Properties"]["Environment"]["Variables"]
+    key = interceptor["Properties"]["Environment"]["Variables"]["KEY_ARN"]
+    assert key == {"Fn::ImportValue": "pii-token-test-vault-key-hmac-arn"}
 
 
-def test_vault_stack_creates_neither_the_vault_key_nor_the_interceptor_role(app):
+def test_vault_stack_creates_no_key_and_not_the_interceptor_role(app):
     t = template(app, "PiiToken-test-Vault")
-    specs = [k["Properties"].get("KeySpec") for k in t.find_resources("AWS::KMS::Key").values()]
-    assert specs == ["HMAC_256"]
+    assert not t.find_resources("AWS::KMS::Key")
     names = [r["Properties"].get("RoleName") for r in t.find_resources("AWS::IAM::Role").values()]
     assert "pii-token-test-interceptor" not in names
 
@@ -233,3 +206,22 @@ def test_interceptor_runs_with_the_operator_stack_role(app):
     policies = t.find_resources("AWS::IAM::Policy").values()
     attached = [p for p in policies if p["Properties"].get("Roles") == [name]]
     assert attached, "the interceptor's permissions stay in the Vault stack"
+
+
+RETAIN = {"DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain"}
+
+
+def test_table_is_retained_protected_and_recoverable(app):
+    t = template(app, "PiiToken-test-Vault")
+    [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
+    assert {k: table.get(k) for k in RETAIN} == RETAIN
+    assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is True
+    pitr = table["Properties"]["Replicas"][0]["PointInTimeRecoverySpecification"]
+    assert pitr["PointInTimeRecoveryEnabled"] is True
+
+
+def test_user_pool_is_retained_and_protected(app):
+    t = template(app, "PiiToken-test-Users")
+    [pool] = t.find_resources("AWS::Cognito::UserPool").values()
+    assert {k: pool.get(k) for k in RETAIN} == RETAIN
+    assert pool["Properties"]["DeletionProtection"] == "ACTIVE"

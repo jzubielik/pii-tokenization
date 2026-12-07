@@ -10,9 +10,12 @@ make deploy:
    the execution role can change its policy, and the interceptor role its policy names;
 3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
    synthesizes all five stacks, so every deploy needs it;
-4. cdk deploy --exclusively of the named stacks: without STACK all five, which cdk orders by
-   their imports; with STACK only that one, and the stacks it imports from must already exist.
-   The synthesized output goes to a temporary directory, the repository stays read-only;
+4. the five stacks (or STACK) synthesized once into a temporary directory (the repository stays
+   read-only), then one by one in the order of their imports: a change set is prepared, and
+   if it would replace or remove a resource that holds data (DATA_TYPES) the deploy stops
+   and the change set is deleted; otherwise it is executed. The vault key stack goes through
+   the same check. A replacement is never let through: make destroy PURGE=1 when the data
+   does not matter, a migration when it does;
 5. after the Agent stack, the agent log group with data protection (scripts/observability.py),
    before the agent's first call.
 """
@@ -27,7 +30,7 @@ import tempfile
 from pathlib import Path
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, WaiterError
 
 from infra.config import MODEL
 from infra.naming import BOOTSTRAP_PARAMETER, PROJECT, STACK_PARTS, names
@@ -54,6 +57,81 @@ def need_bootstrap(session) -> str:
                 f"run make bootstrap ENV={os.environ['ENV']}"
             ) from None
         raise
+
+
+# Resources whose replacement or removal loses or orphans data: the keys (a new HMAC key makes
+# every stored token unverifiable), the vault table, the user pool and Memory.
+DATA_TYPES = {
+    "AWS::KMS::Key",
+    "AWS::DynamoDB::GlobalTable",
+    "AWS::Cognito::UserPool",
+    "AWS::BedrockAgentCore::Memory",
+}
+CHANGE_SET = "pii-token-deploy"
+NO_CHANGES = ("didn't contain changes", "No updates are to be performed")
+
+
+def replaced_data(changes: list[dict]) -> list[str]:
+    """Data resources the change set would replace (Replacement True or Conditional) or remove."""
+    found = []
+    for c in changes:
+        r = c.get("ResourceChange", {})
+        if r.get("ResourceType") not in DATA_TYPES:
+            continue
+        name = f"{r['LogicalResourceId']} ({r['ResourceType']}"
+        if r.get("Action") == "Remove":
+            found.append(f"{name}, Remove)")
+        elif r.get("Action") == "Modify" and r.get("Replacement") in ("True", "Conditional"):
+            found.append(f"{name}, Replacement {r['Replacement']})")
+    return found
+
+
+def execute_checked(cfn, stack: str) -> None:
+    """Waits for the prepared change set CHANGE_SET of the stack, refuses it if it touches
+    data resources, otherwise executes it and waits for the stack."""
+    try:
+        cfn.get_waiter("change_set_create_complete").wait(
+            StackName=stack, ChangeSetName=CHANGE_SET, WaiterConfig={"Delay": 5}
+        )
+    except WaiterError:
+        found = cfn.describe_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        if any(text in found.get("StatusReason", "") for text in NO_CHANGES):
+            cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+            print(f"{stack}: no changes")
+            return
+        raise SystemExit(f"{stack}: change set failed: {found.get('StatusReason')}") from None
+    changes, token = [], None
+    while True:
+        page = cfn.describe_change_set(
+            StackName=stack, ChangeSetName=CHANGE_SET, **({"NextToken": token} if token else {})
+        )
+        changes += page["Changes"]
+        token = page.get("NextToken")
+        if not token:
+            break
+    refused = replaced_data(changes)
+    if refused:
+        cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        raise SystemExit(
+            f"{stack}: the change would replace or remove data: {'; '.join(refused)}. Nothing "
+            "changed. If the data does not matter: make destroy PURGE=1 and deploy again; "
+            "otherwise migrate it (docs/runbook.md)."
+        )
+    new = cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"] == "REVIEW_IN_PROGRESS"
+    cfn.execute_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+    waiter = "stack_create_complete" if new else "stack_update_complete"
+    cfn.get_waiter(waiter).wait(StackName=stack, WaiterConfig={"Delay": 10, "MaxAttempts": 360})
+    print(f"{stack}: {'created' if new else 'updated'}")
+
+
+def stack_exists(cfn, stack: str) -> bool:
+    try:
+        status = cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"]
+    except ClientError as e:
+        if "does not exist" in str(e):
+            return False
+        raise
+    return status != "REVIEW_IN_PROGRESS"
 
 
 def operator_role(session, caller_arn: str) -> str:
@@ -89,13 +167,21 @@ def deploy(
          "--capabilities", "CAPABILITY_NAMED_IAM", "--no-fail-on-empty-changeset",
          "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
 
-    print(f"--- {n.vault_key_stack} (vault key, administered by the operator; interceptor role)")
-    run(["aws", "cloudformation", "deploy", "--stack-name", n.vault_key_stack,
-         "--template-file", str(VAULT_KEY_TEMPLATE),
-         "--parameter-overrides", f"Env={n.env}",
-         f"OperatorRole={operator_role(session, me['Arn'])}",
-         "--capabilities", "CAPABILITY_NAMED_IAM", "--no-fail-on-empty-changeset",
-         "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
+    cfn = session.client("cloudformation")
+    print(f"--- {n.vault_key_stack} (keys, administered by the operator; interceptor role)")
+    cfn.create_change_set(
+        StackName=n.vault_key_stack,
+        ChangeSetName=CHANGE_SET,
+        ChangeSetType="UPDATE" if stack_exists(cfn, n.vault_key_stack) else "CREATE",
+        TemplateBody=VAULT_KEY_TEMPLATE.read_text(),
+        Parameters=[
+            {"ParameterKey": "Env", "ParameterValue": n.env},
+            {"ParameterKey": "OperatorRole", "ParameterValue": operator_role(session, me["Arn"])},
+        ],
+        Capabilities=["CAPABILITY_NAMED_IAM"],
+        Tags=[{"Key": "project", "Value": PROJECT}, {"Key": "env", "Value": n.env}],
+    )
+    execute_checked(cfn, n.vault_key_stack)
 
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
@@ -103,11 +189,22 @@ def deploy(
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
     extra = ["-c", f"policyVariant={variant}"] if variant else []
     with tempfile.TemporaryDirectory() as out:
-        run(["cdk", "deploy", *stacks, "--exclusively", "--no-notices", "--output", out,
-             "--require-approval", require_approval,
+        run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
              *extra], cwd=ROOT)  # fmt: skip
+        for stack in stacks:
+            print(f"--- {stack}", flush=True)
+            run(["cdk", "deploy", stack, "--app", out, "--exclusively", "--no-notices",
+                 "--require-approval", require_approval,
+                 "--method=prepare-change-set", "--change-set-name", CHANGE_SET],
+                cwd=ROOT)  # fmt: skip
+            try:
+                execute_checked(cfn, stack)
+            except ClientError as e:
+                if e.response["Error"]["Code"] != "ChangeSetNotFound":
+                    raise
+                print(f"{stack}: no changes")
     if "Agent" in parts:
         print("--- agent log group")
         protect_agent_logs(session, n.env)

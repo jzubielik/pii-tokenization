@@ -5,6 +5,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 # delegate to the account, so no template deployed through the execution role can change it.
 # The interceptor role is created here because a key policy may name only principals that
 # exist (KMS PutKeyPolicy); the Vault stack attaches its permissions.
+# Both keys are retained when the stack is deleted or a key would be replaced: make destroy
+# PURGE=1 schedules their deletion.
 Description: pii-tokenization vault key and interceptor role of one environment
 
 Parameters:
@@ -38,6 +40,8 @@ Resources:
 
   VaultKey:
     Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Description: !Sub Encryption of the pii-token-${Env}-vault table
       EnableKeyRotation: true
@@ -88,8 +92,46 @@ Resources:
                      kms:CancelKeyDeletion, kms:RevokeGrant]
             Resource: "*"
 
+  HmacKey:
+    # The tokens' HMAC key. Losing or replacing it makes every stored token unverifiable, and
+    # HMAC keys have no automatic or on-demand rotation (KMS guide, "Rotate AWS KMS keys").
+    # Only the interceptor computes MACs; the policy does not delegate to the account.
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub HMAC key of the pii-token-${Env}-vault tokens
+      KeySpec: HMAC_256
+      KeyUsage: GENERATE_VERIFY_MAC
+      PendingWindowInDays: 7
+      Tags:
+        - {Key: project, Value: pii-tokenization}
+        - {Key: env, Value: !Ref Env}
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: InterceptorMac
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt InterceptorRole.Arn
+            Action: kms:GenerateMac
+            Resource: "*"
+          - Sid: OperatorAdmin
+            # Metadata, policy, lifecycle and grants; no MAC operation.
+            Effect: Allow
+            Principal:
+              AWS: !Ref OperatorRole
+            Action: [kms:Describe*, kms:Get*, kms:List*, kms:PutKeyPolicy, kms:UpdateKeyDescription,
+                     kms:EnableKey, kms:DisableKey, kms:TagResource, kms:UntagResource,
+                     kms:ScheduleKeyDeletion, kms:CancelKeyDeletion, kms:RevokeGrant]
+            Resource: "*"
+
 Outputs:
   VaultKeyArn:
     Value: !GetAtt VaultKey.Arn
     Export:
       Name: !Sub ${AWS::StackName}-arn
+  HmacKeyArn:
+    Value: !GetAtt HmacKey.Arn
+    Export:
+      Name: !Sub ${AWS::StackName}-hmac-arn

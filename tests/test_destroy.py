@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.destroy import runtime_log_prefix, targets
+from scripts.destroy import purge_targets, runtime_log_prefix, targets
 
 
 def test_runtime_log_prefix_is_bound_to_the_environment():
@@ -29,3 +29,20 @@ def test_whole_environment_in_reverse_order_then_boundary():
 def test_unknown_part():
     with pytest.raises(SystemExit):
         targets("dev", "vault")
+
+
+def test_purge_targets_are_the_retained_types_only():
+    arns = [
+        "arn:aws:kms:us-east-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        "arn:aws:dynamodb:us-east-2:111122223333:table/pii-token-dev-vault",
+        "arn:aws:cognito-idp:us-east-2:111122223333:userpool/us-east-2_AbCdEf123",
+        "arn:aws:bedrock-agentcore:us-east-2:111122223333:memory/pii_token_dev_memory-Ab12Cd34Ef",
+        "arn:aws:lambda:us-east-2:111122223333:function:pii-token-dev-tools",
+        "arn:aws:logs:us-east-2:111122223333:log-group:/pii-token/dev/agent",
+    ]
+    assert purge_targets(arns) == [
+        ("key", "1234abcd-12ab-34cd-56ef-1234567890ab"),
+        ("table", "pii-token-dev-vault"),
+        ("user pool", "us-east-2_AbCdEf123"),
+        ("memory", "pii_token_dev_memory-Ab12Cd34Ef"),
+    ]

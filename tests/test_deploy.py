@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.deploy import approval, parts_to_deploy
+from scripts.deploy import approval, parts_to_deploy, replaced_data
 
 
 def test_approval_defaults_to_asking_before_iam_changes():
@@ -27,3 +27,33 @@ def test_stack_selects_one():
 def test_unknown_stack_is_refused():
     with pytest.raises(SystemExit):
         parts_to_deploy("Vaults")
+
+
+def change(logical: str, kind: str, action: str, replacement: str | None = None) -> dict:
+    resource = {"LogicalResourceId": logical, "ResourceType": kind, "Action": action}
+    if replacement is not None:
+        resource["Replacement"] = replacement
+    return {"Type": "Resource", "ResourceChange": resource}
+
+
+def test_replacing_a_data_resource_is_refused():
+    changes = [
+        change("Vault", "AWS::DynamoDB::GlobalTable", "Modify", "True"),
+        change("HmacKey", "AWS::KMS::Key", "Modify", "Conditional"),
+        change("Pool", "AWS::Cognito::UserPool", "Modify", "False"),
+        change("Interceptor", "AWS::Lambda::Function", "Modify", "True"),
+        change("Memory", "AWS::BedrockAgentCore::Memory", "Add"),
+    ]
+    assert replaced_data(changes) == [
+        "Vault (AWS::DynamoDB::GlobalTable, Replacement True)",
+        "HmacKey (AWS::KMS::Key, Replacement Conditional)",
+    ]
+
+
+def test_removing_a_data_resource_is_refused():
+    changes = [change("Memory", "AWS::BedrockAgentCore::Memory", "Remove")]
+    assert replaced_data(changes) == ["Memory (AWS::BedrockAgentCore::Memory, Remove)"]
+
+
+def test_other_changes_pass():
+    assert replaced_data([change("Interceptor", "AWS::Lambda::Function", "Modify", "True")]) == []

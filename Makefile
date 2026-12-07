@@ -50,7 +50,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # token fresh.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -v $(HOME)/.aws:/tmp/.aws:ro \
+	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
@@ -206,7 +206,8 @@ verify-regex-engines:
 		python -m scripts.verify_regex_engines
 
 # Deletes STACK=<part>, or every stack of the environment and its boundary, after you type the
-# name (scripts/destroy.py). The bootstrap stays.
+# name (scripts/destroy.py). The data (keys, vault table, user pool, Memory) is retained;
+# PURGE=1 deletes it too. The bootstrap stays.
 destroy:
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy

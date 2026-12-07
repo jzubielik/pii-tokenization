@@ -105,6 +105,8 @@ class AgentStack(Stack):
             expiration_duration=Duration.days(7),
             kms_key=key,
         )
+        # Session history: retained on stack deletion or replacement (make destroy PURGE=1).
+        self.memory.node.find_child("Memory").apply_removal_policy(RemovalPolicy.RETAIN)
         self._limit_memory_role_key()
 
         self.runtime = agentcore.Runtime(

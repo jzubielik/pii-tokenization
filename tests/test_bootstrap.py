@@ -136,7 +136,7 @@ def vault_key_template() -> dict:
 
 def test_vault_key_policy_has_no_account_delegation_and_no_execution_role_admin():
     t = vault_key_template()
-    (key,) = [r for r in t["Resources"].values() if r["Type"] == "AWS::KMS::Key"]
+    key = t["Resources"]["VaultKey"]
     statements = {s["Sid"]: s for s in key["Properties"]["KeyPolicy"]["Statement"]}
     assert ":root" not in json.dumps(statements)
     via = {"kms:ViaService": "dynamodb.${AWS::Region}.amazonaws.com"}
@@ -163,4 +163,24 @@ def test_vault_key_stack_role_has_the_path_and_boundary_and_no_policy():
 
 def test_vault_key_stack_exports_what_the_vault_stack_imports():
     exports = [o["Export"]["Name"] for o in vault_key_template()["Outputs"].values()]
-    assert exports == ["${AWS::StackName}-arn"]
+    assert exports == ["${AWS::StackName}-arn", "${AWS::StackName}-hmac-arn"]
+
+
+def test_hmac_key_used_only_by_the_interceptor_and_administered_by_the_operator():
+    key = vault_key_template()["Resources"]["HmacKey"]
+    props = key["Properties"]
+    assert (props["KeySpec"], props["KeyUsage"]) == ("HMAC_256", "GENERATE_VERIFY_MAC")
+    assert props["PendingWindowInDays"] == 7
+    statements = {s["Sid"]: s for s in props["KeyPolicy"]["Statement"]}
+    assert set(statements) == {"InterceptorMac", "OperatorAdmin"}
+    assert ":root" not in json.dumps(statements)
+    assert "cfn-exec-role" not in json.dumps(statements)
+    assert statements["InterceptorMac"]["Action"] == "kms:GenerateMac"
+    assert statements["InterceptorMac"]["Principal"]["AWS"] == "InterceptorRole.Arn"
+
+
+def test_operator_keys_are_retained():
+    resources = vault_key_template()["Resources"]
+    for name in ("VaultKey", "HmacKey"):
+        assert resources[name]["DeletionPolicy"] == "Retain"
+        assert resources[name]["UpdateReplacePolicy"] == "Retain"

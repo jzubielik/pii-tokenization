@@ -1,7 +1,8 @@
 """Is the HMAC key a KMS HMAC key, and does the interceptor use it?, run by
 make verify-key after a call through the gateway (make run or make smoke-interceptor).
 
-1. DescribeKey of the Vault stack's KeyArn: spec HMAC_256, usage GENERATE_VERIFY_MAC, Enabled;
+1. DescribeKey of HmacKeyArn (vault key stack): spec HMAC_256, usage GENERATE_VERIFY_MAC,
+   Enabled;
 2. CloudTrail event history: GenerateMac events on this key in the last LOOKBACK hours, by
    caller role. CloudTrail delivers events within minutes, so the lookup is repeated for up to
    WAIT seconds until the interceptor's role shows up.
@@ -66,7 +67,7 @@ def main() -> int:
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    key_arn = stack_outputs(session, f"PiiToken-{env}-Vault")["KeyArn"]
+    key_arn = stack_outputs(session, Names(env, "", "", "").vault_key_stack)["HmacKeyArn"]
     interceptor = Names(env, "", "", "").resource("interceptor")
 
     metadata = session.client("kms").describe_key(KeyId=key_arn)["KeyMetadata"]
