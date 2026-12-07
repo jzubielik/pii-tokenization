@@ -50,7 +50,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # token fresh.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -v $(HOME)/.aws:/tmp/.aws:ro \
+	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) -v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
@@ -62,7 +62,7 @@ CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE))
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
+	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import
 
 image:
 	docker build -t $(IMAGE) .
@@ -211,6 +211,12 @@ verify-regex-engines:
 destroy:
 	$(require_env)
 	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy
+
+# Adopts the data an earlier destroy retained into new stacks (scripts/adopt.py); make deploy
+# then adds the rest. deploy refuses to create a stack while its retained data is left over.
+import: build/agent/main.py
+	$(require_env)
+	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.adopt
 
 # One tool call through the gateway as USER with TOKEN=<exchanged|login|none> and TOOL
 # (scripts/mcp_call.py); ARGS='<json>' overrides the arguments. The saved login is refreshed on

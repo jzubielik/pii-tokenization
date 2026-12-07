@@ -60,11 +60,13 @@ def need_bootstrap(session) -> str:
 
 
 # Resources whose replacement or removal loses or orphans data: the keys (a new HMAC key makes
-# every stored token unverifiable), the vault table, the user pool and Memory.
+# every stored token unverifiable), the vault table, the user pool and its group (who may use the
+# agent), and Memory.
 DATA_TYPES = {
     "AWS::KMS::Key",
     "AWS::DynamoDB::GlobalTable",
     "AWS::Cognito::UserPool",
+    "AWS::Cognito::UserPoolGroup",
     "AWS::BedrockAgentCore::Memory",
 }
 CHANGE_SET = "pii-token-deploy"
@@ -143,17 +145,51 @@ def operator_role(session, caller_arn: str) -> str:
     return session.client("iam").get_role(RoleName=name)["Role"]["Arn"]
 
 
-def deploy(
-    session, parts: list[str], variant: str | None = None, require_approval: str = "broadening"
-) -> None:
-    """Boundary stack, model route, then cdk deploy of PiiToken-<env>-<part> for each part.
-    variant sets the context policyVariant of the Gateway stack (infra/stacks/gateway.py
-    VARIANTS)."""
+def environment(session):
+    """The caller and the environment's names; refuses a profile outside ACCOUNT_<env>."""
     me = session.client("sts").get_caller_identity()
     if me["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
     region = os.environ["AWS_REGION"]
-    n = names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"])
+    return me, names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"])
+
+
+def synth(session, n, out: str, variant: str | None = None) -> None:
+    """The CDK app synthesized into out with the model route found in the Region."""
+    model_route = route(session.client("bedrock"), MODEL)
+    print(f"--- model route: {model_route['modelId']}")
+    extra = ["-c", f"policyVariant={variant}"] if variant else []
+    if os.environ.get("MEMORY_EXPIRY_DAYS"):
+        extra += ["-c", f"memoryExpiryDays={os.environ['MEMORY_EXPIRY_DAYS']}"]
+    run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
+         "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
+         "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
+         *extra], cwd=ROOT)  # fmt: skip
+
+
+def refuse_retained_without_stack(session, cfn, n, parts: list[str]) -> None:
+    """Stops before creating a stack whose data resources were retained by an earlier destroy:
+    creating them again would collide with the retained names (make import adopts them)."""
+    from scripts.adopt import owners, retained_resources
+
+    missing = [s for s in [n.vault_key_stack, *[n.stack(p) for p in parts]]
+               if not stack_exists(cfn, s)]  # fmt: skip
+    left = [r for r in retained_resources(session, n.env) if owners(n, r) in missing]
+    if left:
+        raise SystemExit(
+            "retained data of an earlier destroy: " + ", ".join(left) + ". Run make import "
+            f"ENV={n.env} to adopt it, or make destroy ENV={n.env} PURGE=1 to delete it."
+        )
+
+
+def deploy(
+    session, parts: list[str], variant: str | None = None, require_approval: str = "broadening"
+) -> None:
+    """Boundary stack, vault key stack, then each PiiToken-<env>-<part> through a checked
+    change set. variant sets the context policyVariant of the Gateway stack
+    (infra/stacks/gateway.py VARIANTS)."""
+    me, n = environment(session)
+    region = n.region
     stacks = [n.stack(p) for p in parts]
     print(f"deploy: {', '.join(stacks)} in {region}; CDK bootstrap version "
           f"{need_bootstrap(session)}")  # fmt: skip
@@ -168,6 +204,7 @@ def deploy(
          "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
 
     cfn = session.client("cloudformation")
+    refuse_retained_without_stack(session, cfn, n, parts)
     print(f"--- {n.vault_key_stack} (keys, administered by the operator; interceptor role)")
     cfn.create_change_set(
         StackName=n.vault_key_stack,
@@ -183,16 +220,9 @@ def deploy(
     )
     execute_checked(cfn, n.vault_key_stack)
 
-    model_route = route(session.client("bedrock"), MODEL)
-    print(f"--- model route: {model_route['modelId']}")
-
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
-    extra = ["-c", f"policyVariant={variant}"] if variant else []
     with tempfile.TemporaryDirectory() as out:
-        run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
-             "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={region}",
-             "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
-             *extra], cwd=ROOT)  # fmt: skip
+        synth(session, n, out, variant)
         for stack in stacks:
             print(f"--- {stack}", flush=True)
             run(["cdk", "deploy", stack, "--app", out, "--exclusively", "--no-notices",

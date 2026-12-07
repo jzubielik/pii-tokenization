@@ -103,6 +103,9 @@ def build(context: dict | None = None) -> App:
         guardrail_version=masking.version.attr_version,
         model_route=model_route(app),
         key=masking.key,
+        # Days Memory keeps session events (CreateMemory: 3 to 3650); context memoryExpiryDays
+        # (make deploy MEMORY_EXPIRY_DAYS=...), 7 by default.
+        memory_expiry_days=int(app.node.try_get_context("memoryExpiryDays") or 7),
     )
     boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{n.boundary_policy}"
     Aspects.of(app).add(RoleRules(boundary))

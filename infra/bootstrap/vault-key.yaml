@@ -7,7 +7,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 # exist (KMS PutKeyPolicy); the Vault stack attaches its permissions.
 # Both keys are retained when the stack is deleted or a key would be replaced: make destroy
 # PURGE=1 schedules their deletion.
-Description: pii-tokenization vault key and interceptor role of one environment
+Description: pii-tokenization data keys (vault, HMAC, Memory) and interceptor role of one environment
 
 Parameters:
   Env:
@@ -126,6 +126,40 @@ Resources:
                      kms:ScheduleKeyDeletion, kms:CancelKeyDeletion, kms:RevokeGrant]
             Resource: "*"
 
+  MemoryKey:
+    # Memory events (agent session history). Its users are roles of the CDK stacks (Runtime,
+    # developer), created after this stack, and a key policy may name only roles that exist:
+    # the policy delegates to the account (IAM decides who uses it, infra/stacks/encryption.py
+    # memory_key), and denies the execution role every management action, so no template it
+    # deploys can delete the key or change its policy.
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub Encryption of the pii-token-${Env} Memory events
+      EnableKeyRotation: true
+      PendingWindowInDays: 7
+      Tags:
+        - {Key: project, Value: pii-tokenization}
+        - {Key: env, Value: !Ref Env}
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountDelegation
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: "*"
+          - Sid: ExecutionRoleCannotManage
+            Effect: Deny
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-piitoken-cfn-exec-role-${AWS::AccountId}-${AWS::Region}
+            Action: [kms:PutKeyPolicy, kms:ScheduleKeyDeletion, kms:DisableKey,
+                     kms:DisableKeyRotation, kms:UpdateKeyDescription, kms:TagResource,
+                     kms:UntagResource, kms:RevokeGrant]
+            Resource: "*"
+
 Outputs:
   VaultKeyArn:
     Value: !GetAtt VaultKey.Arn
@@ -135,3 +169,7 @@ Outputs:
     Value: !GetAtt HmacKey.Arn
     Export:
       Name: !Sub ${AWS::StackName}-hmac-arn
+  MemoryKeyArn:
+    Value: !GetAtt MemoryKey.Arn
+    Export:
+      Name: !Sub ${AWS::StackName}-memory-arn

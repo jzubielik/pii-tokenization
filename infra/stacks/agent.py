@@ -88,6 +88,7 @@ class AgentStack(Stack):
         guardrail_version: str,
         model_route: dict,
         key: kms.IKey,
+        memory_expiry_days: int = 7,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -98,16 +99,21 @@ class AgentStack(Stack):
         self.n = n
         self.model_route = model_route
 
-        self.memory = agentcore.Memory(
+        # Session history. Its key is in the operator's stack (vault-key.yaml), so it outlives
+        # this stack like the Memory itself: retained on stack deletion or replacement (make
+        # destroy PURGE=1). No service role: it serves memory strategies only, and there are
+        # none (CreateMemory: memoryExecutionRoleArn is optional).
+        self.memory_key_arn = Fn.import_value(f"{n.vault_key_stack}-memory-arn")
+        self.memory = agentcore.CfnMemory(
             self,
             "Memory",
-            memory_name=n.memory,
-            expiration_duration=Duration.days(7),
-            kms_key=key,
+            name=n.memory,
+            event_expiry_duration=memory_expiry_days,
+            encryption_key_arn=self.memory_key_arn,
         )
-        # Session history: retained on stack deletion or replacement (make destroy PURGE=1).
-        self.memory.node.find_child("Memory").apply_removal_policy(RemovalPolicy.RETAIN)
-        self._limit_memory_role_key()
+        self.memory.apply_removal_policy(RemovalPolicy.RETAIN)
+        self.memory_id = self.memory.attr_memory_id
+        self.memory_arn = self.memory.attr_memory_arn
 
         self.runtime = agentcore.Runtime(
             self,
@@ -128,7 +134,7 @@ class AgentStack(Stack):
             ),
             environment_variables={
                 "GATEWAY_URL": gateway_url,
-                "MEMORY_ID": self.memory.memory_id,
+                "MEMORY_ID": self.memory_id,
                 "MODEL_ID": model_route["modelId"],
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
@@ -175,31 +181,23 @@ class AgentStack(Stack):
         for name, value in {
             "RuntimeArn": self.runtime.agent_runtime_arn,
             "AgentLogGroup": agent_log_group,
-            "MemoryId": self.memory.memory_id,
+            "MemoryId": self.memory_id,
         }.items():
             CfnOutput(self, name, value=value)
 
-    def _limit_memory_role_key(self) -> None:
-        """The Memory construct gives its service role the key without a condition; limited
-        here to AgentCore, the value of "Encrypt your Amazon Bedrock AgentCore Memory"."""
-        policy = self.memory.execution_role.node.find_child("DefaultPolicy")
-        statements = self.resolve(policy.document)["Statement"]
-        (index,) = [i for i, s in enumerate(statements)
-                    if any(str(a).startswith("kms:") for a in s["Action"])]  # fmt: skip
-        policy.node.default_child.add_property_override(
-            f"PolicyDocument.Statement.{index}.Condition",
-            {"StringEquals": {"kms:ViaService": f"bedrock-agentcore.{self.region}.amazonaws.com"}},
-        )
-
     def _grant_agent(self, guardrail_arn: str) -> None:
-        self.memory.grant_write(self.runtime)
+        # The actions Memory.grant_write gave (L2 construct, replaced by CfnMemory).
+        self.runtime.add_to_role_policy(
+            iam.PolicyStatement(actions=["bedrock-agentcore:CreateEvent"],
+                                resources=[self.memory_arn])
+        )  # fmt: skip
         for statement in model_statements(self.model_route):
             self.runtime.add_to_role_policy(statement)
         self.runtime.add_to_role_policy(
             iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
         )
         self.runtime.add_to_role_policy(guardrail_key(self, self.key.key_arn, self.guardrail_id))
-        self.runtime.add_to_role_policy(memory_key(self, self.key.key_arn, self.memory.memory_id))
+        self.runtime.add_to_role_policy(memory_key(self, self.memory_key_arn, self.memory_id))
         self.runtime.add_to_role_policy(
             own_log_group_key(self, self.key.key_arn,
                               f"/aws/bedrock-agentcore/runtimes/{self.n.runtime}-*")
@@ -395,5 +393,9 @@ class AgentStack(Stack):
             if unmask:
                 role.add_to_policy(iam.PolicyStatement(actions=["logs:Unmask"], resources=groups))
             if name == "developer":
-                self.memory.grant_read_short_term_memory(role)
-                role.add_to_policy(memory_key(self, self.key.key_arn, self.memory.memory_id))
+                # The actions Memory.grant_read_short_term_memory gave.
+                role.add_to_policy(iam.PolicyStatement(
+                    actions=["bedrock-agentcore:GetEvent", "bedrock-agentcore:ListEvents",
+                             "bedrock-agentcore:ListActors", "bedrock-agentcore:ListSessions"],
+                    resources=[self.memory_arn]))  # fmt: skip
+                role.add_to_policy(memory_key(self, self.memory_key_arn, self.memory_id))

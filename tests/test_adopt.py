@@ -1,0 +1,74 @@
+import pytest
+
+from scripts.adopt import cdk_mappings, group_mappings, key_imports
+
+TABLE = "arn:aws:dynamodb:us-east-2:111122223333:table/pii-token-dev-vault"
+POOL = "arn:aws:cognito-idp:us-east-2:111122223333:userpool/us-east-2_AbCdEf123"
+MEMORY = "arn:aws:bedrock-agentcore:us-east-2:111122223333:memory/pii_token_dev_memory-Ab12Cd34Ef"
+
+
+def templates() -> dict:
+    return {
+        "PiiToken-dev-Users": {"Resources": {"PoolD3F588B8": {"Type": "AWS::Cognito::UserPool"}}},
+        "PiiToken-dev-Vault": {
+            "Resources": {
+                "Vault23237E5B": {"Type": "AWS::DynamoDB::GlobalTable"},
+                "Interceptor": {"Type": "AWS::Lambda::Function"},
+            }
+        },
+        "PiiToken-dev-Agent": {
+            "Resources": {"Memory1234": {"Type": "AWS::BedrockAgentCore::Memory"}}
+        },
+    }
+
+
+def test_each_retained_resource_maps_to_its_stack_and_identifier():
+    assert cdk_mappings(templates(), [TABLE, POOL, MEMORY]) == {
+        "PiiToken-dev-Users": {"PoolD3F588B8": {"UserPoolId": "us-east-2_AbCdEf123"}},
+        "PiiToken-dev-Vault": {"Vault23237E5B": {"TableName": "pii-token-dev-vault"}},
+        "PiiToken-dev-Agent": {"Memory1234": {"MemoryArn": MEMORY}},
+    }
+
+
+def test_a_stack_without_retained_resources_has_no_mapping():
+    assert cdk_mappings(templates(), [POOL]) == {
+        "PiiToken-dev-Users": {"PoolD3F588B8": {"UserPoolId": "us-east-2_AbCdEf123"}},
+    }
+
+
+def test_two_retained_resources_of_one_type_are_refused():
+    other = "arn:aws:cognito-idp:us-east-2:111122223333:userpool/us-east-2_Other"
+    with pytest.raises(SystemExit):
+        cdk_mappings(templates(), [POOL, other])
+
+
+VAULT = "Encryption of the pii-token-dev-vault table"
+MEMORY_KEY = "Encryption of the pii_token_dev_memory events"
+
+
+def test_keys_are_told_apart_by_spec_and_description():
+    keys = [("k-hmac", "HMAC_256", "HMAC key"), ("k-vault", "SYMMETRIC_DEFAULT", VAULT),
+            ("k-mem", "SYMMETRIC_DEFAULT", MEMORY_KEY)]  # fmt: skip
+    assert key_imports(keys) == {"HmacKey": "k-hmac", "VaultKey": "k-vault", "MemoryKey": "k-mem"}
+
+
+def test_a_doubled_key_is_refused():
+    with pytest.raises(SystemExit):
+        key_imports([("a", "HMAC_256", "HMAC key"), ("b", "HMAC_256", "HMAC key")])
+
+
+def test_groups_of_an_adopted_pool_map_by_pool_and_name():
+    users = {"Resources": {
+        "PoolD3F588B8": {"Type": "AWS::Cognito::UserPool"},
+        "AdjustersFA1ECED8": {"Type": "AWS::Cognito::UserPoolGroup",
+                              "Properties": {"GroupName": "adjusters"}},
+    }}  # fmt: skip
+    assert group_mappings(users, "us-east-2_AbCdEf123", ["adjusters", "other"]) == {
+        "AdjustersFA1ECED8": {"UserPoolId": "us-east-2_AbCdEf123", "GroupName": "adjusters"},
+    }
+
+
+def test_a_group_missing_from_the_pool_is_left_to_deploy():
+    users = {"Resources": {"G": {"Type": "AWS::Cognito::UserPoolGroup",
+                                 "Properties": {"GroupName": "adjusters"}}}}  # fmt: skip
+    assert group_mappings(users, "us-east-2_AbCdEf123", []) == {}

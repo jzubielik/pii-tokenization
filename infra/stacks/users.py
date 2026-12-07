@@ -94,7 +94,12 @@ class UsersStack(Stack):
             self.pool.add_resource_server(
                 construct_id, identifier=identifier, user_pool_resource_server_name=name
             )
-        cognito.UserPoolGroup(self, "Adjusters", user_pool=self.pool, group_name=REQUIRED_GROUP)
+        group = cognito.UserPoolGroup(
+            self, "Adjusters", user_pool=self.pool, group_name=REQUIRED_GROUP
+        )
+        # Its members are data too (make users adds them): retained with the pool, so a
+        # destroy without PURGE keeps who may use the agent.
+        group.apply_removal_policy(RemovalPolicy.RETAIN)
 
         # verify-gateway-logs and verify-policy-order call the tools directly: the role exchanges
         # a token as the gateway does.

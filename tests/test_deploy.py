@@ -57,3 +57,8 @@ def test_removing_a_data_resource_is_refused():
 
 def test_other_changes_pass():
     assert replaced_data([change("Interceptor", "AWS::Lambda::Function", "Modify", "True")]) == []
+
+
+def test_replacing_the_group_is_refused():
+    changes = [change("Adjusters", "AWS::Cognito::UserPoolGroup", "Modify", "True")]
+    assert replaced_data(changes) == ["Adjusters (AWS::Cognito::UserPoolGroup, Replacement True)"]

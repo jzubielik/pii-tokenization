@@ -163,7 +163,11 @@ def test_vault_key_stack_role_has_the_path_and_boundary_and_no_policy():
 
 def test_vault_key_stack_exports_what_the_vault_stack_imports():
     exports = [o["Export"]["Name"] for o in vault_key_template()["Outputs"].values()]
-    assert exports == ["${AWS::StackName}-arn", "${AWS::StackName}-hmac-arn"]
+    assert exports == [
+        "${AWS::StackName}-arn",
+        "${AWS::StackName}-hmac-arn",
+        "${AWS::StackName}-memory-arn",
+    ]
 
 
 def test_hmac_key_used_only_by_the_interceptor_and_administered_by_the_operator():
@@ -184,3 +188,16 @@ def test_operator_keys_are_retained():
     for name in ("VaultKey", "HmacKey"):
         assert resources[name]["DeletionPolicy"] == "Retain"
         assert resources[name]["UpdateReplacePolicy"] == "Retain"
+
+
+def test_memory_key_is_retained_delegated_and_not_managed_by_the_execution_role():
+    key = vault_key_template()["Resources"]["MemoryKey"]
+    assert (key["DeletionPolicy"], key["UpdateReplacePolicy"]) == ("Retain", "Retain")
+    statements = {s["Sid"]: s for s in key["Properties"]["KeyPolicy"]["Statement"]}
+    assert ":root" in json.dumps(statements["AccountDelegation"]["Principal"])
+    deny = statements["ExecutionRoleCannotManage"]
+    assert deny["Effect"] == "Deny"
+    assert "cfn-exec-role" in json.dumps(deny["Principal"])
+    assert {"kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:DisableKey"} <= set(deny["Action"])
+    exports = [o["Export"]["Name"] for o in vault_key_template()["Outputs"].values()]
+    assert "${AWS::StackName}-memory-arn" in exports

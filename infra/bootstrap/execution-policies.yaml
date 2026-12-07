@@ -124,9 +124,12 @@ Resources:
                      logs:DeleteRetentionPolicy, logs:PutDataProtectionPolicy, logs:GetDataProtectionPolicy,
                      logs:DeleteDataProtectionPolicy, logs:CreateLogStream, logs:DeleteLogStream,
                      logs:DescribeLogStreams, logs:TagResource, logs:UntagResource, logs:ListTagsForResource,
-                     logs:PutResourcePolicy, logs:DeleteResourcePolicy]
+                     logs:PutResourcePolicy, logs:DeleteResourcePolicy,
+                     logs:DescribeResourcePolicies, logs:DescribeIndexPolicies]
             # PutResourcePolicy/DeleteResourcePolicy: the Gateway log group's own policy
             # (ResourcePolicyDocument, handler of AWS::Logs::LogGroup), on these groups only.
+            # DescribeResourcePolicies/DescribeIndexPolicies: the handler's create and read
+            # (describe-type); refused on these groups at every deploy until 2026-12-07.
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-*

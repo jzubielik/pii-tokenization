@@ -107,16 +107,32 @@ def retained(session, env: str) -> list[tuple[str, str]]:
     found = []
     for kind, ident in purge_targets(arns):
         if kind == "key":
-            state = kms.describe_key(KeyId=ident)["KeyMetadata"]["KeyState"]
+            try:
+                state = kms.describe_key(KeyId=ident)["KeyMetadata"]["KeyState"]
+            except kms.exceptions.NotFoundException:
+                continue
             if state == "PendingDeletion":
                 continue
         found.append((kind, ident))
     return found
 
 
+GONE = ("NotFoundException", "ResourceNotFoundException", "NotFound")
+
+
 def purge(session, kind: str, ident: str) -> None:
-    """Deletes one retained resource; deletion protection is switched off first."""
+    """Deletes one retained resource; deletion protection is switched off first. The tagging
+    index still lists resources deleted earlier for a while: those are skipped."""
     print(f"--- {kind} {ident}", flush=True)
+    try:
+        _purge(session, kind, ident)
+    except ClientError as e:
+        if not e.response["Error"]["Code"].endswith(GONE):
+            raise
+        print(f"{kind} {ident}: already gone")
+
+
+def _purge(session, kind: str, ident: str) -> None:
     if kind == "key":
         session.client("kms").schedule_key_deletion(KeyId=ident, PendingWindowInDays=7)
     elif kind == "table":

@@ -46,3 +46,20 @@ def test_purge_targets_are_the_retained_types_only():
         ("user pool", "us-east-2_AbCdEf123"),
         ("memory", "pii_token_dev_memory-Ab12Cd34Ef"),
     ]
+
+
+def test_purge_skips_a_resource_that_no_longer_exists(capsys):
+    from botocore.exceptions import ClientError
+
+    from scripts.destroy import purge
+
+    class Idp:
+        def update_user_pool(self, **_):
+            raise ClientError({"Error": {"Code": "ResourceNotFoundException"}}, "UpdateUserPool")
+
+    class Session:
+        def client(self, name):
+            return Idp()
+
+    purge(Session(), "user pool", "us-east-2_gone")
+    assert "already gone" in capsys.readouterr().out

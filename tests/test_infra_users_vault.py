@@ -225,3 +225,9 @@ def test_user_pool_is_retained_and_protected(app):
     [pool] = t.find_resources("AWS::Cognito::UserPool").values()
     assert {k: pool.get(k) for k in RETAIN} == RETAIN
     assert pool["Properties"]["DeletionProtection"] == "ACTIVE"
+
+
+def test_group_is_retained_with_its_members(app):
+    t = template(app, "PiiToken-test-Users")
+    [group] = t.find_resources("AWS::Cognito::UserPoolGroup").values()
+    assert {k: group.get(k) for k in RETAIN} == RETAIN
