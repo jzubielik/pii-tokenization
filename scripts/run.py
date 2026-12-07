@@ -9,8 +9,9 @@ and make run-direct:
 The question carries a plain national ID; the interceptor turns it into a token before the agent
 sees it. Results go to results/run-<user>-<mode>[-direct].json.
 
-A refusal (403 from Cedar, 401 from the Runtime) is a result, exit code 0; DIRECT answered with
-200 is a failure (the Runtime is reachable without the gateway). For an answered call
+Exit code 0 only for the expected status: DIRECT 401 (the Runtime only through the gateway);
+through the gateway 200 for a user in REQUIRED_GROUP, 403 (Cedar) for any other. Any other
+status is a failure. For an answered call
 (200) every check must hold, otherwise exit code 1: the scripted answer, the session id the
 agent got equal to the one sent, two Memory events for the session, a NATIONAL_ID_ token in the
 agent's spans within SPANS_WAIT seconds.
@@ -29,16 +30,24 @@ from pathlib import Path
 
 import boto3
 
+from infra.config import REQUIRED_GROUP
 from infra.naming import validate_env
 from scripts.exchange import claims, exchanged_token
 from scripts.flow import QUESTION
 from scripts.mcp_call import TOKENS, post, stack_outputs
+from scripts.users import USERS
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION_HEADER = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
 SCRIPTED_ANSWER = "Jane Doe holds POL-77. Claim CLM-1001 is theirs."
 TOKEN_MARK = "NATIONAL_ID_"
 SPANS_WAIT = 300
+
+
+def expected_status(user: str, direct: bool) -> int:
+    if direct:
+        return 401
+    return 200 if USERS.get(user) == REQUIRED_GROUP else 403
 
 
 def memory_events(session, memory_id: str, session_id: str) -> int:
@@ -102,8 +111,9 @@ def main() -> int:
 
     checks: dict[str, object] = {}
     failures: list[str] = []
-    if direct and status == 200:
-        failures.append("the Runtime answered without the gateway")
+    expected = expected_status(user, direct)
+    if status != expected:
+        failures.append(f"HTTP {status}, expected {expected}")
     elif status == 200:
         answer = body.get("answer") if isinstance(body, dict) else None
         returned = body.get("sessionId") if isinstance(body, dict) else None
