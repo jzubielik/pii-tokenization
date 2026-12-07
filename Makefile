@@ -62,7 +62,7 @@ CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(C
 	-c operatorRole=arn:aws:iam::000000000000:role/check-operator
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
+	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns
 
 image:
 	docker build -t $(IMAGE) .
@@ -282,6 +282,14 @@ verify-key:
 	@mkdir -p results
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_key
+
+# The Runtime role and the project key outside its services, by the IAM policy simulator
+# (scripts/verify_kms_deny.py); no KMS call.
+verify-kms-deny:
+	$(require_env)
+	@mkdir -p results
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
+		python -m scripts.verify_kms_deny
 
 verify-model-log:
 	$(require_env)
