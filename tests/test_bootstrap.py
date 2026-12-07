@@ -47,10 +47,21 @@ def test_boundary_name_matches_naming():
 
 @pytest.mark.parametrize("name", ["execution-policies.yaml", "boundary.yaml"])
 def test_each_policy_fits_the_iam_size_limit(name):
-    # 6144 characters without whitespace; ${AWS::Partition} and ${AWS::AccountId} counted at
-    # their longest real length is below their placeholder length, so this is an upper bound.
+    # IAM counts 6144 characters without whitespace in the policy as deployed, with !Sub
+    # resolved: each placeholder is replaced by its longest real value (Env at its MaxLength).
+    longest = {
+        "${AWS::Partition}": "aws-us-gov",
+        "${AWS::AccountId}": "123456789012",
+        "${AWS::Region}": "ap-southeast-4",
+        "${Env}": "e" * 15,
+        "${EnvSnake}": "e" * 15,
+    }
     for policy, doc in policies(name).items():
-        size = len(re.sub(r"\s", "", json.dumps(doc)))
+        text = json.dumps(doc)
+        for placeholder, value in longest.items():
+            text = text.replace(placeholder, value)
+        assert "${" not in text, f"{policy}: unknown placeholder"
+        size = len(re.sub(r"\s", "", text))
         assert size <= 6144, f"{policy}: {size}"
 
 

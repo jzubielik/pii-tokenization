@@ -178,6 +178,8 @@ def synth(session, n, out: str, version: str, variant: str | None = None) -> Non
     extra = ["-c", f"policyVariant={variant}"] if variant else []
     if os.environ.get("MEMORY_EXPIRY_DAYS"):
         extra += ["-c", f"memoryExpiryDays={os.environ['MEMORY_EXPIRY_DAYS']}"]
+    if os.environ.get("LAMBDA_DEPLOYMENT"):
+        extra += ["-c", f"lambdaDeployment={os.environ['LAMBDA_DEPLOYMENT']}"]
     run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
          "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
          "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",

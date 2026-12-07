@@ -1,6 +1,8 @@
 from pathlib import Path
 
 from aws_cdk import ArnFormat, Duration, Fn, RemovalPolicy, Stack
+from aws_cdk import aws_cloudwatch as cloudwatch
+from aws_cdk import aws_codedeploy as codedeploy
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
@@ -14,6 +16,12 @@ from infra.stacks.encryption import guardrail_key, own_log_group_key
 ROOT = Path(__file__).resolve().parents[2]
 
 LAMBDA_PACKAGES = {"piitoken", "lambdas"}
+
+# make deploy LAMBDA_DEPLOYMENT=... (local.mk LAMBDA_DEPLOYMENT_<env>); canary by default.
+DEPLOYMENT_CONFIGS = {
+    "canary": codedeploy.LambdaDeploymentConfig.CANARY_10_PERCENT_5_MINUTES,
+    "all-at-once": codedeploy.LambdaDeploymentConfig.ALL_AT_ONCE,
+}
 
 
 def lambda_code() -> lambda_.Code:
@@ -39,9 +47,11 @@ class VaultStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         project_key: kms.IKey,
+        lambda_deployment: str = "canary",
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        self.n = n
         self.code = lambda_code()
         self.project_key = project_key
         table_name = n.resource("vault")
@@ -110,6 +120,78 @@ class VaultStack(Stack):
             "lambdas.tools.lambda_handler",
             timeout=Duration.seconds(5),
         )
+
+        # The gateway calls the alias "live" of each function. A deploy publishes a new version
+        # and CodeDeploy shifts the alias to it (canary 10% for 5 minutes, or all at once where
+        # the environment asks for it), rolling back when the function's error alarm fires
+        # (Well-Architected Serverless Lens, "Lambda version control", "Deployment approaches").
+        config = DEPLOYMENT_CONFIGS[lambda_deployment]
+        application = codedeploy.LambdaApplication(
+            self, "Deployments", application_name=n.resource("functions")
+        )
+        deploy_role = self._deploy_role()
+        self.interceptor_live = self._live("Interceptor", self.interceptor, application,
+                                           deploy_role, config)  # fmt: skip
+        self.tools_live = self._live("Tools", self.tools, application, deploy_role, config)
+
+    def _deploy_role(self) -> iam.Role:
+        """CodeDeploy's role, the parts of AWSCodeDeployRoleForLambdaLimited this needs (no S3
+        AppSpec: CloudFormation passes it; no hook functions), on this environment only."""
+        role = iam.Role(
+            self,
+            "DeployRole",
+            role_name=self.n.resource("codedeploy"),
+            assumed_by=iam.ServicePrincipal("codedeploy.amazonaws.com"),
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["lambda:GetAlias", "lambda:UpdateAlias",
+                         "lambda:GetProvisionedConcurrencyConfig"],
+                resources=[self.format_arn(service="lambda", resource="function",
+                                           resource_name=f"{self.n.resource('')}*",
+                                           arn_format=ArnFormat.COLON_RESOURCE_NAME)],
+            )
+        )  # fmt: skip
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["cloudwatch:DescribeAlarms"],
+                resources=[self.format_arn(service="cloudwatch", resource="alarm",
+                                           resource_name=f"{self.n.resource('')}*",
+                                           arn_format=ArnFormat.COLON_RESOURCE_NAME)],
+            )
+        )  # fmt: skip
+        return role
+
+    def _live(self, name: str, function: lambda_.Function, application, role, config):
+        alias = lambda_.Alias(
+            self, f"{name}Live", alias_name="live", version=function.current_version
+        )
+        alarm = cloudwatch.Alarm(
+            self,
+            f"{name}Errors",
+            alarm_name=f"{function.function_name}-errors",
+            metric=alias.metric_errors(period=Duration.minutes(1)),
+            threshold=1,
+            evaluation_periods=1,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        codedeploy.LambdaDeploymentGroup(
+            self,
+            f"{name}Deployment",
+            application=application,
+            deployment_group_name=function.function_name,
+            alias=alias,
+            deployment_config=config,
+            role=role,
+            alarms=[alarm],
+            auto_rollback=codedeploy.AutoRollbackConfig(
+                failed_deployment=True, stopped_deployment=True, deployment_in_alarm=True
+            ),
+        )
+        # The construct attaches AWSCodeDeployRoleForLambdaLimited to the role it is given; the
+        # role's own policy above replaces it (no managed policies in this project).
+        role.node.default_child.add_property_deletion_override("ManagedPolicyArns")
+        return alias
 
     def _function(
         self,

@@ -146,6 +146,15 @@ Resources:
               StringEquals:
                 aws:ResourceTag/project: pii-tokenization
                 aws:ResourceTag/env: !Ref Env
+          - Sid: Deployments
+            # CodeDeploy's role (VaultStack._deploy_role) shifts the functions' alias "live" and
+            # reads their error alarms.
+            Effect: Allow
+            Action: [lambda:GetAlias, lambda:UpdateAlias, lambda:GetProvisionedConcurrencyConfig,
+                     cloudwatch:DescribeAlarms]
+            Resource:
+              - !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-${Env}-*
+              - !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:pii-token-${Env}-*
           - Sid: Traces
             Effect: Allow
             Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]

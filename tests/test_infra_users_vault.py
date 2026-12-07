@@ -231,3 +231,42 @@ def test_group_is_retained_with_its_members(app):
     t = template(app, "PiiToken-test-Users")
     [group] = t.find_resources("AWS::Cognito::UserPoolGroup").values()
     assert {k: group.get(k) for k in RETAIN} == RETAIN
+
+
+def test_both_functions_deploy_through_an_alias_with_codedeploy_and_rollback(app):
+    t = template(app, "PiiToken-test-Vault")
+    aliases = t.find_resources("AWS::Lambda::Alias")
+    assert sorted(a["Properties"]["Name"] for a in aliases.values()) == ["live", "live"]
+    for alias in aliases.values():
+        assert "CodeDeployLambdaAliasUpdate" in alias["UpdatePolicy"]
+    groups = t.find_resources("AWS::CodeDeploy::DeploymentGroup").values()
+    assert len(groups) == 2
+    for g in groups:
+        props = g["Properties"]
+        assert props["DeploymentConfigName"] == "CodeDeployDefault.LambdaCanary10Percent5Minutes"
+        assert props["AlarmConfiguration"]["Enabled"] is True
+        assert "DEPLOYMENT_STOP_ON_ALARM" in props["AutoRollbackConfiguration"]["Events"]
+    t.resource_count_is("AWS::CloudWatch::Alarm", 2)
+
+
+def test_all_at_once_for_an_environment_that_asks_for_it(test_context):
+    from infra.app import build
+
+    t = Template.from_stack(
+        build({**test_context, "lambdaDeployment": "all-at-once"}).node.find_child(
+            "PiiToken-test-Vault"
+        )
+    )
+    for g in t.find_resources("AWS::CodeDeploy::DeploymentGroup").values():
+        assert g["Properties"]["DeploymentConfigName"] == "CodeDeployDefault.LambdaAllAtOnce"
+
+
+def test_gateway_calls_the_live_aliases(app):
+    vault = template(app, "PiiToken-test-Vault")
+    aliases = vault.find_resources("AWS::Lambda::Alias")
+    t = template(app, "PiiToken-test-Gateway")
+    [gateway] = t.find_resources("AWS::BedrockAgentCore::Gateway").values()
+    interceptor = json.dumps(gateway["Properties"]["InterceptorConfigurations"][0]["Interceptor"])
+    assert any(f"ExportsOutputRef{logical}" in interceptor for logical in aliases)
+    targets = json.dumps(t.find_resources("AWS::BedrockAgentCore::GatewayTarget"))
+    assert sum(f"ExportsOutputRef{logical}" in targets for logical in aliases) == 1

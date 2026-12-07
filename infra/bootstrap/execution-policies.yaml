@@ -116,7 +116,11 @@ Resources:
                      lambda:GetFunctionCodeSigningConfig, lambda:GetRuntimeManagementConfig,
                      lambda:GetFunctionRecursionConfig, lambda:PutFunctionConcurrency,
                      lambda:DeleteFunctionConcurrency,
-                     lambda:TagResource, lambda:UntagResource]
+                     lambda:TagResource, lambda:UntagResource,
+                     lambda:GetFunctionConfiguration, lambda:ListVersionsByFunction,
+                     lambda:CreateAlias, lambda:UpdateAlias, lambda:DeleteAlias, lambda:GetAlias,
+                     lambda:ListAliases, lambda:GetProvisionedConcurrencyConfig]
+            # Versions and the alias "live" (handlers of AWS::Lambda::Version and ::Alias).
             Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-*
           - Sid: LogGroups
             Effect: Allow
@@ -154,6 +158,24 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
+          - Sid: Deployments
+            # In this policy for its size (not its Description: changing that replaces the policy).
+            # CodeDeploy application and deployment groups of the functions' aliases (handlers of
+            # AWS::CodeDeploy::Application, ::DeploymentGroup, and ::Lambda::Alias with
+            # CodeDeployLambdaAliasUpdate); deploymentconfig: the predefined Lambda configs.
+            Effect: Allow
+            Action: [codedeploy:CreateApplication, codedeploy:DeleteApplication,
+                     codedeploy:GetApplication, codedeploy:CreateDeploymentGroup,
+                     codedeploy:UpdateDeploymentGroup, codedeploy:DeleteDeploymentGroup,
+                     codedeploy:GetDeploymentGroup, codedeploy:CreateDeployment,
+                     codedeploy:GetDeployment, codedeploy:StopDeployment,
+                     codedeploy:GetDeploymentConfig, codedeploy:RegisterApplicationRevision,
+                     codedeploy:GetApplicationRevision, codedeploy:TagResource,
+                     codedeploy:UntagResource, codedeploy:ListTagsForResource]
+            Resource:
+              - !Sub arn:${AWS::Partition}:codedeploy:*:${AWS::AccountId}:application:pii-token-*
+              - !Sub arn:${AWS::Partition}:codedeploy:*:${AWS::AccountId}:deploymentgroup:pii-token-*
+              - !Sub arn:${AWS::Partition}:codedeploy:*:${AWS::AccountId}:deploymentconfig:CodeDeployDefault.Lambda*
           - Sid: AppRoles
             # No iam:UpdateAssumeRolePolicy: who may assume a role is fixed when it is created.
             Effect: Allow
@@ -185,7 +207,8 @@ Resources:
             Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/*
             Condition:
               StringEquals:
-                iam:PassedToService: [lambda.amazonaws.com, bedrock-agentcore.amazonaws.com]
+                iam:PassedToService: [lambda.amazonaws.com, bedrock-agentcore.amazonaws.com,
+                                      codedeploy.amazonaws.com]
           - Sid: AgentCoreServiceRoles
             # Service-linked roles that AgentCore creates with the account's first Runtime or
             # gateway (handlers of AWS::BedrockAgentCore::Runtime and ::Gateway).

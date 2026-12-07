@@ -6,3 +6,7 @@ REGION = <aws-region, e.g. us-east-2>
 # domain, so the account id is not in it).
 ACCOUNT_dev = <12-digit-account-id>
 LOGIN_SUFFIX_dev = <8-hex-characters>
+# Optional: how CodeDeploy shifts the functions' alias (canary by default) and how many days
+# Memory keeps session events (7 by default).
+# LAMBDA_DEPLOYMENT_dev = all-at-once
+# MEMORY_EXPIRY_DAYS_dev = 7
