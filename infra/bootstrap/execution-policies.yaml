@@ -385,17 +385,49 @@ Resources:
               StringLike:
                 kms:ViaService: [dynamodb.*.amazonaws.com, secretsmanager.*.amazonaws.com,
                                  bedrock-agentcore.*.amazonaws.com, logs.*.amazonaws.com]
-          - Sid: KeysUnmeasured
-            # Guardrail creation with a customer key: no page gives the service of the call
-            # (Bedrock guide, "Create a customer managed key for your guardrail"); account only
-            # until CloudTrail shows it.
+          # Calls of this role outside kms:ViaService, measured in CloudTrail on create and delete
+          # (2026-12-07): AgentCore Gateway, targets and Memory use the key with the role's own
+          # session and no encryption context; guardrails with context aws:bedrock:guardrail-id;
+          # grants to the services that keep using the key.
+          - Sid: KeysWithoutContext
             Effect: Allow
-            Action: [kms:Decrypt, kms:GenerateDataKey, kms:DescribeKey, kms:CreateGrant]
+            Action: [kms:Decrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext]
             Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
             Condition:
               StringEquals:
                 aws:ResourceTag/project: pii-tokenization
-                kms:CallerAccount: !Ref AWS::AccountId
+              "Null":
+                kms:EncryptionContextKeys: "true"
+          - Sid: KeysForGuardrails
+            Effect: Allow
+            Action: [kms:Decrypt, kms:GenerateDataKey]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+              StringLike:
+                kms:ViaService: bedrock.*.amazonaws.com
+              "Null":
+                kms:EncryptionContext:aws:bedrock:guardrail-id: "false"
+          - Sid: KeyDescribe
+            Effect: Allow
+            Action: kms:DescribeKey
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: GrantsToServices
+            # No condition on the grantee (measured 2026-12-07): in CreateGrant from the
+            # CloudFormation guardrail handler, kms:GranteePrincipal is set but does not match the
+            # request's bedrock.<region>.amazonaws.com (StringLike Allow: implicit deny; StringNotLike
+            # Deny: explicit deny); kms:GranteeServicePrincipal is not set for a service name sent
+            # as GranteePrincipal. The role can change key policies anyway (PutKeyPolicy).
+            Effect: Allow
+            Action: kms:CreateGrant
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
 Outputs:
   ExecutionPolicyArn:
     Value: !Ref ExecutionPolicy
