@@ -44,13 +44,14 @@ DOCKER := docker run --rm \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e RUFF_CACHE_DIR=/tmp/ruff \
 	-e CDK_DISABLE_CLI_TELEMETRY=true
 RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
-# AWS targets: the profile and region by name, ~/.aws read-only (SSO cache; renew with
-# aws sso login on the host).
-# The SSO token is refreshed on the host first: botocore refreshes it within 15 minutes of
-# expiry and writes ~/.aws/sso/cache, which the containers see read-only.
+# AWS targets: the profile and region by name, ~/.aws read-only except the SSO token cache:
+# botocore refreshes the token within 15 minutes of expiry and writes ~/.aws/sso/cache, while
+# the host CLI refreshes it later, so the host check alone does not keep the container's
+# token fresh.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -v $(HOME)/.aws:/tmp/.aws:ro
+	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -v $(HOME)/.aws:/tmp/.aws:ro \
+	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
