@@ -152,11 +152,13 @@ class VaultStack(Stack):
                                            arn_format=ArnFormat.COLON_RESOURCE_NAME)],
             )
         )  # fmt: skip
+        # CodeDeploy calls DescribeAlarms without alarm names, authorized on alarm:* (CloudTrail
+        # 2026-12-08: AccessDenied on alarm:* with a name-prefixed resource).
         role.add_to_policy(
             iam.PolicyStatement(
                 actions=["cloudwatch:DescribeAlarms"],
                 resources=[self.format_arn(service="cloudwatch", resource="alarm",
-                                           resource_name=f"{self.n.resource('')}*",
+                                           resource_name="*",
                                            arn_format=ArnFormat.COLON_RESOURCE_NAME)],
             )
         )  # fmt: skip

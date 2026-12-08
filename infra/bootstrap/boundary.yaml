@@ -150,11 +150,13 @@ Resources:
             # CodeDeploy's role (VaultStack._deploy_role) shifts the functions' alias "live" and
             # reads their error alarms.
             Effect: Allow
-            Action: [lambda:GetAlias, lambda:UpdateAlias, lambda:GetProvisionedConcurrencyConfig,
-                     cloudwatch:DescribeAlarms]
-            Resource:
-              - !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-${Env}-*
-              - !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:pii-token-${Env}-*
+            Action: [lambda:GetAlias, lambda:UpdateAlias, lambda:GetProvisionedConcurrencyConfig]
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-${Env}-*
+          - Sid: DeploymentAlarms
+            # CodeDeploy calls DescribeAlarms without alarm names: authorized on alarm:*.
+            Effect: Allow
+            Action: cloudwatch:DescribeAlarms
+            Resource: !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:*
           - Sid: Traces
             Effect: Allow
             Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]
