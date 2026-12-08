@@ -21,17 +21,7 @@ from __future__ import annotations
 from aws_cdk import Stack
 from aws_cdk import aws_iam as iam
 
-USE = ["kms:Decrypt", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
 READ = ["kms:Decrypt", "kms:DescribeKey"]
-# The key's admins: metadata, policy, lifecycle and grants; no cryptographic operation.
-ADMIN = [
-    "kms:Describe*", "kms:Get*", "kms:List*", "kms:PutKeyPolicy", "kms:UpdateKeyDescription",
-    "kms:EnableKey", "kms:DisableKey", "kms:EnableKeyRotation", "kms:DisableKeyRotation",
-    "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
-    "kms:RevokeGrant",
-]  # fmt: skip
-OPERATOR = ["kms:Describe*", "kms:Get*", "kms:List*", "kms:RevokeGrant"]
-UNMEASURED = "UNMEASURED"
 
 
 def kms_via(service: str, region: str) -> str:
@@ -41,11 +31,8 @@ def kms_via(service: str, region: str) -> str:
 def use_statement(
     stack: Stack, key_arn: str, actions: list[str], service: str, sid: str
 ) -> iam.PolicyStatement:
-    """A role's use of a key through one service; UNMEASURED limits it to the account only."""
-    if service == UNMEASURED:
-        condition = {"StringEquals": {"kms:CallerAccount": stack.account}}
-    else:
-        condition = {"StringEquals": {"kms:ViaService": kms_via(service, stack.region)}}
+    """A role's use of a key through one service."""
+    condition = {"StringEquals": {"kms:ViaService": kms_via(service, stack.region)}}
     return iam.PolicyStatement(sid=sid, actions=actions, resources=[key_arn], conditions=condition)
 
 
