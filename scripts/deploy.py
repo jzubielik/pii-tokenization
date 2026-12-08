@@ -89,9 +89,10 @@ def replaced_data(changes: list[dict]) -> list[str]:
     return found
 
 
-def execute_checked(cfn, stack: str) -> None:
+def execute_checked(cfn, stack: str, may_change: bool = True) -> None:
     """Waits for the prepared change set CHANGE_SET of the stack, refuses it if it touches
-    data resources, otherwise executes it and waits for the stack."""
+    data resources, or changes anything when may_change is False (the key stack deployed by
+    a role that is not its admin), otherwise executes it and waits for the stack."""
     try:
         cfn.get_waiter("change_set_create_complete").wait(
             StackName=stack, ChangeSetName=CHANGE_SET, WaiterConfig={"Delay": 5}
@@ -112,6 +113,12 @@ def execute_checked(cfn, stack: str) -> None:
         token = page.get("NextToken")
         if not token:
             break
+    if changes and not may_change:
+        cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        raise SystemExit(
+            f"{stack}: the keys would change, and only their admin (the role that created them) "
+            "may change them. Nothing changed. Deploy as that role."
+        )
     refused = replaced_data(changes)
     if refused:
         cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
@@ -137,13 +144,29 @@ def stack_exists(cfn, stack: str) -> bool:
     return status != "REVIEW_IN_PROGRESS"
 
 
-def operator_role(session, caller_arn: str) -> str:
-    """The IAM role behind the operator's session (with its path, e.g. an SSO role under
-    /aws-reserved/): the vault key's administrator."""
+def role_name(caller_arn: str) -> str:
+    """The IAM role behind a role session."""
     if ":assumed-role/" not in caller_arn:
         raise SystemExit(f"deploy needs a role session, not {caller_arn}")
-    name = caller_arn.split(":assumed-role/", 1)[1].split("/", 1)[0]
-    return session.client("iam").get_role(RoleName=name)["Role"]["Arn"]
+    return caller_arn.split(":assumed-role/", 1)[1].split("/", 1)[0]
+
+
+def operator_role(session, caller_arn: str) -> str:
+    """The IAM role behind the operator's session, with its path (e.g. an SSO role under
+    /aws-reserved/)."""
+    return session.client("iam").get_role(RoleName=role_name(caller_arn))["Role"]["Arn"]
+
+
+def key_admin(stack_parameters: dict | None, caller_role: str, caller_role_arn) -> tuple:
+    """The OperatorRole parameter of the key stack and whether the caller may change it. The
+    role that creates the keys administers them, and a deploy never replaces it: a CI role
+    deploying an environment a person created gets an empty change set and no KMS call. An
+    imported key stack has no parameters; its first deploy takes the caller."""
+    admin = (stack_parameters or {}).get("OperatorRole")
+    if not admin:
+        return {"ParameterKey": "OperatorRole", "ParameterValue": caller_role_arn()}, True
+    previous = {"ParameterKey": "OperatorRole", "UsePreviousValue": True}
+    return previous, admin.rsplit("/", 1)[1] == caller_role
 
 
 def environment(session):
@@ -238,6 +261,10 @@ def refuse_retained_without_stack(session, cfn, n, parts: list[str]) -> None:
 
     missing = [s for s in [n.vault_key_stack, *[n.stack(p) for p in parts]]
                if not stack_exists(cfn, s)]  # fmt: skip
+    if not missing:
+        # Nothing to create, nothing to collide with; and no DescribeKey on keys the caller
+        # may not be named in (a CI role on an environment a person created).
+        return
     left = [r for r in retained_resources(session, n.env) if owners(n, r) in missing]
     if left:
         raise SystemExit(
@@ -269,20 +296,24 @@ def deploy(
 
     cfn = session.client("cloudformation")
     refuse_retained_without_stack(session, cfn, n, parts)
-    print(f"--- {n.vault_key_stack} (keys, administered by the operator; interceptor role)")
+    print(f"--- {n.vault_key_stack} (keys, administered by their creator; interceptor role)")
+    exists = stack_exists(cfn, n.vault_key_stack)
+    parameters = None
+    if exists:
+        found = cfn.describe_stacks(StackName=n.vault_key_stack)["Stacks"][0]
+        parameters = {p["ParameterKey"]: p["ParameterValue"] for p in found.get("Parameters", [])}
+    admin, may_change = key_admin(parameters, role_name(me["Arn"]),
+                                  lambda: operator_role(session, me["Arn"]))  # fmt: skip
     cfn.create_change_set(
         StackName=n.vault_key_stack,
         ChangeSetName=CHANGE_SET,
-        ChangeSetType="UPDATE" if stack_exists(cfn, n.vault_key_stack) else "CREATE",
+        ChangeSetType="UPDATE" if exists else "CREATE",
         TemplateBody=VAULT_KEY_TEMPLATE.read_text(),
-        Parameters=[
-            {"ParameterKey": "Env", "ParameterValue": n.env},
-            {"ParameterKey": "OperatorRole", "ParameterValue": operator_role(session, me["Arn"])},
-        ],
+        Parameters=[{"ParameterKey": "Env", "ParameterValue": n.env}, admin],
         Capabilities=["CAPABILITY_NAMED_IAM"],
         Tags=[{"Key": "project", "Value": PROJECT}, {"Key": "env", "Value": n.env}],
     )
-    execute_checked(cfn, n.vault_key_stack)
+    execute_checked(cfn, n.vault_key_stack, may_change=may_change)
 
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
     rest = [p for p in parts if p != "Masking"]

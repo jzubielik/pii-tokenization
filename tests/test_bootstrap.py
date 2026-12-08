@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from infra.app import build
-from infra.bootstrap_template import STOCK, derive_patterns, restrict_template
+from infra.bootstrap_template import STOCK, derive_patterns, restrict_template, trusted_patterns
 from infra.naming import (
     BOOTSTRAP_QUALIFIER,
     BOUNDARY_POLICY_PREFIX,
@@ -139,6 +139,28 @@ def test_stock_template_narrows_to_the_caller():
         statements = out["Resources"][name]["Properties"]["AssumeRolePolicyDocument"]["Statement"]
         assert statements and all("Fn::If" not in st for st in statements)
         assert "arn:aws:iam::1:role/deployer" in json.dumps(statements)
+
+
+def test_a_ci_role_is_trusted_next_to_the_caller():
+    caller = "arn:aws:sts::123456789012:assumed-role/deployer/me"
+    assert trusted_patterns(caller, "arn:aws:iam::123456789012:role/ci/pii-token-ci") == [
+        "arn:aws:iam::123456789012:role/deployer",
+        "arn:aws:iam::123456789012:role/ci/pii-token-ci",
+    ]
+    assert trusted_patterns(caller, "") == ["arn:aws:iam::123456789012:role/deployer"]
+
+
+@pytest.mark.parametrize(
+    "ci",
+    [
+        "arn:aws:iam::999999999999:role/ci",
+        "arn:aws:iam::123456789012:user/ci",
+        "arn:aws:iam::123456789012:role/*",
+    ],
+)
+def test_a_ci_role_must_be_one_role_of_the_same_account(ci):
+    with pytest.raises(ValueError):
+        trusted_patterns("arn:aws:sts::123456789012:assumed-role/deployer/me", ci)
 
 
 def vault_key_template() -> dict:

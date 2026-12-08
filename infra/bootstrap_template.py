@@ -60,6 +60,18 @@ def derive_patterns(caller_arn: str) -> list[str]:
     )
 
 
+def trusted_patterns(caller_arn: str, ci_role_arn: str) -> list[str]:
+    """The caller's patterns plus, when given, one CI role of the same account (CI_ROLE): the
+    deploy roles trust the pipeline's role without it bootstrapping."""
+    patterns = derive_patterns(caller_arn)
+    if not ci_role_arn:
+        return patterns
+    account = caller_arn.split(":")[4]
+    if not re.fullmatch(rf"arn:aws[a-z-]*:iam::{account}:role/[\w+=,.@/-]+", ci_role_arn):
+        raise ValueError(f"CI_ROLE must be one IAM role ARN of account {account}: {ci_role_arn}")
+    return [*patterns, ci_role_arn]
+
+
 def _restrict(condition, pattern):
     """Add ArnLike aws:PrincipalArn to a statement condition (plain or Fn::If)."""
     arn_like = {"ArnLike": {"aws:PrincipalArn": pattern}}
@@ -93,11 +105,12 @@ def restrict_template(template: dict, pattern) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--caller-arn", required=True)
+    parser.add_argument("--ci-role", default="")
     parser.add_argument("--stock", type=Path, default=STOCK)
     parser.add_argument("out", type=Path)
     args = parser.parse_args(argv)
     try:
-        patterns = derive_patterns(args.caller_arn)
+        patterns = trusted_patterns(args.caller_arn, args.ci_role)
         template = yaml.safe_load(args.stock.read_text())
         trusted = patterns[0] if len(patterns) == 1 else patterns
         args.out.write_text(json.dumps(restrict_template(template, trusted), indent=1))

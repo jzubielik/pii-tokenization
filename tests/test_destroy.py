@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.destroy import purge_targets, runtime_log_prefix, targets
+from scripts.destroy import confirmed, purge_targets, runtime_log_prefix, targets
 
 
 def test_runtime_log_prefix_is_bound_to_the_environment():
@@ -63,3 +63,11 @@ def test_purge_skips_a_resource_that_no_longer_exists(capsys):
 
     purge(Session(), "user pool", "us-east-2_gone")
     assert "already gone" in capsys.readouterr().out
+
+
+def test_confirm_without_a_terminal_comes_from_the_variable():
+    assert confirmed("pii-token-ci1", "pii-token-ci1", interactive=False) == "pii-token-ci1"
+
+
+def test_without_a_terminal_and_without_confirm_nothing_is_confirmed():
+    assert confirmed("pii-token-ci1", "", interactive=False) == ""

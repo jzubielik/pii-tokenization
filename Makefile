@@ -40,6 +40,8 @@ require_env = $(if $(filter environment%,$(ENV_ORIGIN)),$(error ENV comes from y
 	set it in local.mk (cp local.mk.example local.mk) or on the command line)))
 
 # ---- Containers ----------------------------------------------------------------------------
+# A terminal only when there is one: CI runs without, and docker -t fails there.
+TTY := $(shell [ -t 0 ] && echo -it || echo -i)
 DOCKER := docker run --rm \
 	--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e RUFF_CACHE_DIR=/tmp/ruff \
@@ -52,6 +54,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
+	-e CI_ROLE=$(CI_ROLE) -e CONFIRM=$(CONFIRM) \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
@@ -158,7 +161,7 @@ observability:
 # Deletes the bootstrap after you type its stack name, once no environment is left.
 unbootstrap:
 	$(require_env)
-	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap
 
 # The environment (scripts/deploy.py): the boundary stack, all five stacks, then the agent log
 # group. STACK=<Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
@@ -166,7 +169,7 @@ unbootstrap:
 # first when the agent code changed.
 deploy: build/agent/main.py
 	$(require_env)
-	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy
 
 # adjuster (in the group) and intern with permanent passwords shown once (scripts/users.py);
 # an existing user gets a new password.
@@ -213,13 +216,13 @@ verify-regex-engines:
 # PURGE=1 deletes it too. The bootstrap stays.
 destroy:
 	$(require_env)
-	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy
 
 # Adopts the data an earlier destroy retained into new stacks (scripts/adopt.py); make deploy
 # then adds the rest. deploy refuses to create a stack while its retained data is left over.
 import: build/agent/main.py
 	$(require_env)
-	@$(AWS_DOCKER) -it -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.adopt
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.adopt
 
 # One tool call through the gateway as USER with TOKEN=<exchanged|login|none> and TOOL
 # (scripts/mcp_call.py); ARGS='<json>' overrides the arguments. The saved login is refreshed on
@@ -347,7 +350,7 @@ verify-client-id:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
 		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
 		--env $(ENV) --user adjuster && \
-	$(AWS_DOCKER) -it -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
+	$(AWS_DOCKER) $(TTY) -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_client_id
 
 # verify-policy-order: does Policy see the data token or the value? The rule variants p1 and p2 with a
@@ -361,5 +364,5 @@ verify-policy-order:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
 		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
 		--env $(ENV) --user adjuster && \
-	$(AWS_DOCKER) -it -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
+	$(AWS_DOCKER) $(TTY) -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_policy_order

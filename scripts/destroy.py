@@ -32,6 +32,16 @@ from infra.naming import PREFIX, PROJECT, STACK_PARTS, Names, validate_env
 RUNTIME_LOGS = "/aws/bedrock-agentcore/runtimes/"
 
 
+def confirmed(expected: str, given: str, interactive: bool) -> str:
+    """The name the operator confirmed: typed at a terminal, or CONFIRM=<name> without one
+    (CI). Without either, nothing."""
+    if given:
+        return given.strip()
+    if interactive:
+        return input(f"Type {expected} to delete: ").strip()
+    return ""
+
+
 def exists(cfn, stack: str) -> bool:
     try:
         cfn.describe_stacks(StackName=stack)
@@ -174,7 +184,7 @@ def main() -> int:
         print("destroy: keeps the data (keys, vault table, user pool, Memory); PURGE=1 deletes it")
     single = len(present) == 1 and not groups and not purging
     confirm = present[0] if single else f"{PREFIX}-{env}"
-    if input(f"Type {confirm} to delete: ").strip() != confirm:
+    if confirmed(confirm, os.environ.get("CONFIRM", ""), sys.stdin.isatty()) != confirm:
         raise SystemExit("the name did not match; nothing deleted")
     for stack in present:
         delete(cfn, stack)

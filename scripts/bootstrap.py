@@ -27,7 +27,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.bootstrap_template import derive_patterns
+from infra.bootstrap_template import trusted_patterns
 from infra.naming import (
     BOOTSTRAP_PARAMETER,
     BOOTSTRAP_QUALIFIER,
@@ -99,10 +99,11 @@ def bootstrap(session, me: dict, region: str) -> None:
     )
     print(f"bootstrap: {POLICIES_STACK} ({', '.join(EXECUTION_POLICIES)}), then {TOOLKIT_STACK}")
     print(f"    qualifier {BOOTSTRAP_QUALIFIER}, Region {region}, no AdministratorAccess")
-    print(f"    deploy roles trust only: {', '.join(derive_patterns(me['Arn']))}")
+    ci_role = os.environ.get("CI_ROLE", "")
+    print(f"    deploy roles trust only: {', '.join(trusted_patterns(me['Arn'], ci_role))}")
     with tempfile.TemporaryDirectory() as tmp:
         template = Path(tmp) / "bootstrap-template.json"
-        if write_template(["--caller-arn", me["Arn"], str(template)]) != 0:
+        if write_template(["--caller-arn", me["Arn"], "--ci-role", ci_role, str(template)]) != 0:
             raise SystemExit("could not write the bootstrap template (see above)")
         run(["aws", "cloudformation", "deploy", "--stack-name", POLICIES_STACK,
              "--template-file", str(POLICIES_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",

@@ -1,6 +1,32 @@
 import pytest
 
-from scripts.deploy import approval, old_guardrail_versions, parts_to_deploy, replaced_data
+from scripts.deploy import (
+    approval,
+    key_admin,
+    old_guardrail_versions,
+    parts_to_deploy,
+    replaced_data,
+)
+
+ADMIN = "arn:aws:iam::1:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_abc"
+
+
+def test_the_creator_becomes_the_key_admin():
+    assert key_admin(None, "AWSReservedSSO_Admin_abc", lambda: ADMIN) == (
+        {"ParameterKey": "OperatorRole", "ParameterValue": ADMIN},
+        True,
+    )
+
+
+def test_an_update_keeps_the_key_admin_and_only_the_admin_may_change_the_keys():
+    stack = {"OperatorRole": ADMIN}
+    previous = {"ParameterKey": "OperatorRole", "UsePreviousValue": True}
+    assert key_admin(stack, "AWSReservedSSO_Admin_abc", None) == (previous, True)
+    assert key_admin(stack, "pii-token-ci", None) == (previous, False)
+
+
+def test_an_imported_key_stack_without_the_parameter_takes_the_caller():
+    assert key_admin({}, "AWSReservedSSO_Admin_abc", lambda: ADMIN)[0]["ParameterValue"] == ADMIN
 
 
 def test_keeps_the_three_newest_versions_and_ignores_draft():
