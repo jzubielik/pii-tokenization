@@ -221,9 +221,9 @@ keys: build/agent/main.py
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.keys deploy
 
-# Deletes the prod release stage environment's Keys stack and schedules its keys' deletion
-# (7 days), as the key administrator, after make destroy and the typed stack name (CONFIRM
-# without a terminal).
+# Schedules the deletion (7 days) of an environment's retained keys, and deletes its Keys stack
+# if it still exists, as the key administrator, on every account; after make destroy and the
+# typed stack name (CONFIRM without a terminal). make destroy PURGE=1 never deletes keys.
 keys-destroy:
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.keys destroy

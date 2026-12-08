@@ -1,5 +1,6 @@
-"""PiiToken-<env>-Keys as the key administrator (prod release stage): make keys deploys it,
-make keys-destroy deletes it and schedules its keys' deletion.
+"""PiiToken-<env>-Keys as the key administrator: make keys deploys it (prod release stage),
+make keys-destroy schedules its keys' deletion (every account: only the key administrator may,
+or on a test account the execution role, and make destroy PURGE=1 leaves the keys alone).
 
 In the prod release stage (Names.release_stage) the pipeline leaves the Keys stack out
 (scripts/deploy.py pipeline_parts, scripts/destroy.py targets), and on a prod account its roles
@@ -195,10 +196,12 @@ def main(argv: list[str] | None = None) -> int:
     session = boto3.Session()
     me, n = environment(session)
     require_key_admin(me["Arn"])
-    require_prod(n)
     if command == "destroy":
+        # On every account: the keys' policies let only the key administrator schedule their
+        # deletion (on a test account, also the execution role).
         destroy(session, n)
         return 0
+    require_prod(n)
     cfn = session.client("cloudformation")
     stack = n.stack("Keys")
     print(f"keys: {stack} as {KEY_ADMIN_ROLE}, no service role")

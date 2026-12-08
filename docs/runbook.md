@@ -282,19 +282,26 @@ contents) and returns a non-zero exit code only if a defect is found.
 | --- | --- | --- | --- |
 | 1 | `make destroy ENV=pr-<n> CONFIRM=pii-token-pr-<n>` | pipeline | All stacks and all data deleted. Keys enter `PendingDeletion`. |
 
-### 9.2 Environment with retained data, account in the `test` release stage
+### 9.2 Environment with retained data (every environment except `pr-<n>`)
+
+Stacks only, the data is retained (account in the `test` release stage; on a `prod` account the
+pipeline is denied stack deletion and the account administrator runs it with
+`PROFILE=<admin profile>`):
 
 | Step | Command | Executed by | Result |
 | --- | --- | --- | --- |
-| 1 (stacks only) | `make destroy ENV=<env> CONFIRM=pii-token-<env>` | pipeline | Stacks deleted; data retained. |
-| 1 (stacks and data) | `make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks and data deleted, including keys. |
+| 1 | `make destroy ENV=<env> CONFIRM=pii-token-<env>` | pipeline | Stacks deleted; data retained. |
 
-### 9.3 Environment with retained data, account in the `prod` release stage
+Stacks and data, on every account:
 
 | Step | Command | Executed by | Result |
 | --- | --- | --- | --- |
-| 1 | `make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks, vault table, user pool and Memory deleted. The `Keys` stack and the keys are not affected. |
-| 2 | `make keys-destroy ENV=<env> CONFIRM=PiiToken-<env>-Keys` | key administrator | `Keys` stack deleted; its keys scheduled for deletion. |
+| 1 | `make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks, vault table, user pool and Memory deleted. The keys are not affected. |
+| 2 | `make keys-destroy ENV=<env> CONFIRM=PiiToken-<env>-Keys` | key administrator | The `Keys` stack deleted if it remains; the keys scheduled for deletion. |
+
+The keys are always removed by the key administrator: their policies permit key management
+only to `pii-token-key-admin` and, on an account in the `test` release stage, to the
+CloudFormation execution role. The account administrator is not named in them.
 
 Notes on removal:
 
@@ -303,10 +310,12 @@ Notes on removal:
   name that the command requests.
 - `PURGE=1` applies to a whole environment only. It locates the retained resources by tag,
   which requires a search of the entire account; it is therefore executed with the account
-  administrator's profile. On an account in the `prod` release stage it excludes the `Keys` stack and the keys.
+  administrator's profile. It never deletes keys. On an account in the `prod` release stage,
+  `destroy` also leaves the `Keys` stack in place.
 - `keys-destroy` requires that all other stacks of the environment have been deleted, because
-  they reference the outputs of the `Keys` stack. Keys left by a failed creation are located and
-  included.
+  they reference the outputs of the `Keys` stack. When the `Keys` stack no longer exists, it
+  locates the environment's keys among those the key administrator may read, by their tags;
+  keys left by a failed creation are included.
 - A key scheduled for deletion remains in `PendingDeletion` for seven days. During this period it
   cannot be used, is not billed, and the key administrator can cancel the deletion with
   `aws kms cancel-key-deletion`.
@@ -342,8 +351,8 @@ original state.
 keys, vault table, user pool with its group, and Memory. Tokens issued before the removal
 remain valid: the HMAC key and the vault are the same.
 
-**Prerequisites:** the environment's stacks are deleted and its retained data exists (section
-9.2 or 9.3, step 1 without `PURGE=1`); the account preparation (section 5) is in place.
+**Prerequisites:** the environment's stacks are deleted and its retained data exists
+(section 9.2, stacks only); the account preparation (section 5) is in place.
 
 | Account release stage | Step | Command | Executed by | Result |
 | --- | --- | --- | --- | --- |

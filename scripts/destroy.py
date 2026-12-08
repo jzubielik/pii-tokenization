@@ -124,7 +124,8 @@ def retained(session, env: str) -> list[tuple[str, str]]:
     ]
     found = []
     for kind, ident in purge_targets(arns):
-        if kind == "key" and keys_are_the_key_admins(env):
+        if kind == "key":
+            # The keys are the key administrator's on every account (make keys-destroy).
             continue
         if kind == "key":
             try:
@@ -186,16 +187,12 @@ def main() -> int:
         return 0
     if present or groups:
         print("destroy: deletes " + ", ".join(present + groups))
-    admins_keys = keys_are_the_key_admins(env)
-    keys = "" if admins_keys else "keys (7 days PendingDeletion), "
     if purging:
-        print(f"destroy: PURGE=1 also deletes the retained data: {keys}the vault table, "
-              "the user pool and Memory")  # fmt: skip
+        print("destroy: PURGE=1 also deletes the retained data: the vault table, the user pool "
+              "and Memory")  # fmt: skip
     else:
-        print(f"destroy: keeps the data ({keys}vault table, user pool, Memory); PURGE=1 deletes it")
-    if admins_keys:
-        print(f"destroy: the Keys stack and keys are the key administrator's: "
-              f"make keys-destroy ENV={env}")  # fmt: skip
+        print("destroy: keeps the data (vault table, user pool, Memory); PURGE=1 deletes it")
+    print(f"destroy: the keys are the key administrator's: make keys-destroy ENV={env}")
     single = len(present) == 1 and not groups and not purging
     confirm = present[0] if single else f"{PREFIX}-{env}"
     if confirmed(confirm, os.environ.get("CONFIRM", ""), sys.stdin.isatty()) != confirm:
