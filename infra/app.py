@@ -22,15 +22,6 @@ from infra.stacks.vault import VaultStack
 REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute", "guardrailVersion")
 
 
-def lambda_deployment(app: App) -> str:
-    """How CodeDeploy shifts the functions' alias: canary unless the environment asks for
-    all-at-once (make deploy LAMBDA_DEPLOYMENT=..., local.mk LAMBDA_DEPLOYMENT_<env>)."""
-    value = app.node.try_get_context("lambdaDeployment") or "canary"
-    if value not in ("canary", "all-at-once"):
-        raise ValueError(f"lambdaDeployment must be canary or all-at-once, not {value!r}")
-    return value
-
-
 def model_route(app: App) -> dict:
     """How the agent reaches the model in this Region (scripts/model_route.py)."""
     value = app.node.try_get_context("modelRoute")
@@ -85,7 +76,6 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=guardrail_version,
         project_key=masking.key,
-        lambda_deployment=lambda_deployment(app),
     )
     gateway = GatewayStack(
         app,

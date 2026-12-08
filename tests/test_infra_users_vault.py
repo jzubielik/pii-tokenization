@@ -243,22 +243,10 @@ def test_both_functions_deploy_through_an_alias_with_codedeploy_and_rollback(app
     assert len(groups) == 2
     for g in groups:
         props = g["Properties"]
-        assert props["DeploymentConfigName"] == "CodeDeployDefault.LambdaCanary10Percent5Minutes"
+        assert props["DeploymentConfigName"] == "CodeDeployDefault.LambdaAllAtOnce"
         assert props["AlarmConfiguration"]["Enabled"] is True
         assert "DEPLOYMENT_STOP_ON_ALARM" in props["AutoRollbackConfiguration"]["Events"]
     t.resource_count_is("AWS::CloudWatch::Alarm", 2)
-
-
-def test_all_at_once_for_an_environment_that_asks_for_it(test_context):
-    from infra.app import build
-
-    t = Template.from_stack(
-        build({**test_context, "lambdaDeployment": "all-at-once"}).node.find_child(
-            "PiiToken-test-Vault"
-        )
-    )
-    for g in t.find_resources("AWS::CodeDeploy::DeploymentGroup").values():
-        assert g["Properties"]["DeploymentConfigName"] == "CodeDeployDefault.LambdaAllAtOnce"
 
 
 def test_gateway_calls_the_live_aliases(app):

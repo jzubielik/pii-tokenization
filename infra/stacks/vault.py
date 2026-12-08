@@ -17,12 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 LAMBDA_PACKAGES = {"piitoken", "lambdas"}
 
-# make deploy LAMBDA_DEPLOYMENT=... (local.mk LAMBDA_DEPLOYMENT_<env>); canary by default.
-DEPLOYMENT_CONFIGS = {
-    "canary": codedeploy.LambdaDeploymentConfig.CANARY_10_PERCENT_5_MINUTES,
-    "all-at-once": codedeploy.LambdaDeploymentConfig.ALL_AT_ONCE,
-}
-
 
 def lambda_code() -> lambda_.Code:
     """Only the two packages the functions import. A Code instance belongs to one stack, so
@@ -47,7 +41,6 @@ class VaultStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         project_key: kms.IKey,
-        lambda_deployment: str = "canary",
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -122,10 +115,10 @@ class VaultStack(Stack):
         )
 
         # The gateway calls the alias "live" of each function. A deploy publishes a new version
-        # and CodeDeploy shifts the alias to it (canary 10% for 5 minutes, or all at once where
-        # the environment asks for it), rolling back when the function's error alarm fires
-        # (Well-Architected Serverless Lens, "Lambda version control", "Deployment approaches").
-        config = DEPLOYMENT_CONFIGS[lambda_deployment]
+        # and CodeDeploy shifts the alias to it all at once, rolling back when the deployment
+        # fails or the function's error alarm fires (Well-Architected Serverless Lens, "Lambda
+        # version control"). A canary needs traffic during the shift to mean anything.
+        config = codedeploy.LambdaDeploymentConfig.ALL_AT_ONCE
         application = codedeploy.LambdaApplication(
             self, "Deployments", application_name=n.resource("functions")
         )

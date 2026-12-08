@@ -16,9 +16,8 @@ ifneq ($(ENV_ORIGIN),command line)
 ENV :=
 endif
 CONFIG_VARS := PROFILE REGION ACCOUNT LOGIN_SUFFIX
-# Optional per environment: LAMBDA_DEPLOYMENT (canary | all-at-once, scripts/deploy.py) and
-# MEMORY_EXPIRY_DAYS (3-3650), as LAMBDA_DEPLOYMENT_<env> etc. in local.mk.
-PER_ENV_VARS := ACCOUNT LOGIN_SUFFIX LAMBDA_DEPLOYMENT MEMORY_EXPIRY_DAYS
+# Optional per environment: MEMORY_EXPIRY_DAYS (3-3650), as MEMORY_EXPIRY_DAYS_<env> in local.mk.
+PER_ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
 SHELL_CONFIG := $(strip $(foreach v,$(CONFIG_VARS),$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
 # ACCOUNT := ACCOUNT_<env> from local.mk unless ACCOUNT is on the command line; the same for
@@ -53,7 +52,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
-	-e LAMBDA_DEPLOYMENT=$(LAMBDA_DEPLOYMENT) -v $(HOME)/.aws:/tmp/.aws:ro \
+	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
