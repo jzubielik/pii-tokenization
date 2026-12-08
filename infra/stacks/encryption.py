@@ -1,19 +1,19 @@
 """Customer managed keys of the environment and the statements that let roles use them.
 
-Two data keys, by class of data (the HMAC key in VaultStack is a third, for tokens only):
-- the vault key encrypts the token table, the only place holding plain personal data; its key
-  policy names its users and admins and does not delegate to the account, so no IAM policy
-  in the account can widen it;
-- the project key encrypts what holds tokens or configuration: guardrail, secret, gateway,
-  Memory and log groups; its key policy delegates to the account, and each role gets its use
-  in IAM, limited by kms:ViaService to the service it goes through.
+Keys by class of data. In the operator stack (infra/bootstrap/vault-key.yaml): the vault key
+for the token table, the only place holding plain personal data (its key policy names its
+users and admins and does not delegate to the account, so no IAM policy can widen it), the
+HMAC key for tokens and the Memory key. In MaskingStack: the project key for what holds
+tokens or configuration (guardrail, secret, gateway, log groups); its key policy delegates to
+the account, and each role gets its use in IAM, limited by kms:ViaService or the encryption
+context of the service it goes through.
 
 kms:ViaService values (kms_via): KMS developer guide, "kms:ViaService"
 (https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html), DynamoDB and
 Secrets Manager rows; bedrock-agentcore from the Gateway and Memory encryption pages of the
 AgentCore guide; logs from "Encrypt log data in CloudWatch Logs using AWS KMS". Where no page
-gives the value (guardrail use, Memory reads and writes) the statement is limited to the
-account only (UNMEASURED), to be narrowed after CloudTrail shows the service.
+gives the condition (guardrail use, Memory reads, the gateway's own calls) it comes from
+CloudTrail measurements of 2026-12-07.
 """
 
 from __future__ import annotations

@@ -9,9 +9,10 @@ run by make destroy:
                 pii-token-<env>-boundary
 
 CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).
-The data is retained (DeletionPolicy Retain): both keys, the vault table, the user pool and
-Memory. PURGE=1 (whole environment only) then deletes them with the operator's credentials,
-found by their project and env tags, also when an earlier destroy left them behind.
+The data is retained (DeletionPolicy Retain): the vault, HMAC and Memory keys, the vault
+table, the user pool with its group and Memory. PURGE=1 (whole environment only) then deletes
+them with the operator's credentials, found by their project and env tags, also when an
+earlier destroy left them behind.
 After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
 outside CloudFormation, one per Runtime id, so every redeploy would leave one behind.
 Keys are only scheduled for deletion (7 days), and make verify-clean accepts a key in
