@@ -9,6 +9,8 @@ on the command line; the rest of the settings come from `local.mk`.
 - An AWS profile with SSO: `aws sso login --profile <profile>`.
 - `cp local.mk.example local.mk`, then set `PROFILE`, `REGION`, `ACCOUNT_<env>` and
   `LOGIN_SUFFIX_<env>` (the random end of the Cognito login domain).
+- Optional per environment in `local.mk`: `MEMORY_EXPIRY_DAYS_<env>` (3-3650, default 7),
+  how long Memory keeps session events.
 - `make image` builds the tools image; `make whoami ENV=dev` shows the account and Region.
 
 ## Prepare the account (once per account and Region)
@@ -24,11 +26,16 @@ the account from it. Run `make bootstrap` again after any change in `infra/boots
 
     make deploy ENV=dev
 
-Deploys, with the operator's credentials, the permissions boundary and the vault key stack
-(`pii-token-dev-vault-key`: the vault table's key, administered by the operator, and the
-interceptor role its policy names), then the five CDK stacks (Masking, Users, Vault, Gateway,
-Agent) and the agent log group with data protection, before the agent's first call. The CDK
-execution role uses the vault key only through DynamoDB and cannot change its policy.
+Deploys, with the operator's credentials, the permissions boundary and the key stack
+(`pii-token-<env>-vault-key`: the vault, HMAC and Memory keys, administered by the operator,
+and the interceptor role their policies name), then the five CDK stacks (Masking, Users,
+Vault, Gateway, Agent) and the agent log group with data protection, before the agent's
+first call. Each stack goes through a change set; a change that would replace or remove
+data (keys, vault table, user pool and group, Memory) stops the deploy and nothing changes.
+Both functions run behind the alias `live`; CodeDeploy shifts it to a new version at once
+and rolls back when the deployment fails or the function's error alarm fires. After a full
+deploy the three newest guardrail versions stay and older ones are deleted (Bedrock allows
+20 per guardrail).
 cdk asks before IAM changes; `APPROVE=never` deploys without asking.
 `STACK=<part>` deploys one stack when the stacks it imports from exist.
 
@@ -69,18 +76,28 @@ with 1 only on a real problem.
 
 ## Teardown
 
-    make destroy ENV=dev        # every stack, then the Runtime log groups
-    make unbootstrap ENV=dev    # once no environment is left
-    make verify-clean ENV=dev   # expects "verify-clean: left: 0"
+    make destroy ENV=dev            # every stack; the data is retained
+    make destroy ENV=dev PURGE=1    # every stack and the data
+    make unbootstrap ENV=dev        # once no environment is left
+    make verify-clean ENV=dev       # expects "verify-clean: left: 0"
 
-The HMAC key (Vault stack) and the vault key (vault key stack) are scheduled for deletion and
-stay in `PendingDeletion` for 7 days: unusable and not billed. `verify-clean` accepts them.
+Without `PURGE` the keys, the vault table, the user pool with its group and Memory stay
+(DeletionPolicy Retain). `PURGE=1` (whole environment only) deletes them with the operator's
+credentials. Deleted keys stay in `PendingDeletion` for 7 days: unusable and not billed;
+`verify-clean` accepts them.
 
 ## Deploy again after a teardown
 
-Run "Prepare the account" again only after `make unbootstrap`; otherwise `make deploy`
-and `make users`. A new key means new tokens: tokens from the previous environment
-match nothing.
+After a destroy without `PURGE`:
+
+    make import ENV=dev     # adopts the retained data into new stacks
+    make deploy ENV=dev     # adds everything else
+
+`deploy` refuses to create a stack while its retained data is left over. The users keep
+their passwords and the tokens stay valid: the HMAC key is the same.
+After `PURGE=1`: `make deploy` and `make users`; a new key means new tokens, and tokens from
+the previous environment match nothing.
+Run "Prepare the account" again only after `make unbootstrap`.
 
 ## Troubleshoot
 
@@ -89,6 +106,8 @@ match nothing.
 - A missing action in a deploy error: the CDK execution policy
   (`infra/bootstrap/execution-policies.yaml`) lacks it; add that one action, scoped to
   the project, then `make bootstrap`.
-- A new guardrail version: Vault and Agent import it, Gateway imports from Vault.
-  Destroy Agent, Gateway, Vault in that order, then `make deploy ENV=dev`.
+- "the change would replace or remove data": the deploy stopped before any change. If the
+  data does not matter, `make destroy ENV=dev PURGE=1` and deploy again; otherwise migrate it.
+- A CodeDeploy deployment failed: the stack rolls back and the alias returns to the previous
+  version; the reason is in the CodeDeploy console (application `pii-token-<env>-functions`).
 - `account settings missing`: `make account-observability ENV=dev` first.
