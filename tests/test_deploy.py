@@ -1,6 +1,19 @@
 import pytest
 
-from scripts.deploy import approval, parts_to_deploy, replaced_data
+from scripts.deploy import approval, old_guardrail_versions, parts_to_deploy, replaced_data
+
+
+def test_keeps_the_three_newest_versions_and_ignores_draft():
+    versions = ["DRAFT", "1", "2", "10", "3", "4"]
+    assert old_guardrail_versions(versions, current="10") == ["1", "2"]
+
+
+def test_nothing_to_delete_within_the_kept_count():
+    assert old_guardrail_versions(["DRAFT", "1", "2", "3"], current="3") == []
+
+
+def test_deletes_nothing_when_the_current_version_would_go():
+    assert old_guardrail_versions(["1", "2", "3", "4", "5"], current="1") == []
 
 
 def test_approval_defaults_to_asking_before_iam_changes():

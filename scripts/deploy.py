@@ -17,7 +17,8 @@ make deploy:
    the same check. A replacement is never let through: make destroy PURGE=1 when the data
    does not matter, a migration when it does;
 5. after the Agent stack, the agent log group with data protection (scripts/observability.py),
-   before the agent's first call.
+   before the agent's first call;
+6. after a full deploy, guardrail versions beyond the newest KEEP_GUARDRAIL_VERSIONS deleted.
 """
 
 from __future__ import annotations
@@ -170,6 +171,37 @@ def guardrail_version(cfn, n) -> str:
     return outputs["GuardrailVersionNumber"]
 
 
+# Bedrock keeps at most 20 versions per guardrail (not adjustable) and the Masking stack retains
+# each one it replaces. After a full deploy every consumer uses the current one; the two before
+# it stay for a manual rollback.
+KEEP_GUARDRAIL_VERSIONS = 3
+
+
+def old_guardrail_versions(versions: list[str], current: str) -> list[str]:
+    """Numbered versions beyond the newest KEEP_GUARDRAIL_VERSIONS; none when current is not
+    among the kept ones."""
+    numbered = sorted((v for v in versions if v.isdigit()), key=int, reverse=True)
+    kept, old = numbered[:KEEP_GUARDRAIL_VERSIONS], numbered[KEEP_GUARDRAIL_VERSIONS:]
+    return sorted(old, key=int) if current in kept else []
+
+
+def delete_old_guardrail_versions(session, cfn, n) -> None:
+    """Runs after a full deploy only: with one stack deployed, the others may still use an older
+    version. A failed deletion is reported; the environment already runs."""
+    stack = cfn.describe_stacks(StackName=n.stack("Masking"))["Stacks"][0]
+    masking = {o["OutputKey"]: o["OutputValue"] for o in stack["Outputs"]}
+    guardrail, current = masking["GuardrailIdentifier"], masking["GuardrailVersionNumber"]
+    bedrock = session.client("bedrock")
+    found = [g["version"] for page in bedrock.get_paginator("list_guardrails").paginate(
+        guardrailIdentifier=guardrail) for g in page["guardrails"]]  # fmt: skip
+    for version in old_guardrail_versions(found, current):
+        try:
+            bedrock.delete_guardrail(guardrailIdentifier=guardrail, guardrailVersion=version)
+            print(f"--- guardrail version {version} deleted")
+        except ClientError as e:
+            print(f"--- guardrail version {version} not deleted: {e}")
+
+
 def synth(session, n, out: str, version: str, variant: str | None = None) -> None:
     """The CDK app synthesized into out with the model route found in the Region and the
     guardrail version for the Vault and Agent stacks."""
@@ -271,6 +303,8 @@ def deploy(
     if "Agent" in parts:
         print("--- agent log group")
         protect_agent_logs(session, n.env)
+    if parts == list(STACK_PARTS):
+        delete_old_guardrail_versions(session, cfn, n)
     print(f"deploy: done ({', '.join(stacks)})")
 
 
