@@ -74,6 +74,22 @@ spans, so it goes last.
 Each check writes `results/<check>.json` (counts and statuses, never an event body) and exits
 with 1 only on a real problem.
 
+## Deploy from CI
+
+The pipeline assumes its own IAM role (OIDC) and runs without a terminal:
+
+    make bootstrap ENV=<env> CI_ROLE=<ci-role-arn>     # once, by a person: CDK roles trust it
+    make deploy ENV=<env> APPROVE=never
+    make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env>
+    make verify-clean ENV=<env>
+
+The role that creates an environment's keys administers them, and deploy never changes
+that. An environment a person created stays out of the pipeline's reach: its deploys find
+the key stack unchanged, and the pipeline's role cannot read, change or delete those keys.
+Test environments the pipeline creates are administered by its role, so it can also purge
+them; run verify-clean for them with the same role. Policy rule names carry the
+environment, so several environments share one account.
+
 ## Teardown
 
     make destroy ENV=dev            # every stack; the data is retained
