@@ -2,10 +2,10 @@
 after make destroy, and after make unbootstrap for the account scope.
 
 Environment scope (ENV): stacks, tagged resources, log groups, secrets (including those planned
-for deletion), IAM roles and the named service resources of that
-environment. Account scope, only once no environment of the project is left: the bootstrap and
-account stacks, the assets bucket, the invocation log group, and the account settings equal to
-state/account/preflight.json.
+for deletion), IAM roles, the named service resources, the CodeDeploy application and the
+alarms of that environment. Account scope, only once no environment of the project is left:
+the bootstrap and account stacks, the assets bucket, the invocation log group, and the account
+settings equal to state/account/preflight.json.
 
 Deletion of Memory, Runtime and the table runs in the background, so the checks are repeated
 for up to WAIT seconds until nothing is left. An AWS error in a check is recorded as left
@@ -62,6 +62,15 @@ def tagged_left(arn: str, cognito, kms) -> bool:
 
 def paged(client, op: str, key: str, **kwargs) -> list:
     return [x for page in client.get_paginator(op).paginate(**kwargs) for x in page[key]]
+
+
+def deployments_left(codedeploy, cloudwatch, dash: str) -> list[str]:
+    """The functions' CodeDeploy application and the environment's alarms, found by name: the
+    tagging API lists only what got the tags."""
+    apps = paged(codedeploy, "list_applications", "applications")
+    alarms = [a["AlarmName"] for page in cloudwatch.get_paginator("describe_alarms").paginate(
+        AlarmNamePrefix=dash) for a in page["MetricAlarms"] + page["CompositeAlarms"]]  # fmt: skip
+    return [a for a in apps if a.startswith(dash)] + alarms
 
 
 def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
@@ -123,9 +132,12 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
             + [g["name"] for g in bedrock.list_guardrails()["guardrails"]]
         )  # fmt: skip
 
+    def deployments() -> list[str]:
+        return deployments_left(session.client("codedeploy"), session.client("cloudwatch"), dash)
+
     return {"stack": stacks, "tagged": tagged, "log group": log_groups,
             "secret": secrets, "role": roles,
-            "service resource": services}  # fmt: skip
+            "service resource": services, "deployment": deployments}  # fmt: skip
 
 
 def account_checks(session) -> dict[str, Callable[[], list[str]]]:

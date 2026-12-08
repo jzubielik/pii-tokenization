@@ -1,6 +1,36 @@
 from botocore.exceptions import ClientError
 
-from scripts.verify_clean import run_checks, tagged_left
+from scripts.verify_clean import deployments_left, run_checks, tagged_left
+
+
+class Pages:
+    def __init__(self, pages: list[dict]) -> None:
+        self.pages = pages
+
+    def paginate(self, **kwargs) -> list[dict]:
+        self.kwargs = kwargs
+        return self.pages
+
+
+class Client:
+    def __init__(self, op: str, pages: list[dict]) -> None:
+        self.op, self.pager = op, Pages(pages)
+
+    def get_paginator(self, op: str) -> Pages:
+        assert op == self.op
+        return self.pager
+
+
+def test_codedeploy_applications_and_alarms_of_the_environment_are_left():
+    codedeploy = Client("list_applications",
+                        [{"applications": ["pii-token-dev-functions", "other-app"]}])  # fmt: skip
+    cloudwatch = Client("describe_alarms", [{"MetricAlarms": [
+        {"AlarmName": "pii-token-dev-interceptor-errors"}], "CompositeAlarms": []}])  # fmt: skip
+    assert deployments_left(codedeploy, cloudwatch, "pii-token-dev-") == [
+        "pii-token-dev-functions",
+        "pii-token-dev-interceptor-errors",
+    ]
+    assert cloudwatch.pager.kwargs == {"AlarmNamePrefix": "pii-token-dev-"}
 
 
 def failing():
