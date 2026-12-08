@@ -43,7 +43,8 @@ def test_names_carry_the_environment():
 
 def test_service_limits_hold_for_the_longest_environment():
     x = n(LONGEST)
-    for snake in (x.runtime, x.memory, x.policy_engine):
+    policies = [x.policy(r) for r in ("allow_claims", "allow_policies", "allow_agent")]
+    for snake in (x.runtime, x.memory, x.policy_engine, *policies):
         assert re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,47}", snake), snake
     assert re.fullmatch(r"([0-9a-zA-Z][-]?){1,48}", x.gateway)
     assert re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x.domain_prefix)
@@ -56,3 +57,8 @@ def test_service_limits_hold_for_the_longest_environment():
 def test_app_refuses_to_build_without_an_environment():
     with pytest.raises(ValueError, match="context missing"):
         build({})
+
+
+def test_policy_names_carry_the_environment():
+    # CreatePolicy: the name must be unique within the account, not within the engine.
+    assert n("dev").policy("allow_agent") != n("ci1").policy("allow_agent")

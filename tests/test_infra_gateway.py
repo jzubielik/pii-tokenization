@@ -58,6 +58,8 @@ def test_rules_wait_for_the_targets(t):
     assert len(policies) == 2
     for policy in policies.values():
         assert targets <= set(policy["DependsOn"])
+    names = {p["Properties"]["Name"] for p in policies.values()}
+    assert names == {"pii_token_test_allow_claims", "pii_token_test_allow_policies"}
 
 
 def test_role_is_narrow(t):

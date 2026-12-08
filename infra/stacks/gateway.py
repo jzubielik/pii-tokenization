@@ -197,7 +197,8 @@ class GatewayStack(Stack):
             policy = agentcore.CfnPolicy(
                 self,
                 f"Allow{action.replace('___', '')}",
-                name=f"allow_{action.replace('___', '_').lower()}",
+                # One tool per target: the target names the rule (the full action is too long).
+                name=self.n.policy(f"allow_{action.split('___')[0].lower()}"),
                 policy_engine_id=self.engine.attr_policy_engine_id,
                 definition=agentcore.CfnPolicy.PolicyDefinitionProperty(
                     cedar=agentcore.CfnPolicy.CedarPolicyProperty(

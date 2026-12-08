@@ -159,7 +159,7 @@ class AgentStack(Stack):
         rule = agentcore.CfnPolicy(
             self,
             "AllowAgent",
-            name="allow_agent_invocations",
+            name=n.policy("allow_agent"),
             policy_engine_id=policy_engine_id,
             definition=agentcore.CfnPolicy.PolicyDefinitionProperty(
                 cedar=agentcore.CfnPolicy.CedarPolicyProperty(

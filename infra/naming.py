@@ -116,6 +116,11 @@ class Names:
     def policy_engine(self) -> str:
         return f"{self._snake}_policy"
 
+    def policy(self, rule: str) -> str:
+        """A Policy rule's name: unique within the account (CreatePolicy), so it carries the
+        environment; at most 48 characters, so rule is at most 22."""
+        return f"{self._snake}_{rule}"
+
     @property
     def gateway(self) -> str:
         return self.resource("gateway")
