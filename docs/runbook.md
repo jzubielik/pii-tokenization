@@ -1,129 +1,423 @@
-# Runbook
+# Operations runbook
 
-All commands run from the repository root. Targets that touch AWS take `ENV=<name>`
-on the command line; the rest of the settings come from `local.mk`.
+This runbook describes the procedures for preparing an AWS account, deploying, verifying and
+removing environments of the project. Each procedure states its purpose, prerequisites, steps,
+expected result and rollback.
 
-## Before you start
+All commands are executed from the repository root. Account-level targets take
+`ACCOUNT=<name>`; environment-level targets take `ENV=<env>`. All other settings are read from
+`local.mk`.
 
-- Docker, AWS CLI v2 and Python 3 on the host (the browser login runs on the host).
-- An AWS profile with SSO: `aws sso login --profile <profile>`.
-- `cp local.mk.example local.mk`, then set `PROFILE`, `REGION`, `ACCOUNT_<env>` and
-  `LOGIN_SUFFIX_<env>` (the random end of the Cognito login domain).
-- Optional per environment in `local.mk`: `MEMORY_EXPIRY_DAYS_<env>` (3-3650, default 7),
-  how long Memory keeps session events.
-- `make image` builds the tools image; `make whoami ENV=dev` shows the account and Region.
+## 1. Terms
 
-## Prepare the account (once per account and Region)
+| Term | Definition |
+| --- | --- |
+| Account | An AWS account and Region described by an account block in `local.mk`. |
+| Environment | One deployment of the application in an account, identified by `ENV`. |
+| Pull request environment | An environment named `pr-<n>`, created and removed by the pipeline. Its data is deleted together with its stacks. |
+| Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE_<account>`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
+| Retained data | The data keys, vault table, user pool with its group, and Memory of an environment that is not a pull request environment. These resources are kept when their stacks are deleted (DeletionPolicy `Retain`). |
+| Pipeline | The roles `pii-token-pipeline-github` (GitHub OIDC) and `pii-token-pipeline-sso` (the same permissions, for an operator). Both carry the single managed policy `PiiTokenPipeline`. |
 
-    make preflight ENV=dev              # records the account settings before the project
-    make bootstrap ENV=dev              # CDK bootstrap without AdministratorAccess
-    make account-observability ENV=dev  # model invocation log, Transaction Search
+## 2. Roles and responsibilities
 
-`preflight` writes `state/account/preflight.json` once; `make unbootstrap` restores
-the account from it. Run `make bootstrap` again after any change in `infra/bootstrap/`.
+Each type of change is assigned to one identity. No identity can remove resources managed by
+another identity.
 
-## Deploy
+| Identity | Profile in `local.mk` | Permitted operations | Excluded operations |
+| --- | --- | --- | --- |
+| Account administrator (operator, IAM Identity Center) | `ADMIN_PROFILE_<account>` | account preparation and removal; user creation; deletion of retained application data; verification of removal | management of the data keys of a `prod` environment |
+| Pipeline | `PIPELINE_PROFILE_<account>` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; listing of account resources; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` stack |
+| Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE_<account>` | deployment and removal of the `Keys` stack of a `prod` environment | access to data; cryptographic use of keys |
 
-    make deploy ENV=dev
+The pipeline roles share one policy, so a deployment performed by an operator through
+`pii-token-pipeline-sso` uses exactly the permissions of a deployment performed by CI. IAM roles
+and keys are created only by the CloudFormation execution role, within the permissions
+boundary `PiiTokenCdkPermissionsBoundary`.
 
-Deploys, with the operator's credentials, the permissions boundary and the key stack
-(`pii-token-<env>-vault-key`: the vault, HMAC and Memory keys, administered by the operator,
-and the interceptor role their policies name), then the five CDK stacks (Masking, Users,
-Vault, Gateway, Agent) and the agent log group with data protection, before the agent's
-first call. Each stack goes through a change set; a change that would replace or remove
-data (keys, vault table, user pool and group, Memory) stops the deploy and nothing changes.
-Both functions run behind the alias `live`; CodeDeploy shifts it to a new version at once
-and rolls back when the deployment fails or the function's error alarm fires. After a full
-deploy the three newest guardrail versions stay and older ones are deleted (Bedrock allows
-20 per guardrail).
-cdk asks before IAM changes; `APPROVE=never` deploys without asking.
-`STACK=<part>` deploys one stack when the stacks it imports from exist.
+### 2.1 Default profile of each target
 
-    make smoke-interceptor ENV=dev      # tokens out, values back, before any user call
+Each target selects the profile of the identity that is responsible for it. `PROFILE=<profile>`
+on the command line overrides the selection.
 
-## Users and a first question
+| Profile | Targets |
+| --- | --- |
+| `PIPELINE_PROFILE_<account>` | `deploy`, `destroy`, `import`, `smoke-interceptor` |
+| `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy` |
+| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `whoami`, `model-route` |
 
-    make users ENV=dev                          # adjuster and intern; passwords shown once
-    make login ENV=dev USER=adjuster            # browser login (PKCE)
-    make login ENV=dev USER=intern PRINT=1      # prints the address for a private window
-    make run ENV=dev USER=adjuster MODE=scripted
-    make run ENV=dev USER=adjuster MODE=model
-    make run ENV=dev USER=intern MODE=scripted  # expected: 403, no access to the agent
-    make run-direct ENV=dev USER=adjuster       # expected: 401, Runtime only via the Gateway
+The targets that use the account administrator's profile create users, read Memory, logs,
+keys or roles, or search the entire account. The pipeline is not permitted to perform these
+operations.
 
-The adjuster gets the answer with plain values. An expired login:
-`make refresh-login ENV=dev USER=<user>`.
+`destroy` uses the pipeline profile. Removal with `PURGE=1`, and any removal on an account in
+the `prod` release stage, requires `PROFILE=<admin profile>`.
 
-## Verify
+## 3. Prerequisites
 
-Every check of the project, in this order: `verify-span-values` puts a matching number into the
-spans, so it goes last.
+### 3.1 Workstation
 
-    make verify-regex-engines ENV=dev  # the identifier pattern: Python vs CloudWatch masking
-    make verify-free-text ENV=dev      # the guardrail on free-text samples, three runs each
-    make verify-gateway-logs ENV=dev   # gateway logs without request or response bodies
-    make verify-client-id ENV=dev      # Cedar reads client_id; redeploys the Gateway stack
-    make verify-policy-order ENV=dev   # Policy sees the restored value; redeploys the Gateway stack
-    make verify-read-access ENV=dev    # who can read what: users, people's roles, agent role
-    make verify-model-log ENV=dev      # spans, invocation log, Memory; after make run ... MODE=model
-    make verify-key ENV=dev            # KMS HMAC key, GenerateMac only by the interceptor
-    make verify-span-values ENV=dev    # up to 3 paid model calls until the number is in a span
+- Docker, AWS CLI v2 and Python 3. The browser login of test users runs on the workstation.
+- The tools image: `make image`.
+- An IAM Identity Center session for each account: `aws sso login --profile <profile>`.
 
-`verify-client-id` and `verify-policy-order` deploy rule variants of the Gateway stack
-(cdk asks before IAM changes) and end with the variant the project runs with.
-Each check writes `results/<check>.json` (counts and statuses, never an event body) and exits
-with 1 only on a real problem.
+### 3.2 Configuration file `local.mk`
 
-## Deploy from CI
+Create the file with `cp local.mk.example local.mk`. The file contains one block per account and
+one block per environment. A setting without an account or environment suffix is rejected.
 
-The pipeline assumes its own IAM role (OIDC) and runs without a terminal:
+Account block (`<name>` is chosen by the operator, for example `sandbox`):
 
-    make bootstrap ENV=<env> CI_ROLE=<ci-role-arn>     # once, by a person: CDK roles trust it
-    make deploy ENV=<env> APPROVE=never
-    make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env>
-    make verify-clean ENV=<env>
+| Setting | Description |
+| --- | --- |
+| `ACCOUNT_ID_<name>` | 12-digit account ID. Every target verifies that its profile belongs to this account. |
+| `REGION_<name>` | Region of the account's bootstrap and environments. |
+| `ADMIN_PROFILE_<name>` | Profile of the account administrator. |
+| `PIPELINE_PROFILE_<name>` | Profile of `pii-token-pipeline-sso` in this account. |
+| `KEY_ADMIN_PROFILE_<name>` | Profile of `pii-token-key-admin` in this account. |
+| `BOOTSTRAP_RELEASE_STAGE_<name>` | Account release stage, `test` or `prod`. Mandatory; there is no default value. |
 
-The role that creates an environment's keys administers them, and deploy never changes
-that. An environment a person created stays out of the pipeline's reach: its deploys find
-the key stack unchanged, and the pipeline's role cannot read, change or delete those keys.
-Test environments the pipeline creates are administered by its role, so it can also purge
-them; run verify-clean for them with the same role. Policy rule names carry the
-environment, so several environments share one account.
+Environment block (`<env>`: lowercase letters, digits and single hyphens, maximum 15
+characters):
 
-## Teardown
+| Setting | Description |
+| --- | --- |
+| `ACCOUNT_<env>` | Name of the account block in which the environment is deployed. |
+| `LOGIN_SUFFIX_<env>` | Random suffix of the public Cognito login domain. Generate once: `openssl rand -hex 4`. |
+| `MEMORY_EXPIRY_DAYS_<env>` | Optional. Retention of Memory session events in days, 3–3650; default 7. |
 
-    make destroy ENV=dev            # every stack; the data is retained
-    make destroy ENV=dev PURGE=1    # every stack and the data
-    make unbootstrap ENV=dev        # once no environment is left
-    make verify-clean ENV=dev       # expects "verify-clean: left: 0"
+### 3.3 Role profiles
 
-Without `PURGE` the keys, the vault table, the user pool with its group and Memory stay
-(DeletionPolicy Retain). `PURGE=1` (whole environment only) deletes them with the operator's
-credentials. Deleted keys stay in `PendingDeletion` for 7 days: unusable and not billed;
-`verify-clean` accepts them.
+Role names are identical in every account. Each role profile in `~/.aws/config` therefore ends
+with the account name and uses the account administrator's profile as its source:
 
-## Deploy again after a teardown
+```
+[profile pii-token-pipeline-sso-sandbox]
+source_profile = sandbox
+role_arn = arn:aws:iam::<account-id>:role/pii-token/pii-token-pipeline-sso
 
-After a destroy without `PURGE`:
+[profile pii-token-key-admin-sandbox]
+source_profile = sandbox
+role_arn = arn:aws:iam::<account-id>:role/pii-token/pii-token-key-admin
+```
 
-    make import ENV=dev     # adopts the retained data into new stacks
-    make deploy ENV=dev     # adds everything else
+The role profiles become usable after `make bootstrap` has created the roles. Sessions obtained
+through role chaining are limited to one hour.
 
-`deploy` refuses to create a stack while its retained data is left over. The users keep
-their passwords and the tokens stay valid: the HMAC key is the same.
-After `PURGE=1`: `make deploy` and `make users`; a new key means new tokens, and tokens from
-the previous environment match nothing.
-Run "Prepare the account" again only after `make unbootstrap`.
+### 3.4 Configuration check
 
-## Troubleshoot
+`make whoami ENV=<env>` displays the effective settings and verifies that the profile belongs
+to the configured account.
 
-- A stack in `ROLLBACK_COMPLETE`: `make destroy ENV=dev STACK=<part>`, then
-  `make deploy ENV=dev STACK=<part>`.
-- A missing action in a deploy error: the CDK execution policy
-  (`infra/bootstrap/execution-policies.yaml`) lacks it; add that one action, scoped to
-  the project, then `make bootstrap`.
-- "the change would replace or remove data": the deploy stopped before any change. If the
-  data does not matter, `make destroy ENV=dev PURGE=1` and deploy again; otherwise migrate it.
-- A CodeDeploy deployment failed: the stack rolls back and the alias returns to the previous
-  version; the reason is in the CodeDeploy console (application `pii-token-<env>-functions`).
-- `account settings missing`: `make account-observability ENV=dev` first.
+## 4. Release stage
+
+Each account has one release stage, `test` or `prod`, set by `BOOTSTRAP_RELEASE_STAGE_<account>`
+in `local.mk`. It applies to every environment of the account and is used in two places:
+
+| Applied by | Aspect | `test` | `prod` |
+| --- | --- | --- | --- |
+| `make bootstrap` (account IAM) | Pipeline permissions | the pipeline may create, update and delete every `PiiToken-*` stack | the pipeline may not delete any stack and may not change any `PiiToken-*-Keys` stack (explicit Deny in `PiiTokenPipeline` and in the CDK deploy role) |
+| `make deploy`, `make keys` (environment templates) | Deployment of the `Keys` stack | by the pipeline, as part of `make deploy` | by the key administrator, `make keys`; `make deploy` excludes the stack and requires it to exist |
+| `make deploy`, `make keys` (environment templates) | Key policies | the CloudFormation execution role may manage the keys | every principal except `pii-token-key-admin` is denied key management: policy changes, deletion, disabling, rotation changes, tagging and grants other than for AWS services |
+
+The two places constitute separate controls: the key policies protect the keys even if the
+account's IAM is changed, and the account's IAM keeps the pipeline away from the `Keys` stacks
+even if a key policy is changed in code. After changing the release stage, run
+`make bootstrap ACCOUNT=<name>` before any deployment, so that both places use the same value.
+
+Data retention does not depend on the release stage: a pull request environment (`pr-<n>`)
+deletes its data with its stacks; every other environment retains its data.
+
+### 4.1 Testing production behaviour on a test account
+
+1. Ensure that no environment is deployed in the account.
+2. Set `BOOTSTRAP_RELEASE_STAGE_<account> = prod` and run `make bootstrap ACCOUNT=<name>`.
+3. Deploy, verify and remove an environment (sections 6 and 9), as for production.
+4. Set `BOOTSTRAP_RELEASE_STAGE_<account> = test` and run `make bootstrap ACCOUNT=<name>`.
+
+While the account is in the `prod` release stage, every environment of the account is treated
+as production, including pull request environments.
+
+## 5. Account preparation
+
+**Purpose:** create the account-level resources required by every environment. Performed once
+per account and Region.
+
+**Prerequisites:** sections 3.1–3.3; an active session of the account administrator.
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make preflight ACCOUNT=<name>` | account administrator | The current account settings are recorded in `state/account/preflight.json`. |
+| 2 | `make bootstrap ACCOUNT=<name>` | account administrator | Stacks `pii-token-cdk-policies`, `pii-token-account` and `PiiTokenToolkit` in `CREATE_COMPLETE` or `UPDATE_COMPLETE`. |
+| 3 | `make account-observability ACCOUNT=<name>` | account administrator | The model invocation log and the X-Ray segment destination point to this project. |
+
+Step details:
+
+1. `preflight` does not modify the account. It reads the account-wide settings that the project
+   will change (model invocation logging, X-Ray segment destination, CloudWatch Logs resource
+   policies, Transaction Search log groups) and stores them in a local file. `make unbootstrap`
+   restores the account from this file. The file is written only once, because a later run
+   would record the project's own settings as the original state.
+2. `bootstrap` creates the execution policies, the permissions boundary, the roles
+   `pii-token-key-admin` and `pii-token-pipeline-sso` with the policy `PiiTokenPipeline`, and
+   the CDK bootstrap with the qualifier `piitoken`. The CDK roles trust only the pipeline roles.
+   `pii-token-key-admin` and `pii-token-pipeline-sso` trust only the principals that executed
+   the bootstrap; for an IAM Identity Center role, this is every role of its permission set.
+   The trusted principals are printed.
+3. `account-observability` configures settings shared by all environments of the account.
+
+Repeat step 2 after every change in `infra/bootstrap/` and to change the account release stage.
+The stacks are updated in place.
+
+**Rollback:** section 9.4.
+
+## 6. Deployment
+
+**Purpose:** create or update an environment.
+
+**Prerequisites:** section 5 completed; on an account in the `prod` release stage, an active
+session of the key administrator.
+
+| Account release stage | Step | Command | Executed by |
+| --- | --- | --- | --- |
+| `test` | 1 | `make deploy ENV=<env> APPROVE=never` | pipeline |
+| `prod` | 1 | `make keys ENV=<env>` | key administrator |
+| `prod` | 2 | `make deploy ENV=<env> APPROVE=never` | pipeline |
+
+`make deploy` performs the following actions:
+
+1. Verifies that the bootstrap exists and that the account settings of section 5, step 3, are
+   in place.
+2. Determines the model route in the Region: an in-Region model or a geographic inference
+   profile.
+3. Deploys the stacks `Keys` (account in the `test` release stage only), `Masking`, `Users`, `Vault`,
+   `Gateway` and `Agent`, each through a change set. A change set that would replace or remove
+   a data resource (a key, the vault table, the user pool or its group, Memory) stops the
+   deployment; no change is applied.
+4. Creates the agent's log group with the project key, a retention of one day and a data
+   protection policy, before the agent's first invocation.
+5. After a full deployment, retains the three most recent guardrail versions and deletes older
+   versions. Bedrock permits at most 20 versions per guardrail.
+
+Both functions run behind the alias `live`. CodeDeploy shifts the alias to a new version at once
+and rolls back if the deployment fails or the function's error alarm is raised.
+
+| Option | Effect |
+| --- | --- |
+| `APPROVE=never` | Applies IAM changes without confirmation. Required when no terminal is available (CI). |
+| `STACK=<part>` | Deploys a single stack, provided the stacks it depends on exist. |
+
+`make keys` performs the following actions:
+
+1. Verifies that the caller is `pii-token-key-admin` and that the account is in the `prod`
+   release stage.
+2. Creates a change set for `PiiToken-<env>-Keys` with the caller's credentials, without a
+   CloudFormation service role.
+3. Displays the changes and rejects any replacement or removal of a key.
+4. Applies the change set after the operator enters `yes`; with `APPROVE=never`, without
+   confirmation.
+5. Verifies that each key is enabled, that rotation is enabled for the vault and Memory keys,
+   and that each key policy contains the key administrator's statements.
+
+**Expected result:** every stack in `CREATE_COMPLETE` or `UPDATE_COMPLETE`.
+
+**Smoke test** of a pull request environment, executed by the pipeline:
+
+| Command | Expected result |
+| --- | --- |
+| `make smoke-interceptor ENV=pr-<n>` | Three tokens are issued, the phone number is masked, the national ID is restored from the vault, and invalid IDs are returned as `{NATIONAL_ID}`. |
+
+The pipeline is permitted to invoke the interceptor of pull request environments only
+(section 12).
+
+**Rollback:** deploy the previous commit; for a failed function deployment, CodeDeploy restores
+the previous version automatically.
+
+## 7. Test users and agent invocation
+
+**Purpose:** create the test users and confirm the authorization rules end to end.
+
+**Prerequisites:** section 6 completed.
+
+| Step | Command | Executed by | Expected result |
+| --- | --- | --- | --- |
+| 1 | `make users ENV=<env>` | account administrator | Users `adjuster` and `intern` created; passwords displayed once. |
+| 2 | `make login ENV=<env> USER=adjuster` | account administrator | Browser login (PKCE); token stored. |
+| 3 | `make login ENV=<env> USER=intern PRINT=1` | account administrator | Login address printed for a private browser window; token stored. |
+| 4 | `make run ENV=<env> USER=adjuster MODE=scripted` | account administrator | HTTP 200; the answer contains plain values. |
+| 5 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
+| 6 | `make run ENV=<env> USER=intern MODE=scripted` | account administrator | HTTP 403: the user is not a member of the adjusters' group. |
+| 7 | `make run-direct ENV=<env> USER=adjuster` | account administrator | HTTP 401: the Runtime is reachable only through the gateway. |
+
+An expired login is renewed with `make refresh-login ENV=<env> USER=<user>`.
+
+## 8. Verification
+
+**Purpose:** confirm the security properties of a deployed environment.
+
+**Prerequisites:** section 7 completed. The checks read logs, keys and roles that the pipeline is
+not permitted to read; they run with the account administrator's profile (section 2.1).
+
+| Order | Command | Verifies |
+| --- | --- | --- |
+| 1 | `make verify-regex-engines ENV=<env>` | The identifier pattern matches identically in Python and in CloudWatch masking. |
+| 2 | `make verify-free-text ENV=<env>` | The guardrail detects identifiers in free-text samples; three runs per sample. |
+| 3 | `make verify-gateway-logs ENV=<env>` | Gateway logs contain no request or response bodies. |
+| 4 | `make verify-client-id ENV=<env>` | Cedar evaluates `client_id`. Redeploys the Gateway stack. |
+| 5 | `make verify-policy-order ENV=<env>` | Policy evaluates the restored value. Redeploys the Gateway stack. |
+| 6 | `make verify-read-access ENV=<env>` | Read access of users, operator roles and the agent role. |
+| 7 | `make verify-model-log ENV=<env>` | Spans, invocation log and Memory contain no plain values. Requires a prior `make run ... MODE=model`. |
+| 8 | `make verify-key ENV=<env>` | Only the interceptor performs `GenerateMac` with the HMAC key. |
+| 9 | `make verify-span-values ENV=<env>` | Spans are masked. Performs up to three paid model invocations; execute last. |
+
+Checks 4 and 5 deploy rule variants of the Gateway stack and restore the production variant on
+completion. Each check writes `results/<check>.json` (counts and statuses only, never event
+contents) and returns a non-zero exit code only if a defect is found.
+
+## 9. Removal
+
+### 9.1 Pull request environment
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make destroy ENV=pr-<n> CONFIRM=pii-token-pr-<n>` | pipeline | All stacks and all data deleted. Keys enter `PendingDeletion`. |
+
+### 9.2 Environment with retained data, account in the `test` release stage
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 (stacks only) | `make destroy ENV=<env> CONFIRM=pii-token-<env>` | pipeline | Stacks deleted; data retained. |
+| 1 (stacks and data) | `make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks and data deleted, including keys. |
+
+### 9.3 Environment with retained data, account in the `prod` release stage
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks, vault table, user pool and Memory deleted. The `Keys` stack and the keys are not affected. |
+| 2 | `make keys-destroy ENV=<env> CONFIRM=PiiToken-<env>-Keys` | key administrator | `Keys` stack deleted; its keys scheduled for deletion. |
+
+Notes on removal:
+
+- `destroy` deletes the stacks in reverse order of deployment and the Runtime log groups, which
+  the Runtime creates outside CloudFormation. Without a terminal, `CONFIRM` must contain the
+  name that the command requests.
+- `PURGE=1` applies to a whole environment only. It locates the retained resources by tag,
+  which requires a search of the entire account; it is therefore executed with the account
+  administrator's profile. On an account in the `prod` release stage it excludes the `Keys` stack and the keys.
+- `keys-destroy` requires that all other stacks of the environment have been deleted, because
+  they reference the outputs of the `Keys` stack. Keys left by a failed creation are located and
+  included.
+- A key scheduled for deletion remains in `PendingDeletion` for seven days. During this period it
+  cannot be used, is not billed, and the key administrator can cancel the deletion with
+  `aws kms cancel-key-deletion`.
+
+**Verification of removal:**
+
+| Command | Executed by | Expected result |
+| --- | --- | --- |
+| `make verify-destroyed ENV=<env>` | account administrator (default profile) | `verify-destroyed: left: 0` |
+
+The check covers the stacks, tagged resources (a key in `PendingDeletion` is treated as
+deleted), log groups, secrets, roles, AgentCore and Bedrock resources, the CodeDeploy
+application and the alarms of the environment.
+
+### 9.4 Account
+
+**Prerequisites:** no environment remains in the account.
+
+| Step | Command | Executed by | Expected result |
+| --- | --- | --- | --- |
+| 1 | `make unbootstrap ACCOUNT=<name>` | account administrator | Prompts for `PiiTokenToolkit` as confirmation; all account-level stacks deleted. |
+| 2 | `make verify-unbootstrapped ACCOUNT=<name>` | account administrator | `verify-unbootstrapped: left: 0` |
+
+`unbootstrap` restores the account settings from `state/account/preflight.json` and deletes
+`pii-token-account-observability`, `PiiTokenToolkit` with its assets bucket, `pii-token-account`
+and `pii-token-cdk-policies`. `verify-unbootstrapped` confirms that no resource of the project
+remains in the account, for any environment, and that the account settings equal the recorded
+original state.
+
+## 10. Rebuild with retained data
+
+**Purpose:** recreate an environment after a removal without `PURGE=1`, reusing its retained
+keys, vault table, user pool with its group, and Memory. Tokens issued before the removal
+remain valid: the HMAC key and the vault are the same.
+
+**Prerequisites:** the environment's stacks are deleted and its retained data exists (section
+9.2 or 9.3, step 1 without `PURGE=1`); the account preparation (section 5) is in place.
+
+| Account release stage | Step | Command | Executed by | Result |
+| --- | --- | --- | --- | --- |
+| any | 1 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the retained keys and the stacks to import into. |
+| `prod` only | 2 | `make keys ENV=<env>` | key administrator | The retained keys are imported into a new `Keys` stack; the key policies are written. |
+| any | 3 | `make import ENV=<env>` | pipeline | `Keys` (account in the `test` release stage), `Masking`, `Users`, `Vault` and `Agent` exist; the data stacks contain only the imported resources. |
+| any | 4 | `make deploy ENV=<env> APPROVE=never` | pipeline | All stacks complete; the new interceptor uses the retained keys and table. |
+
+Step details:
+
+1. `import-plan` changes nothing. It locates the retained resources by their tags, which
+   requires a search of the entire account and therefore the account administrator's profile.
+   It verifies that each resource exists and records, for every resource, the stack and the
+   logical identifier it is imported under. The plan file is local; steps 1 to 4 are executed on
+   the same workstation.
+2. On an account in the `prod` release stage, only the key administrator may manage the keys.
+   `make keys` imports them when the `Keys` stack does not exist and the plan lists keys.
+3. CloudFormation imports a resource only in a change set that adds no other resource.
+   `import` therefore imports the keys first (through the CDK deploy role and the execution
+   role; on a `prod` account this was done in step 2), deploys `Keys` and `Masking`, and then
+   imports the user pool with its group, the vault table and Memory into `Users`, `Vault` and
+   `Agent`. The keys are imported with a minimal key policy that names the key administrator;
+   an import does not modify the key, and the full policy is written by the next deployment of
+   the `Keys` stack.
+4. `deploy` creates every resource that the removal deleted and that is not data: the
+   functions, the Runtime, the gateway with its targets and rules, the Cognito clients and the
+   agent's log group. The users keep their passwords.
+
+**Verification:** `make run ENV=<env> USER=adjuster MODE=scripted` returns HTTP 200 with plain
+values, and the Memory events of a new session contain the same tokens for the same values as
+sessions created before the removal.
+
+**Rollback:** remove the environment again (section 9); the retained data is not affected by a
+failed import, which leaves the resources outside any stack.
+
+## 11. Change of a key policy
+
+**Purpose:** grant a new function access to a data key on an account in the `prod` release
+stage.
+
+Only the interceptor uses the vault and HMAC keys. Granting another function access to a key
+changes the set of principals able to read personal data and therefore requires the key
+administrator's approval.
+
+| Step | Action | Executed by |
+| --- | --- | --- |
+| 1 | Submit a pull request that adds the function, and in `infra/stacks/keys.py` its role (without permissions) and its statement in the key policy. | developer |
+| 2 | Approve the change to `infra/stacks/keys.py` (`CODEOWNERS`, branch protection). | key administrator |
+| 3 | After the merge, run `make keys ENV=prod`. The role and the updated key policy are created first, because a key policy may reference only existing roles. | key administrator |
+| 4 | Run `make deploy ENV=prod`. The function is created with the role. | pipeline |
+
+On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
+
+## 12. Limitations
+
+| Limitation | Consequence | Mitigation |
+| --- | --- | --- |
+| Environments of one account are not isolated from each other. They share the execution role, the permissions boundary, the assets bucket and the image repository. | A template of one environment can affect another environment of the same account (pass its roles, read its secrets, change its keys, user pool or guardrail). | Isolation between environments is provided by separate accounts; `prod` is deployed in a dedicated account. |
+| Applications in one account are separated by resource name and tag only. | Service quotas and model costs are shared with all applications of the account. | The CDK deploy role writes only `PiiToken-*` stacks; the execution role creates and changes only resources named `pii-token-*` or tagged `project=pii-tokenization`. |
+| The pipeline can invoke the interceptor of pull request environments directly, bypassing the gateway's authorization. | Vault values of pull request environments can be restored by the pipeline. | Pull request environments contain synthetic data only and are deleted with the pull request. The interceptor of any other environment cannot be invoked by the pipeline. Post-deployment checks of `prod` are performed through the gateway by an operator. |
+| The HMAC key cannot be rotated. | KMS provides no rotation for HMAC keys; a new key produces different tokens for the same values. | Replacement of the HMAC key is a migration of all tokens. |
+| The account administrator can bypass the separation of duties by modifying IAM. | For example, the administrator can add itself to the trust policy of `pii-token-key-admin`. | On production accounts in an AWS Organization, service control policies and IAM Identity Center assignments restrict the account administrator. This is outside the scope of the project. |
+| `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and `make users` are not part of CI. | These operations search or modify the entire account. | In CI, removal of a pull request environment is confirmed by every stack reaching `DELETE_COMPLETE`. |
+| `make deploy` does not search for data retained by an earlier removal. | The search requires a listing of the entire account; `tag:GetResources` supports neither resource restrictions nor conditions. | Rebuilding an environment with retained data starts with the import procedure (section 10), not with `make deploy`. |
+
+## 13. Troubleshooting
+
+| Symptom | Cause | Resolution |
+| --- | --- | --- |
+| `AccessDenied` for `assumed-role/pii-token-pipeline-sso` | A script calls an AWS API that `PiiTokenPipeline` does not permit. | Add the single missing action, restricted to the project, in `infra/bootstrap/account.yaml`; run `make bootstrap ACCOUNT=<name>`. |
+| `AccessDenied` for `cdk-piitoken-cfn-exec-role` in a stack event | The execution policy does not permit an action required by a resource handler. | Add the single missing action, restricted to the project, in `infra/bootstrap/execution-policies.yaml`; run `make bootstrap ACCOUNT=<name>`. |
+| Explicit Deny from `PiiTokenPipeline` on an account in the `prod` release stage | Intended control. | Perform the deletion with `PROFILE=<admin profile>`, or as the key administrator with `make keys` or `make keys-destroy`. |
+| A stack in `ROLLBACK_COMPLETE` | The first creation of the stack failed. | Run `make destroy ENV=<env> STACK=<part>`, then `make deploy ENV=<env> STACK=<part>`. For `PiiToken-<env>-Keys` on an account in the `prod` release stage: `make keys-destroy`, then `make keys`; keys retained by the failed creation are included by `keys-destroy`. |
+| "the change would replace or remove data" | The change set would replace or remove a data resource. | No change was applied. If the data is not required, remove it (section 9) and deploy again; otherwise migrate the data. |
+| A failed CodeDeploy deployment | The new function version failed or raised its error alarm. | The stack rolls back and the alias returns to the previous version. The cause is shown in the CodeDeploy console, application `pii-token-<env>-functions`. |
+| `account settings missing` | Section 5, step 3, was not executed. | Run `make account-observability ACCOUNT=<name>`. |
+| `AccessDeniedException` on a key for the account administrator | The policies of the vault and HMAC keys allow the account to read only the key state (`kms:DescribeKey`). | Key management is performed by the key administrator. |

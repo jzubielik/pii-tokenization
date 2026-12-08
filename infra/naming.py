@@ -50,6 +50,9 @@ BOUNDARY_POLICY = "PiiTokenCdkPermissionsBoundary"
 KEY_ADMIN_ROLE = f"{PREFIX}-key-admin"
 # The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
 PIPELINE_POLICY = "PiiTokenPipeline"
+# An account's release stage (BOOTSTRAP_RELEASE_STAGE_<account>): its bootstrap's IAM and its
+# environments' key policies.
+RELEASE_STAGES = ("test", "prod")
 PIPELINE_ROLES = (f"{PREFIX}-pipeline-github", f"{PREFIX}-pipeline-sso")
 BOOTSTRAP_PARAMETER = f"/cdk-bootstrap/{BOOTSTRAP_QUALIFIER}/version"
 # Account layer (scripts/account_observability.py): one per account and Region, no environment,
@@ -80,6 +83,9 @@ class Names:
     account: str
     region: str
     login_suffix: str
+    # The account's release stage (BOOTSTRAP_RELEASE_STAGE_<account>), the same value make
+    # bootstrap applies to the account's IAM: prod makes the keys the key administrator's.
+    release_stage: str = ""
 
     @property
     def _snake(self) -> str:
@@ -93,13 +99,6 @@ class Names:
     def resource(self, component: str) -> str:
         """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""
         return f"{PREFIX}-{self.env}-{component}"
-
-    @property
-    def release_stage(self) -> str:
-        """prod for the environment named prod, test for every other: decided in code, the
-        same template for one commit on every account (CDK best practices, "Model all
-        production stages in code")."""
-        return "prod" if self.env == "prod" else "test"
 
     @property
     def ephemeral(self) -> bool:
@@ -156,8 +155,13 @@ class Names:
         return f"https://{PREFIX}-{self.env}.invalid/internal"
 
 
-def names(env: str, account: str, region: str, login_suffix: str) -> Names:
+def names(env: str, account: str, region: str, login_suffix: str, release_stage: str) -> Names:
     validate_env(env)
+    if release_stage not in RELEASE_STAGES:
+        raise ValueError(
+            f"invalid release stage {release_stage!r}: test or prod "
+            "(BOOTSTRAP_RELEASE_STAGE_<account> in local.mk)"
+        )
     if not _ACCOUNT.fullmatch(account):
         raise ValueError("invalid account: expected 12 digits")
     if not _LOGIN_SUFFIX.fullmatch(login_suffix):
@@ -165,4 +169,5 @@ def names(env: str, account: str, region: str, login_suffix: str) -> Names:
             "invalid login suffix: expected 8 lowercase hexadecimal characters "
             "(LOGIN_SUFFIX_<env> in local.mk; make one with: openssl rand -hex 4)"
         )
-    return Names(env=env, account=account, region=region, login_suffix=login_suffix)
+    return Names(env=env, account=account, region=region, login_suffix=login_suffix,
+                 release_stage=release_stage)  # fmt: skip

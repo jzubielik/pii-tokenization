@@ -61,9 +61,10 @@ def delete(cfn, stack: str) -> None:
 
 
 def keys_are_the_key_admins(env: str) -> bool:
-    """In the prod release stage the Keys stack and its keys belong to the key administrator:
-    make keys creates them, make keys-destroy deletes them (scripts/keys.py)."""
-    return Names(env, "", "", "").release_stage == "prod"
+    """On an account in the prod release stage (BOOTSTRAP_RELEASE_STAGE_<account>) the Keys
+    stack and its keys belong to the key administrator: make keys creates them, make
+    keys-destroy deletes them (scripts/keys.py)."""
+    return os.environ.get("BOOTSTRAP_RELEASE_STAGE") == "prod"
 
 
 def targets(env: str, part: str) -> list[str]:

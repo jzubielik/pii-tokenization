@@ -9,7 +9,7 @@ LONGEST = "abcdefghij-1234"  # 15 characters, the limit
 
 
 def n(env="dev"):
-    return names(env, "123456789012", "us-east-1", "0a1b2c3d")
+    return names(env, "123456789012", "us-east-1", "0a1b2c3d", "test")
 
 
 @pytest.mark.parametrize("env", ["dev", "qa-2", LONGEST])
@@ -29,7 +29,7 @@ def test_invalid_env(env):
 )
 def test_invalid_account_or_suffix(account, suffix):
     with pytest.raises(ValueError):
-        names("dev", account, "us-east-1", suffix)
+        names("dev", account, "us-east-1", suffix, "test")
 
 
 def test_names_carry_the_environment():

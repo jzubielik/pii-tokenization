@@ -14,7 +14,7 @@ from tests.conftest import TEST_CONTEXT
 @pytest.fixture(scope="module")
 def template() -> Template:
     c = TEST_CONTEXT
-    n = names(c["env"], c["account"], c["region"], c["loginSuffix"])
+    n = names(c["env"], c["account"], c["region"], c["loginSuffix"], c["releaseStage"])
     return Template.from_stack(MaskingStack(App(), n.stack("Masking"), n=n))
 
 

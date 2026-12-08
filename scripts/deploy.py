@@ -152,7 +152,8 @@ def environment(session):
     if me["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
     region = os.environ["AWS_REGION"]
-    return me, names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"])
+    return me, names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"],
+                     os.environ["BOOTSTRAP_RELEASE_STAGE"])  # fmt: skip
 
 
 # Placeholder guardrailVersion for a synthesis from which only the Masking stack is deployed.
@@ -212,7 +213,8 @@ def synth(session, n, out: str, version: str, variant: str | None = None) -> Non
         extra += ["-c", f"memoryExpiryDays={os.environ['MEMORY_EXPIRY_DAYS']}"]
     run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
          "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
-         "-c", f"loginSuffix={n.login_suffix}", "-c", f"modelRoute={json.dumps(model_route)}",
+         "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",
+         "-c", f"modelRoute={json.dumps(model_route)}",
          "-c", f"guardrailVersion={version}", *extra], cwd=ROOT)  # fmt: skip
 
 

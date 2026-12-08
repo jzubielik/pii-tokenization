@@ -16,9 +16,9 @@ def test_only_the_key_administrator_deploys_the_keys():
 
 
 def test_make_keys_is_for_the_prod_release_stage():
-    require_prod(names("prod", "111122223333", "us-east-2", "abcdef12"))
+    require_prod(names("prod", "111122223333", "us-east-2", "abcdef12", "prod"))
     with pytest.raises(SystemExit, match="make deploy"):
-        require_prod(names("pr-1", "111122223333", "us-east-2", "abcdef12"))
+        require_prod(names("prod", "111122223333", "us-east-2", "abcdef12", "test"))
 
 
 CHANGE = [{"ResourceChange": {"Action": "Add", "ResourceType": "AWS::KMS::Key",

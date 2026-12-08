@@ -7,9 +7,19 @@ from infra.naming import KEY_ADMIN_ROLE, ROLE_PATH
 from infra.stacks.keys import PROTECTED
 
 
-def keys_template(test_context: dict, env: str) -> dict:
-    app = build({**test_context, "env": env})
+def keys_template(test_context: dict, env: str, stage: str | None = None) -> dict:
+    """The Keys template of env; the account release stage is prod for the environment named
+    prod in these tests, unless given."""
+    stage = stage or ("prod" if env == "prod" else "test")
+    app = build({**test_context, "env": env, "releaseStage": stage})
     return app.synth().get_stack_by_name(f"PiiToken-{env}-Keys").template
+
+
+def test_the_account_release_stage_decides_not_the_environment_name(test_context):
+    on_prod_account = statements(key(keys_template(test_context, "dev", "prod"), "VaultKey"))
+    assert "OnlyKeyAdminManages" in on_prod_account
+    on_test_account = statements(key(keys_template(test_context, "prod", "test"), "VaultKey"))
+    assert "ExecutionRoleAdmin" in on_test_account
 
 
 def resources(template: dict, kind: str) -> dict:

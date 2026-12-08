@@ -20,7 +20,9 @@ from infra.stacks.vault import VaultStack
 # guardrailVersion: the version scripts/deploy.py read from the deployed Masking stack. It is a
 # value in the consumers' templates, not a cross-stack export: an export cannot change while
 # another stack imports it, and a new guardrail version must reach Vault and Agent.
-REQUIRED_CONTEXT = ("env", "account", "region", "loginSuffix", "modelRoute", "guardrailVersion")
+REQUIRED_CONTEXT = (
+    "env", "account", "region", "loginSuffix", "releaseStage", "modelRoute", "guardrailVersion",
+)  # fmt: skip
 
 
 def model_route(app: App) -> dict:
@@ -37,7 +39,8 @@ def environment(app: App) -> Names:
     if missing:
         raise ValueError(f"context missing: {', '.join(missing)} (run through make, with ENV=)")
     get = app.node.try_get_context
-    return names(get("env"), get("account"), get("region"), get("loginSuffix"))
+    return names(get("env"), get("account"), get("region"), get("loginSuffix"),
+                 get("releaseStage"))  # fmt: skip
 
 
 @jsii.implements(IAspect)
@@ -81,7 +84,7 @@ def build(context: dict | None = None) -> App:
         vault_key_arn=keys.vault_key.key_arn,
         hmac_key_arn=keys.hmac_key.key_arn,
     )
-    vault.add_dependency(keys)  # the interceptor role, named by ARN
+    vault.add_stack_dependency(keys)  # the interceptor role, named by ARN
     gateway = GatewayStack(
         app,
         n.stack("Gateway"),

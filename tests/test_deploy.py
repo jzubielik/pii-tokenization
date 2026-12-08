@@ -22,8 +22,8 @@ class Stacks:
         return {"Stacks": [{"StackStatus": "CREATE_COMPLETE"}]}
 
 
-def env(name: str):
-    return names(name, "111122223333", "us-east-2", "abcdef12")
+def env(name: str, stage: str = "test"):
+    return names(name, "111122223333", "us-east-2", "abcdef12", stage)
 
 
 def test_test_stage_pipeline_deploys_every_part():
@@ -32,12 +32,12 @@ def test_test_stage_pipeline_deploys_every_part():
 
 def test_prod_stage_leaves_the_keys_to_the_key_administrator():
     cfn = Stacks({"PiiToken-prod-Keys"})
-    assert pipeline_parts(cfn, env("prod"), list(STACK_PARTS)) == list(STACK_PARTS[1:])
+    assert pipeline_parts(cfn, env("prod", "prod"), list(STACK_PARTS)) == list(STACK_PARTS[1:])
 
 
 def test_prod_stage_without_the_key_stack_stops():
     with pytest.raises(SystemExit, match="make keys"):
-        pipeline_parts(Stacks(set()), env("prod"), list(STACK_PARTS))
+        pipeline_parts(Stacks(set()), env("prod", "prod"), list(STACK_PARTS))
 
 
 def test_keeps_the_three_newest_versions_and_ignores_draft():

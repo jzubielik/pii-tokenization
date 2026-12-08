@@ -1,21 +1,30 @@
 """Adopt the data resources an earlier make destroy retained (DeletionPolicy Retain) into new
-stacks, run by make import; make deploy then adds everything else.
+stacks, in two runs with two identities:
 
-CloudFormation imports a resource only in a change set that adds nothing else, so:
-1. PiiToken-<env>-Keys: an IMPORT change set of the keys (import_keys);
-2. the Keys and Masking stacks deployed: the new interceptor role and the key policies naming
-   it, and the project key;
-3. cdk import of the Users, Vault and Agent stacks with a resource mapping (user pool, vault
-   table, Memory): cdk keeps only the mapped resources in the template, the next deploy adds
-   the rest (aws-cdk-rfcs 0052, "Resource importing support").
-A stack that already exists is left alone. Resources are found by their project and env tags
-and checked to exist: the tagging index lists deleted resources for a while.
+  plan   make import-plan ENV=<env>, the account's admin profile: finds the retained resources
+         by their project and env tags (a search of the whole account, which the pipeline may
+         not do), checks they exist, and writes state/import/<env>.json: the keys by their
+         logical ids in the Keys stack, and the cdk import mapping of the Users, Vault and Agent
+         stacks (user pool and its groups, vault table, Memory). It changes nothing.
+  apply  make import ENV=<env>, the pipeline: reads the plan and imports, through the CDK
+         deploy role and the CloudFormation execution role:
+         1. the keys into PiiToken-<env>-Keys, an IMPORT change set; in the prod release stage
+            the key administrator does it instead (make keys, scripts/keys.py);
+         2. the Keys and Masking stacks deployed: the new interceptor role and the key policies
+            naming it, and the project key;
+         3. cdk import of the Users, Vault and Agent stacks with the plan's mapping: cdk keeps
+            only the mapped resources in the template (aws-cdk-rfcs 0052).
+         make deploy then adds the rest of each stack.
+
+The keys' import template carries a minimal policy (the key administrator): an import only
+reads the key, it writes no property, and the old interceptor role in the key's current policy
+is gone. The next deploy (make keys in prod) writes the full policy. A stack that already
+exists is left alone.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -23,7 +32,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.naming import PROJECT, Names, validate_env
+from infra.naming import BOOTSTRAP_QUALIFIER, KEY_ADMIN_ROLE, PROJECT, ROLE_PATH, Names
 from scripts.deploy import (
     ROOT,
     UNKNOWN_VERSION,
@@ -48,6 +57,10 @@ ARN_TYPES = {
     ("kms", "key"): "AWS::KMS::Key",
 }
 IMPORT_CHANGE_SET = "pii-token-import"
+
+
+def plan_path(env: str) -> Path:
+    return ROOT / "state" / "import" / f"{env}.json"
 
 
 def arn_type(arn: str) -> str | None:
@@ -150,41 +163,68 @@ def owners(n: Names, arn: str) -> str:
     return n.stack("Keys") if kind == "AWS::KMS::Key" else n.stack(CDK_IMPORTS[kind][0])
 
 
-def import_keys(session, n: Names, key_arns: list[str], keys_template: dict) -> None:
-    """An IMPORT change set of the keys into the Keys stack, under the logical ids of its
-    synthesized template. The template carries the key policy KMS holds now: the old
-    interceptor role is gone, and a policy naming it would not validate. The following deploy
-    of the Keys stack creates the new role and writes the policies again."""
-    kms, cfn = session.client("kms"), session.client("cloudformation")
-    stack = n.stack("Keys")
-    meta = [kms.describe_key(KeyId=a)["KeyMetadata"] for a in key_arns]
-    ids = key_logical_ids(keys_template)
+def make_plan(session, n: Names) -> dict:
+    """The import plan from what the account holds now (admin profile)."""
+    cfn = session.client("cloudformation")
+    left = [a for a in retained_resources(session, n.env) if not stack_exists(cfn, owners(n, a))]
+    with tempfile.TemporaryDirectory() as out:
+        synth(session, n, out, UNKNOWN_VERSION)
+        templates = {p.name.removesuffix(".template.json"): json.loads(p.read_text())
+                     for p in Path(out).glob("PiiToken-*.template.json")}  # fmt: skip
+    kms = session.client("kms")
+    meta = [kms.describe_key(KeyId=a)["KeyMetadata"]
+            for a in left if arn_type(a) == "AWS::KMS::Key"]  # fmt: skip
     found = key_imports([(m["KeyId"], m["KeySpec"], m.get("Description", "")) for m in meta])
-    logical = {ids[name]: key for name, key in found.items()}
+    ids = key_logical_ids(templates[n.stack("Keys")])
+    keys = {ids[name]: {"KeyId": key, "Hmac": name == "HmacKey"} for name, key in found.items()}
+    mappings = cdk_mappings(templates, left)
+    users = n.stack("Users")
+    pools = [m["UserPoolId"] for m in mappings.get(users, {}).values() if "UserPoolId" in m]
+    if pools:
+        groups = session.client("cognito-idp").list_groups(UserPoolId=pools[0])["Groups"]
+        mappings[users] |= group_mappings(
+            templates[users], pools[0], [g["GroupName"] for g in groups]
+        )
+    return {"env": n.env, "keys": keys, "stacks": mappings}
+
+
+def import_template(n: Names, keys: dict) -> dict:
+    """The keys with a minimal policy: the key administrator. An import writes no property."""
+    admin = f"arn:aws:iam::{n.account}:role{ROLE_PATH}{KEY_ADMIN_ROLE}"
+    policy = {"Version": "2012-10-17", "Statement": [{
+        "Sid": "KeyAdmin", "Effect": "Allow", "Principal": {"AWS": admin},
+        "Action": "kms:*", "Resource": "*"}]}  # fmt: skip
     resources = {}
-    for name, key in logical.items():
-        props = {"KeyPolicy": json.loads(kms.get_key_policy(KeyId=key)["Policy"])}
-        if name.startswith("HmacKey"):
+    for logical, key in keys.items():
+        props = {"KeyPolicy": policy}
+        if key["Hmac"]:
             props |= {"KeySpec": "HMAC_256", "KeyUsage": "GENERATE_VERIFY_MAC"}
-        resources[name] = {"Type": "AWS::KMS::Key", "DeletionPolicy": "Retain",
-                           "UpdateReplacePolicy": "Retain", "Properties": props}  # fmt: skip
-    print(f"--- {stack}: import {', '.join(f'{k} {v}' for k, v in logical.items())}")
+        resources[logical] = {"Type": "AWS::KMS::Key", "DeletionPolicy": "Retain",
+                              "UpdateReplacePolicy": "Retain", "Properties": props}  # fmt: skip
+    return {"AWSTemplateFormatVersion": "2010-09-09", "Resources": resources}
+
+
+def import_keys(cfn, n: Names, keys: dict, role_arn: str | None) -> None:
+    """An IMPORT change set of the keys into the Keys stack. role_arn: the CloudFormation
+    execution role (the pipeline, through the CDK deploy role); None: the caller's own
+    credentials (the key administrator, make keys)."""
+    stack = n.stack("Keys")
+    print(f"--- {stack}: import {', '.join(f'{k} {v["KeyId"]}' for k, v in keys.items())}")
     cfn.create_change_set(
         StackName=stack,
         ChangeSetName=IMPORT_CHANGE_SET,
         # An import may only add resources: no stack tags (the following deploy adds them).
         ChangeSetType="IMPORT",
-        TemplateBody=json.dumps(
-            {"AWSTemplateFormatVersion": "2010-09-09", "Resources": resources}
-        ),  # fmt: skip
+        TemplateBody=json.dumps(import_template(n, keys)),
         ResourcesToImport=[
             {
                 "ResourceType": "AWS::KMS::Key",
-                "LogicalResourceId": name,
-                "ResourceIdentifier": {"KeyId": key},
+                "LogicalResourceId": logical,
+                "ResourceIdentifier": {"KeyId": key["KeyId"]},
             }  # fmt: skip
-            for name, key in logical.items()
+            for logical, key in keys.items()
         ],
+        **({"RoleARN": role_arn} if role_arn else {}),
     )
     cfn.get_waiter("change_set_create_complete").wait(
         StackName=stack, ChangeSetName=IMPORT_CHANGE_SET, WaiterConfig={"Delay": 5}
@@ -195,43 +235,75 @@ def import_keys(session, n: Names, key_arns: list[str], keys_template: dict) -> 
     )
 
 
-def main() -> int:
-    validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    _, n = environment(session)
+def cdk_role(n: Names, role: str) -> str:
+    return (f"arn:aws:iam::{n.account}:role/cdk-{BOOTSTRAP_QUALIFIER}-{role}-role-"
+            f"{n.account}-{n.region}")  # fmt: skip
+
+
+def deploy_role_session(session, n: Names):
+    """The CDK deploy role, as cdk itself assumes it: the pipeline creates change sets only
+    through it (infra/bootstrap_template.py)."""
+    creds = session.client("sts").assume_role(
+        RoleArn=cdk_role(n, "deploy"), RoleSessionName="pii-token-import"
+    )["Credentials"]
+    return boto3.Session(
+        aws_access_key_id=creds["AccessKeyId"],
+        aws_secret_access_key=creds["SecretAccessKey"],
+        aws_session_token=creds["SessionToken"],
+        region_name=n.region,
+    )
+
+
+def read_plan(env: str) -> dict:
+    path = plan_path(env)
+    if not path.exists():
+        raise SystemExit(f"{path.relative_to(ROOT)} is missing: make import-plan ENV={env} first")
+    return json.loads(path.read_text())
+
+
+def apply(session, n: Names) -> None:
+    plan = read_plan(n.env)
     cfn = session.client("cloudformation")
-    left = [a for a in retained_resources(session, n.env) if not stack_exists(cfn, owners(n, a))]
-    if not left:
-        print("import: no retained data without its stack; nothing to do")
-        return 0
-    print("import: adopts " + ", ".join(left))
-    keys = [a for a in left if arn_type(a) == "AWS::KMS::Key"]
-    if keys:
-        with tempfile.TemporaryDirectory() as out:
-            synth(session, n, out, UNKNOWN_VERSION)
-            keys_template = json.loads((Path(out) / f"{n.stack('Keys')}.template.json").read_text())
-        import_keys(session, n, keys, keys_template)
+    keys_stack = n.stack("Keys")
+    if plan["keys"] and not stack_exists(cfn, keys_stack):
+        if n.release_stage == "prod":
+            raise SystemExit(f"the keys of {n.env} are the key administrator's: make keys "
+                             f"ENV={n.env} imports them, then make import again")  # fmt: skip
+        deploy_cfn = deploy_role_session(session, n).client("cloudformation")
+        import_keys(deploy_cfn, n, plan["keys"], cdk_role(n, "cfn-exec"))
     # The Keys stack (the new interceptor role, the key policies naming it) and Masking (the
     # project key) before any cdk import; stacks without changes are left as they are.
     deploy(session, ["Keys", "Masking"], require_approval="never")
+    stacks = {s: m for s, m in plan["stacks"].items() if not stack_exists(cfn, s)}
+    if not stacks:
+        print("import: the data stacks exist; nothing to import")
+        return
     with tempfile.TemporaryDirectory() as out:
         synth(session, n, out, guardrail_version(cfn, n))
-        templates = {p.name.removesuffix(".template.json"): json.loads(p.read_text())
-                     for p in Path(out).glob("PiiToken-*.template.json")}  # fmt: skip
-        mappings = cdk_mappings(templates, left)
-        users = n.stack("Users")
-        pools = [m["UserPoolId"] for m in mappings.get(users, {}).values() if "UserPoolId" in m]
-        if pools:
-            groups = session.client("cognito-idp").list_groups(UserPoolId=pools[0])["Groups"]
-            names = [g["GroupName"] for g in groups]
-            mappings[users] |= group_mappings(templates[users], pools[0], names)
-        for stack, mapping in mappings.items():
+        for stack, mapping in stacks.items():
             print(f"--- {stack}: import {mapping}")
             path = Path(out) / f"{stack}.mapping.json"
             path.write_text(json.dumps(mapping))
             run(["cdk", "import", stack, "--app", out, "--resource-mapping", str(path),
                  "--no-notices", "--change-set-name", IMPORT_CHANGE_SET], cwd=ROOT)  # fmt: skip
     print(f"import: done; run make deploy ENV={n.env} to add the rest of each stack")
+
+
+def main(argv: list[str] | None = None) -> int:
+    (command,) = argv or sys.argv[1:]
+    session = boto3.Session()
+    _, n = environment(session)
+    if command == "plan":
+        plan = make_plan(session, n)
+        path = plan_path(n.env)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(plan, indent=2) + "\n")
+        print(f"import-plan: {len(plan['keys'])} keys, stacks {sorted(plan['stacks'])}; "
+              f"written to {path.relative_to(ROOT)}")  # fmt: skip
+    elif command == "apply":
+        apply(session, n)
+    else:
+        raise SystemExit(f"unknown command {command}")
     return 0
 
 

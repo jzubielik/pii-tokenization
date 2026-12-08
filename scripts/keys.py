@@ -66,7 +66,7 @@ def keys_template(n) -> str:
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
-             "-c", f"loginSuffix={n.login_suffix}",
+             "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",
              "-c", f"modelRoute={json.dumps(PLACEHOLDER_ROUTE)}",
              "-c", "guardrailVersion=unused"], cwd=ROOT)  # fmt: skip
         return (Path(out) / f"{n.stack('Keys')}.template.json").read_text()
@@ -177,6 +177,19 @@ def destroy(session, n) -> None:
     print("keys-destroy: done")
 
 
+def adopt_retained_keys(cfn, n) -> None:
+    """A rebuild: the Keys stack is gone and make import-plan found its retained keys. They are
+    imported into a new Keys stack first; the change set that follows writes their policies."""
+    from scripts.adopt import import_keys, plan_path
+
+    path = plan_path(n.env)
+    if stack_exists(cfn, n.stack("Keys")) or not path.exists():
+        return
+    keys = json.loads(path.read_text())["keys"]
+    if keys:
+        import_keys(cfn, n, keys, role_arn=None)
+
+
 def main(argv: list[str] | None = None) -> int:
     (command,) = argv or sys.argv[1:] or ["deploy"]
     session = boto3.Session()
@@ -189,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     cfn = session.client("cloudformation")
     stack = n.stack("Keys")
     print(f"keys: {stack} as {KEY_ADMIN_ROLE}, no service role")
+    adopt_retained_keys(cfn, n)
     template = keys_template(n)
     cfn.create_change_set(
         StackName=stack,

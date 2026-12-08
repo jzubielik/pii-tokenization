@@ -72,9 +72,11 @@ def test_without_a_terminal_and_without_confirm_nothing_is_confirmed():
     assert confirmed("pii-token-ci1", "", interactive=False) == ""
 
 
-def test_prod_leaves_the_keys_stack_to_the_key_administrator():
+def test_a_prod_account_leaves_the_keys_stack_to_the_key_administrator(monkeypatch):
+    monkeypatch.setenv("BOOTSTRAP_RELEASE_STAGE", "prod")
     assert "PiiToken-prod-Keys" not in targets("prod", "")
     assert targets("prod", "")[-1] == "PiiToken-prod-Masking"
     with pytest.raises(SystemExit):
         targets("prod", "Keys")
-    assert targets("dev", "")[-1] == "PiiToken-dev-Keys"
+    monkeypatch.setenv("BOOTSTRAP_RELEASE_STAGE", "test")
+    assert targets("prod", "")[-1] == "PiiToken-prod-Keys"

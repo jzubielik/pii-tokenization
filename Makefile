@@ -38,8 +38,13 @@ $(foreach v,$(ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
 $(foreach v,$(ACCOUNT_VARS),$(if $(and $(ACCOUNT),$(filter file,$(origin $(v)_$(ACCOUNT)))),\
 	$(eval $(v) := $$($(v)_$(ACCOUNT)))))
 ACCOUNT_TARGETS := preflight bootstrap account-observability unbootstrap verify-unbootstrapped
-# Environment targets a person runs with the admin profile (they list the whole account).
-ADMIN_TARGETS := $(ACCOUNT_TARGETS) verify-destroyed
+# Environment targets a person runs, with the admin profile: they create users, read Memory,
+# logs, keys and roles, or search the whole account, none of which the pipeline may do. The
+# pipeline profile is the default only for deploy, destroy, import and smoke-interceptor.
+ADMIN_TARGETS := $(ACCOUNT_TARGETS) verify-destroyed import-plan users login refresh-login \
+	run run-direct mcp verify-free-text verify-regex-engines verify-gateway-logs verify-client-id \
+	verify-policy-order verify-read-access verify-model-log verify-key verify-kms-deny \
+	verify-span-values probe-patterns observability whoami model-route
 ifeq ($(filter command line,$(origin PROFILE)),)
 PROFILE := $(strip $(if $(filter $(ADMIN_TARGETS),$(MAKECMDGOALS)),$(ADMIN_PROFILE),\
 	$(if $(filter keys keys-destroy,$(MAKECMDGOALS)),$(KEY_ADMIN_PROFILE),$(PIPELINE_PROFILE))))
@@ -52,8 +57,8 @@ require_config = $(if $(SHELL_CONFIG),$(error $(SHELL_CONFIG) set only in your s
 	environment; '$@' takes them only from the make command line or local.mk))\
 	$(if $(SHARED_CONFIG),$(error $(SHARED_CONFIG) in local.mk without an account or \
 	environment: write them per account or environment (local.mk.example)))\
-	$(foreach v,ACCOUNT_ID REGION PROFILE,$(if $($(v)),,$(error $(v) for account '$(ACCOUNT)' \
-	is missing for '$@': see local.mk.example)))
+	$(foreach v,ACCOUNT_ID REGION PROFILE BOOTSTRAP_RELEASE_STAGE,$(if $($(v)),,$(error $(v) for \
+	account '$(ACCOUNT)' is missing for '$@': see local.mk.example)))
 require_env = $(if $(filter environment%,$(ENV_ORIGIN)),$(error ENV comes from your shell \
 	environment; '$@' accepts ENV only on the make command line, e.g. make $@ ENV=dev))\
 	$(if $(ENV),,$(error ENV is required for '$@', e.g. make $@ ENV=dev))\
@@ -91,15 +96,16 @@ AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DO
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 
 # Context of the CDK app (infra/app.py).
-cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 'modelRoute=$(5)'
+cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 'modelRoute=$(5)' \
+	-c releaseStage=$(6)
 # `make synth` checks the templates without an account or a Region: placeholder values that
 # only pass the naming rules; a deploy passes REGION and the route found there.
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
-CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE)) \
+CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),test) \
 	-c guardrailVersion=1
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap deploy keys keys-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import
+	preflight bootstrap unbootstrap deploy keys keys-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -271,11 +277,19 @@ destroy:
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy
 
-# Adopts the data an earlier destroy retained into new stacks (scripts/adopt.py); make deploy
-# then adds the rest. deploy refuses to create a stack while its retained data is left over.
+# Rebuilding an environment whose data an earlier destroy retained (scripts/adopt.py):
+# make import-plan (admin profile: finds the data by tag, writes state/import/<env>.json),
+# make keys in the prod release stage (imports the keys), make import (the pipeline: imports by
+# the plan), then make deploy adds the rest.
+import-plan: build/agent/main.py
+	$(require_env)
+	@mkdir -p state
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/state:/work/state $(IMAGE) \
+		python -m scripts.adopt plan
+
 import: build/agent/main.py
 	$(require_env)
-	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.adopt
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.adopt apply
 
 # One tool call through the gateway as USER with TOKEN=<exchanged|login|none> and TOOL
 # (scripts/mcp_call.py); ARGS='<json>' overrides the arguments. The saved login is refreshed on

@@ -72,3 +72,30 @@ def test_a_group_missing_from_the_pool_is_left_to_deploy():
     users = {"Resources": {"G": {"Type": "AWS::Cognito::UserPoolGroup",
                                  "Properties": {"GroupName": "adjusters"}}}}  # fmt: skip
     assert group_mappings(users, "us-east-2_AbCdEf123", []) == {}
+
+
+def test_key_import_template_names_only_the_key_administrator():
+    from infra.naming import names
+    from scripts.adopt import import_template
+
+    n = names("dev", "111122223333", "us-east-2", "abcdef12", "test")
+    keys = {"VaultKey1": {"KeyId": "k1", "Hmac": False}, "HmacKey2": {"KeyId": "k2", "Hmac": True}}
+    t = import_template(n, keys)["Resources"]
+    for r in t.values():
+        assert (r["DeletionPolicy"], r["UpdateReplacePolicy"]) == ("Retain", "Retain")
+        (st,) = r["Properties"]["KeyPolicy"]["Statement"]
+        assert st["Principal"] == {
+            "AWS": "arn:aws:iam::111122223333:role/pii-token/pii-token-key-admin"
+        }
+    assert t["HmacKey2"]["Properties"]["KeySpec"] == "HMAC_256"
+    assert "KeySpec" not in t["VaultKey1"]["Properties"]
+
+
+def test_import_without_a_plan_stops(tmp_path, monkeypatch):
+    import pytest
+
+    from scripts import adopt
+
+    monkeypatch.setattr(adopt, "ROOT", tmp_path)
+    with pytest.raises(SystemExit, match="make import-plan"):
+        adopt.read_plan("dev")

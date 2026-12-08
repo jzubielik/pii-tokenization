@@ -33,7 +33,7 @@ from pathlib import Path
 
 import yaml
 
-from infra.naming import PIPELINE_ROLES, ROLE_PATH
+from infra.naming import PIPELINE_ROLES, RELEASE_STAGES, ROLE_PATH
 
 # The template of the CDK CLI installed in the tools image (Dockerfile).
 STOCK = Path("/usr/local/lib/node_modules/aws-cdk/lib/api/bootstrap/bootstrap-template.yaml")
@@ -46,7 +46,6 @@ RESTRICTED_ROLES = (
 # The environments' stacks PiiToken-<env>-<Part>; not PiiTokenToolkit, not pii-token-*.
 STACKS = "PiiToken-*/*"
 KEY_STACKS = "PiiToken-*-Keys/*"
-RELEASE_STAGES = ("test", "prod")
 # Every CloudFormation write the stock deploy role allows (DeployPermissions, CliPermissions,
 # Refactor); all authorize on the stack (Service Authorization Reference, CloudFormation).
 STACK_WRITES = [
