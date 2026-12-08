@@ -45,6 +45,13 @@ EXECUTION_POLICIES = (
 )
 BOUNDARY_POLICY_PREFIX = "PiiTokenCdkPermissionsBoundary-"
 ROLE_PATH = f"/{PREFIX}/"
+# Account roles and boundary (infra/bootstrap/account.yaml), made by make bootstrap.
+ACCOUNT_ROLES_STACK = f"{PREFIX}-account"
+BOUNDARY_POLICY = "PiiTokenCdkPermissionsBoundary"
+KEY_ADMIN_ROLE = f"{PREFIX}-key-admin"
+# The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
+PIPELINE_POLICY = "PiiTokenPipeline"
+PIPELINE_ROLES = (f"{PREFIX}-pipeline-github", f"{PREFIX}-pipeline-sso")
 BOOTSTRAP_PARAMETER = f"/cdk-bootstrap/{BOOTSTRAP_QUALIFIER}/version"
 # Account layer (scripts/account_observability.py): one per account and Region, no environment,
 # because the model invocation log it serves is a single account setting.

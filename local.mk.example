@@ -1,10 +1,12 @@
 # Copy to local.mk (gitignored) and fill in. Targets that touch AWS read these; ENV is given
 # on the command line only: make whoami ENV=dev
-PROFILE = <aws-cli-profile>
-REGION = <aws-region, e.g. us-east-2>
-# One pair per environment. The suffix: openssl rand -hex 4 (once; it ends the public login
-# domain, so the account id is not in it).
+# Every setting is per environment; one block per environment, nothing shared.
+PROFILE_dev = <aws-cli-profile>
+REGION_dev = <aws-region, e.g. us-east-2>
 ACCOUNT_dev = <12-digit-account-id>
+# The end of the public login domain (so the account id is not in it): openssl rand -hex 4, once.
 LOGIN_SUFFIX_dev = <8-hex-characters>
+# The release stage the account serves, read by make bootstrap: test or prod.
+BOOTSTRAP_RELEASE_STAGE_dev = test
 # Optional: how many days Memory keeps session events (7 by default).
 # MEMORY_EXPIRY_DAYS_dev = 7

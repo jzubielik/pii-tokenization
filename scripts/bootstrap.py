@@ -3,11 +3,14 @@
   preflight    read-only: the account settings that make account-observability changes and
                make unbootstrap restores, written once to state/account/preflight.json (a later
                run would record this project's own settings as the previous state)
-  bootstrap    stack pii-token-cdk-policies (execution policies), then cdk bootstrap with the
-               qualifier piitoken, stack PiiTokenToolkit, the narrowed template
-               (infra/bootstrap_template.py) and those policies instead of AdministratorAccess
+  bootstrap    stack pii-token-cdk-policies (execution policies), stack pii-token-account
+               (boundary, pii-token-key-admin, pii-token-pipeline-sso), then cdk
+               bootstrap with the qualifier piitoken, stack PiiTokenToolkit, the narrowed
+               template (infra/bootstrap_template.py) and those policies instead of
+               AdministratorAccess
   unbootstrap  restore the account settings and delete pii-token-account-observability, then
-               PiiTokenToolkit, its retained assets bucket and pii-token-cdk-policies, once no
+               PiiTokenToolkit, its retained assets bucket, pii-token-account and
+               pii-token-cdk-policies, once no
                environment of the project is left in the Region
 
 The bootstrap is per account and Region, shared by every environment. Profile and Region come
@@ -27,11 +30,14 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.bootstrap_template import trusted_patterns
+from infra.bootstrap_template import derive_patterns, trusted_patterns
 from infra.naming import (
+    ACCOUNT_ROLES_STACK,
     BOOTSTRAP_PARAMETER,
     BOOTSTRAP_QUALIFIER,
     EXECUTION_POLICIES,
+    KEY_ADMIN_ROLE,
+    PIPELINE_ROLES,
     POLICIES_STACK,
     PROJECT,
     TOOLKIT_STACK,
@@ -40,6 +46,7 @@ from infra.naming import (
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICIES_TEMPLATE = ROOT / "infra/bootstrap/execution-policies.yaml"
+ACCOUNT_TEMPLATE = ROOT / "infra/bootstrap/account.yaml"
 # Log groups that AgentCore observability (Transaction Search) creates or uses account-wide.
 SHARED_LOG_GROUPS = ("aws/spans", "/aws/application-signals/data")
 LIVE = [
@@ -97,17 +104,27 @@ def bootstrap(session, me: dict, region: str) -> None:
     policy_arns = ",".join(
         f"arn:{partition}:iam::{me['Account']}:policy/{name}" for name in EXECUTION_POLICIES
     )
-    print(f"bootstrap: {POLICIES_STACK} ({', '.join(EXECUTION_POLICIES)}), then {TOOLKIT_STACK}")
+    print(f"bootstrap: {POLICIES_STACK} ({', '.join(EXECUTION_POLICIES)}), "
+          f"{ACCOUNT_ROLES_STACK}, then {TOOLKIT_STACK}")  # fmt: skip
     print(f"    qualifier {BOOTSTRAP_QUALIFIER}, Region {region}, no AdministratorAccess")
-    ci_role = os.environ.get("CI_ROLE", "")
-    print(f"    deploy roles trust only: {', '.join(trusted_patterns(me['Arn'], ci_role))}")
+    print(f"    CDK roles trust only: {', '.join(trusted_patterns(me['Arn']))}")
+    callers = ",".join(derive_patterns(me["Arn"]))
+    print(f"    {KEY_ADMIN_ROLE} and {PIPELINE_ROLES[1]} trust only: {callers}")
+    stage = os.environ["BOOTSTRAP_RELEASE_STAGE"]
+    keys = "deployed by make keys only" if stage == "prod" else "deployed by the pipeline"
+    print(f"    release stage {stage}: key stacks {keys}")
     with tempfile.TemporaryDirectory() as tmp:
         template = Path(tmp) / "bootstrap-template.json"
-        if write_template(["--caller-arn", me["Arn"], "--ci-role", ci_role, str(template)]) != 0:
+        args = ["--caller-arn", me["Arn"], "--release-stage", stage, str(template)]
+        if write_template(args) != 0:
             raise SystemExit("could not write the bootstrap template (see above)")
         run(["aws", "cloudformation", "deploy", "--stack-name", POLICIES_STACK,
              "--template-file", str(POLICIES_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}"])  # fmt: skip
+        run(["aws", "cloudformation", "deploy", "--stack-name", ACCOUNT_ROLES_STACK,
+             "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
+             "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
+             "--parameter-overrides", f"BootstrapPrincipals={callers}"])  # fmt: skip
         run(["cdk", "bootstrap", f"aws://{me['Account']}/{region}", "--no-notices",
              "--qualifier", BOOTSTRAP_QUALIFIER, "--toolkit-stack-name", TOOLKIT_STACK,
              "--template", str(template), "--bootstrap-kms-key-id", "AWS_MANAGED_KEY",
@@ -183,8 +200,9 @@ def unbootstrap(session) -> None:
     if bucket:
         print(f"--- assets bucket retained by the stack: emptying and deleting {bucket}")
         empty_bucket(session, bucket)
-    if session_status(session, POLICIES_STACK) != "absent":
-        delete_stack(session, POLICIES_STACK)
+    for stack in (ACCOUNT_ROLES_STACK, POLICIES_STACK):
+        if session_status(session, stack) != "absent":
+            delete_stack(session, stack)
     print("unbootstrap: done; make bootstrap ENV=<env> sets it up again")
 
 

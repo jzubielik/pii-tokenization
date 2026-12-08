@@ -1,0 +1,246 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# pii-token-account. Deployed by make bootstrap with the caller's own credentials, once per
+# account; deleted by make unbootstrap. Three things that no pipeline may create for itself:
+# - PiiTokenCdkPermissionsBoundary, the permissions boundary of every IAM role of every
+#   environment. One per account: a pipeline creates environments (pr-<n>) without touching IAM,
+#   so the boundary exists before them. It scopes to this project's names, not to one
+#   environment: environments of one account are separated by their roles' own policies;
+#   production is separated by its own account.
+# - pii-token-key-admin, the administrator named in the key policies. Trusted only by the
+#   principals of make bootstrap; it needs no identity policy for the keys (their key policies
+#   name it), only the account-wide listings.
+# - PiiTokenPipeline and pii-token-pipeline-sso: the pipeline's permissions (assume the CDK
+#   roles, whose trust names only the pipeline roles, infra/bootstrap_template.py; the
+#   environments' stacks); no IAM, no key administration. -sso is for the principals of make
+#   bootstrap, so a laptop deploys exactly as the pipeline. pii-token-pipeline-github (GitHub
+#   OIDC, same policy) is added when the repository is connected.
+# Ids of AgentCore resources are <name>-<10 characters>. Region parts are wildcards: a managed
+# policy is account-wide (IAM is global). Names: infra/naming.py.
+Description: pii-tokenization account roles and permissions boundary
+
+Parameters:
+  BootstrapPrincipals:
+    Type: CommaDelimitedList
+    Description: ARN patterns of the principals of make bootstrap (bootstrap_template.derive_patterns)
+
+Resources:
+  PermissionsBoundaryPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: PiiTokenCdkPermissionsBoundary
+      Description: Boundary for every IAM role of pii-tokenization (run-time needs only)
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RuntimeLogs
+            # The Runtime writes its own log group; the readers and the auditor read it.
+            Effect: Allow
+            Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
+                     logs:PutResourcePolicy, logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_*_agent-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_*_agent-*:log-stream:*
+          - Sid: ProjectLogs
+            # Regex probe, the two functions and the gateway's application log group: written
+            # by their roles, read by the readers. The model invocation log is shared by every
+            # environment (account layer); the auditor of each environment reads it.
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
+                     logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/pii-token-*
+          - Sid: DescribeLogGroups
+            # Lists log group names; the action cannot be limited to one group.
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
+          - Sid: AgentPackage
+            # The Runtime reads its code package from this project's assets bucket.
+            Effect: Allow
+            Action: [s3:GetObject, s3:GetObjectVersion, s3:GetBucketLocation, s3:ListBucket]
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*
+              - !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*/*
+          - Sid: Model
+            # Any model or inference profile: the Runtime role's own policy names the route.
+            Effect: Allow
+            Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+              - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
+          - Sid: Guardrail
+            # A guardrail ARN ends in a generated id, not the name: the role policies name it.
+            Effect: Allow
+            Action: bedrock:ApplyGuardrail
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+          - Sid: Memory
+            Effect: Allow
+            Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:GetEvent, bedrock-agentcore:ListEvents,
+                     bedrock-agentcore:ListActors, bedrock-agentcore:ListSessions]
+            Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/pii_token_*_memory-*
+          - Sid: WorkloadIdentityTokens
+            # The Runtime's and the gateway's identities; the gateway also takes the exchange
+            # provider's token for the call to the Runtime.
+            Effect: Allow
+            Action: [bedrock-agentcore:GetWorkloadAccessToken, bedrock-agentcore:GetWorkloadAccessTokenForJWT,
+                     bedrock-agentcore:GetWorkloadAccessTokenForUserId, bedrock-agentcore:GetResourceOauth2Token]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default/workload-identity/pii_token_*_agent-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:workload-identity-directory/default/workload-identity/pii-token-*-gateway-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/pii-token-*-exchange
+          - Sid: ExchangeSecret
+            # The confidential client's secret: the gateway (exchange) and the tester role.
+            Effect: Allow
+            Action: [secretsmanager:GetSecretValue, secretsmanager:DescribeSecret]
+            Resource: !Sub arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:pii-token/*/exchange-client-*
+          - Sid: GatewayToRuntime
+            Effect: Allow
+            Action: bedrock-agentcore:InvokeAgentRuntime
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:runtime/pii_token_*_agent-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:runtime/pii_token_*_agent-*/runtime-endpoint/*
+          - Sid: GatewayToFunctions
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-*
+          - Sid: GatewayPolicyEngine
+            Effect: Allow
+            Action: [bedrock-agentcore:GetPolicyEngine, bedrock-agentcore:AuthorizeAction,
+                     bedrock-agentcore:PartiallyAuthorizeActions]
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:policy-engine/pii_token_*_policy-*
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/pii-token-*-gateway-*
+          - Sid: Vault
+            Effect: Allow
+            Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem]
+            Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+          - Sid: DataKeys
+            # The keys of the environments (infra/stacks/encryption.py); each role's own policy
+            # names its environment and narrows the service with kms:ViaService. Key ids are
+            # generated: key/* by the project tag.
+            Effect: Allow
+            Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
+                     kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey, kms:CreateGrant]
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: HmacKey
+            Effect: Allow
+            Action: kms:GenerateMac
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: Deployments
+            # CodeDeploy's role (VaultStack._deploy_role) shifts the functions' alias "live" and
+            # reads their error alarms.
+            Effect: Allow
+            Action: [lambda:GetAlias, lambda:UpdateAlias, lambda:GetProvisionedConcurrencyConfig]
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-*
+          - Sid: DeploymentAlarms
+            # CodeDeploy calls DescribeAlarms without alarm names: authorized on alarm:*.
+            Effect: Allow
+            Action: cloudwatch:DescribeAlarms
+            Resource: !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:*
+          - Sid: Traces
+            Effect: Allow
+            Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]
+            Resource: "*"
+          - Sid: Metrics
+            Effect: Allow
+            Action: cloudwatch:PutMetricData
+            Resource: "*"
+            Condition:
+              StringEquals:
+                cloudwatch:namespace: bedrock-agentcore
+          - Sid: DenyAccountAndIdentityChanges
+            Effect: Deny
+            Action: ["iam:*", "organizations:*", "account:*", "sso:*", "sso-directory:*", "identitystore:*",
+                     sts:AssumeRole, sts:AssumeRoleWithWebIdentity, sts:AssumeRoleWithSAML]
+            Resource: "*"
+
+  KeyAdminRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: pii-token-key-admin
+      Path: /pii-token/
+      Description: Administrator in the key policies of pii-tokenization; no cryptographic operation
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Ref BootstrapPrincipals
+      Policies:
+        - PolicyName: list-keys
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Listings
+                # Account-wide listings: no key ARN to scope to.
+                Effect: Allow
+                Action: [kms:ListKeys, kms:ListAliases]
+                Resource: "*"
+
+  PipelinePolicy:
+    # The one policy of both pipeline roles: a person deploys with exactly what the pipeline has.
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: PiiTokenPipeline
+      Description: Deploy pii-tokenization through the CDK roles; no IAM, no key administration
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CdkRoles
+            # Deploy and publishing roles of the bootstrap (qualifier piitoken).
+            Effect: Allow
+            Action: sts:AssumeRole
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-piitoken-*
+          - Sid: EnvironmentStacks
+            # The scripts' own calls on the environments' stacks (scripts/deploy.py, destroy.py);
+            # CloudFormation runs them as the stack's execution role.
+            Effect: Allow
+            Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents,
+                     cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet,
+                     cloudformation:DeleteChangeSet, cloudformation:DeleteStack]
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*/*
+          - Sid: ListStacks
+            # Account-wide listing: no stack ARN to scope to.
+            Effect: Allow
+            Action: cloudformation:ListStacks
+            Resource: "*"
+
+  PipelineSsoRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: pii-token-pipeline-sso
+      Path: /pii-token/
+      Description: The pipeline's permissions for a person (principals of make bootstrap)
+      MaxSessionDuration: 3600
+      ManagedPolicyArns: [!Ref PipelinePolicy]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Ref BootstrapPrincipals
+
+Outputs:
+  PermissionsBoundaryArn:
+    Value: !Ref PermissionsBoundaryPolicy
+  KeyAdminRoleArn:
+    Value: !GetAtt KeyAdminRole.Arn

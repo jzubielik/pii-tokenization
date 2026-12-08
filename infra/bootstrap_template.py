@@ -1,18 +1,25 @@
-"""Write the CDK bootstrap template with the deploy-side roles trusting only the deployer.
+"""Write the CDK bootstrap template with the deploy-side roles trusting only the pipeline.
 
 The stock template (the installed CDK CLI's bootstrap-template.yaml) lets every principal of
 the account assume cdk-<qualifier>-deploy-role, -file-publishing-role, -image-publishing-role
 and -lookup-role (Principal: the account; IAM policies of the caller decide). This script
-copies it and narrows those four trust policies to principals whose ARN matches the caller of
-`make bootstrap` (aws:PrincipalArn, ArnLike), and drops the cross-account trust statements.
+copies it and:
+- narrows those four trust policies to the pipeline roles pii-token-pipeline-github and
+  pii-token-pipeline-sso (aws:PrincipalArn, ArnLike; infra/bootstrap/account.yaml), and drops
+  the cross-account trust statements: a person deploys exactly as the pipeline does;
+- keeps the deploy role off other applications' stacks: CloudFormation writes (import and
+  refactor included) only on PiiToken-*; with --release-stage prod also off PiiToken-*-Keys,
+  which the key administrator deploys (make keys);
+- removes ReadOnlyAccess from the lookup role (the app makes no lookups).
 make bootstrap passes the result to cdk bootstrap --template.
 
-    python -m infra.bootstrap_template --caller-arn <sts arn> OUT
+    python -m infra.bootstrap_template --caller-arn <sts arn> --release-stage test|prod OUT
 
-The patterns are derived from the caller: an IAM Identity Center role
-(AWSReservedSSO_<PermissionSet>_<16 hex>) gives every role of that permission set, under
-aws-reserved/sso.amazonaws.com/ with and without a region segment; another assumed role gives
-that role (path /); an IAM user gives that user. The patterns are printed on stdout.
+derive_patterns gives the principals of make bootstrap, trusted by pii-token-pipeline-sso and
+pii-token-key-admin: an IAM Identity Center role (AWSReservedSSO_<PermissionSet>_<16 hex>)
+gives every role of that permission set, under aws-reserved/sso.amazonaws.com/ with and
+without a region segment; another assumed role gives that role (path /); an IAM user gives
+that user. The trusted pipeline roles are printed on stdout.
 """
 
 from __future__ import annotations
@@ -26,6 +33,8 @@ from pathlib import Path
 
 import yaml
 
+from infra.naming import PIPELINE_ROLES, ROLE_PATH
+
 # The template of the CDK CLI installed in the tools image (Dockerfile).
 STOCK = Path("/usr/local/lib/node_modules/aws-cdk/lib/api/bootstrap/bootstrap-template.yaml")
 RESTRICTED_ROLES = (
@@ -34,6 +43,25 @@ RESTRICTED_ROLES = (
     "ImagePublishingRole",
     "LookupRole",
 )
+# The environments' stacks PiiToken-<env>-<Part>; not PiiTokenToolkit, not pii-token-*.
+STACKS = "PiiToken-*/*"
+KEY_STACKS = "PiiToken-*-Keys/*"
+RELEASE_STAGES = ("test", "prod")
+# Every CloudFormation write the stock deploy role allows (DeployPermissions, CliPermissions,
+# Refactor); all authorize on the stack (Service Authorization Reference, CloudFormation).
+STACK_WRITES = [
+    "cloudformation:CreateStackRefactor",
+    "cloudformation:ExecuteStackRefactor",
+    "cloudformation:CreateChangeSet",
+    "cloudformation:DeleteChangeSet",
+    "cloudformation:ExecuteChangeSet",
+    "cloudformation:CreateStack",
+    "cloudformation:UpdateStack",
+    "cloudformation:RollbackStack",
+    "cloudformation:ContinueUpdateRollback",
+    "cloudformation:DeleteStack",
+    "cloudformation:UpdateTerminationProtection",
+]
 ACCOUNT = {"Ref": "AWS::AccountId"}
 NO_VALUE = {"Ref": "AWS::NoValue"}
 
@@ -60,16 +88,55 @@ def derive_patterns(caller_arn: str) -> list[str]:
     )
 
 
-def trusted_patterns(caller_arn: str, ci_role_arn: str) -> list[str]:
-    """The caller's patterns plus, when given, one CI role of the same account (CI_ROLE): the
-    deploy roles trust the pipeline's role without it bootstrapping."""
-    patterns = derive_patterns(caller_arn)
-    if not ci_role_arn:
-        return patterns
-    account = caller_arn.split(":")[4]
-    if not re.fullmatch(rf"arn:aws[a-z-]*:iam::{account}:role/[\w+=,.@/-]+", ci_role_arn):
-        raise ValueError(f"CI_ROLE must be one IAM role ARN of account {account}: {ci_role_arn}")
-    return [*patterns, ci_role_arn]
+def trusted_patterns(caller_arn: str) -> list[str]:
+    """The pipeline roles of the caller's account (infra/bootstrap/account.yaml): a person
+    deploys through pii-token-pipeline-sso, as the pipeline does through -github. An ARN of a
+    role that does not exist (yet) matches no principal."""
+    partition, account = caller_arn.split(":")[1], caller_arn.split(":")[4]
+    return [f"arn:{partition}:iam::{account}:role{ROLE_PATH}{name}" for name in PIPELINE_ROLES]
+
+
+def _stack_arn(pattern: str) -> dict:
+    return {
+        "Fn::Sub": f"arn:${{AWS::Partition}}:cloudformation:*:${{AWS::AccountId}}:stack/{pattern}"
+    }
+
+
+def deploy_role_denies(release_stage: str) -> list[dict]:
+    """Writes (import and refactor included) only on the environments' stacks; on a prod
+    account not on their key stacks either, which make keys deploys."""
+    denies = [
+        {
+            "Sid": "DenyOtherStacks",
+            "Effect": "Deny",
+            "Action": STACK_WRITES,
+            "NotResource": _stack_arn(STACKS),
+        }
+    ]
+    if release_stage == "prod":
+        denies.append(
+            {
+                "Sid": "DenyKeyStacks",
+                "Effect": "Deny",
+                "Action": STACK_WRITES,
+                "Resource": _stack_arn(KEY_STACKS),
+            }
+        )
+    return denies
+
+
+def narrow_policies(template: dict, release_stage: str) -> dict:
+    """Deploy role: Deny statements added (deploy_role_denies). Lookup role: no
+    ReadOnlyAccess (the app makes no lookups), so it can read nothing."""
+    if release_stage not in RELEASE_STAGES:
+        raise ValueError(f"release stage must be one of {RELEASE_STAGES}: {release_stage!r}")
+    out = copy.deepcopy(template)
+    deploy = out["Resources"]["DeploymentActionRole"]["Properties"]
+    (default,) = deploy["Policies"]
+    default["PolicyDocument"]["Statement"].extend(deploy_role_denies(release_stage))
+    lookup = out["Resources"]["LookupRole"]["Properties"]
+    lookup.pop("ManagedPolicyArns", None)
+    return out
 
 
 def _restrict(condition, pattern):
@@ -105,15 +172,15 @@ def restrict_template(template: dict, pattern) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--caller-arn", required=True)
-    parser.add_argument("--ci-role", default="")
+    parser.add_argument("--release-stage", required=True, choices=RELEASE_STAGES)
     parser.add_argument("--stock", type=Path, default=STOCK)
     parser.add_argument("out", type=Path)
     args = parser.parse_args(argv)
     try:
-        patterns = trusted_patterns(args.caller_arn, args.ci_role)
+        patterns = trusted_patterns(args.caller_arn)
         template = yaml.safe_load(args.stock.read_text())
-        trusted = patterns[0] if len(patterns) == 1 else patterns
-        args.out.write_text(json.dumps(restrict_template(template, trusted), indent=1))
+        narrowed = narrow_policies(restrict_template(template, patterns), args.release_stage)
+        args.out.write_text(json.dumps(narrowed, indent=1))
     except (ValueError, OSError, KeyError) as e:
         print(f"bootstrap_template: {e}", file=sys.stderr)
         return 2

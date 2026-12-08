@@ -1,6 +1,6 @@
 # pii-tokenization. Local targets need nothing but Docker. Targets that touch AWS
-# need ENV (an environment name, e.g. dev) on the command line, and PROFILE, REGION,
-# ACCOUNT_<env> and LOGIN_SUFFIX_<env> on the command line or in local.mk (gitignored; copy
+# need ENV (an environment name, e.g. dev) on the command line, and PROFILE_<env>,
+# REGION_<env>, ACCOUNT_<env> and LOGIN_SUFFIX_<env> in local.mk (gitignored; copy
 # local.mk.example): make whoami ENV=dev
 
 IMAGE := pii-tokenization-tools
@@ -16,12 +16,15 @@ ifneq ($(ENV_ORIGIN),command line)
 ENV :=
 endif
 CONFIG_VARS := PROFILE REGION ACCOUNT LOGIN_SUFFIX
-# Optional per environment: MEMORY_EXPIRY_DAYS (3-3650), as MEMORY_EXPIRY_DAYS_<env> in local.mk.
-PER_ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
+# Every setting is per environment (<var>_<env> in local.mk), none is shared: each environment
+# names its own account, profile and Region. Optional: MEMORY_EXPIRY_DAYS (3-3650);
+# BOOTSTRAP_RELEASE_STAGE (test or prod) is required by make bootstrap only.
+PER_ENV_VARS := $(CONFIG_VARS) MEMORY_EXPIRY_DAYS BOOTSTRAP_RELEASE_STAGE
 SHELL_CONFIG := $(strip $(foreach v,$(CONFIG_VARS),$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
-# ACCOUNT := ACCOUNT_<env> from local.mk unless ACCOUNT is on the command line; the same for
-# LOGIN_SUFFIX (the random end of the environment's Cognito login domain).
+# A setting without _<env> in local.mk would apply to every environment: refused.
+SHARED_CONFIG := $(strip $(foreach v,$(PER_ENV_VARS),$(if $(filter file,$(origin $(v))),$(v))))
+# <var> := <var>_<env> from local.mk unless <var> is on the command line.
 $(foreach v,$(PER_ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
 	$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),$(eval $(v) := $$($(v)_$(ENV))))))
 USER_NAME := $(if $(filter command line,$(origin USER)),$(USER))
@@ -36,8 +39,10 @@ require_env = $(if $(filter environment%,$(ENV_ORIGIN)),$(error ENV comes from y
 	starting with a letter, at most 15 characters (infra/naming.py)))\
 	$(if $(SHELL_CONFIG),$(error $(SHELL_CONFIG) set only in your shell environment; '$@' takes \
 	them only from the make command line or local.mk))\
-	$(foreach v,$(CONFIG_VARS),$(if $($(v)),,$(error $(v) is required for '$@' (ENV=$(ENV)): \
-	set it in local.mk (cp local.mk.example local.mk) or on the command line)))
+	$(if $(SHARED_CONFIG),$(error $(SHARED_CONFIG) in local.mk without an environment: \
+	write $(SHARED_CONFIG:%=%_<env>) for each environment))\
+	$(foreach v,$(CONFIG_VARS),$(if $($(v)),,$(error $(v)_$(ENV) is required for '$@': \
+	set it in local.mk (cp local.mk.example local.mk) or $(v) on the command line)))
 
 # ---- Containers ----------------------------------------------------------------------------
 # A terminal only when there is one: CI runs without, and docker -t fails there.
@@ -54,7 +59,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
-	-e CI_ROLE=$(CI_ROLE) -e CONFIRM=$(CONFIRM) \
+	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
@@ -139,10 +144,15 @@ preflight:
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/state:/work/state $(IMAGE) python -m scripts.bootstrap preflight
 
-# This project's CDK bootstrap in REGION: pii-token-cdk-policies and PiiTokenToolkit, without
-# AdministratorAccess. Once per account and Region; shared by every environment.
+# This project's CDK bootstrap in REGION: pii-token-cdk-policies, pii-token-account (boundary,
+# key administrator and pipeline role pii-token-pipeline-sso, both trusted by you) and
+# PiiTokenToolkit, without AdministratorAccess. Once per account and Region; shared by every
+# environment. BOOTSTRAP_RELEASE_STAGE_<env> is the release stage the account serves: prod
+# keeps the pipeline off the key stacks (make keys deploys them).
 bootstrap:
 	$(require_env)
+	$(if $(filter test prod,$(BOOTSTRAP_RELEASE_STAGE)),,$(error BOOTSTRAP_RELEASE_STAGE_$(ENV) \
+	must be test or prod in local.mk))
 	@$(AWS_RUN) python -m scripts.bootstrap bootstrap
 
 # Account settings shared by every environment: the model invocation log and Transaction Search
