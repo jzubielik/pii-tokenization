@@ -67,7 +67,7 @@ def main() -> int:
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    key_arn = stack_outputs(session, Names(env, "", "", "").vault_key_stack)["HmacKeyArn"]
+    key_arn = stack_outputs(session, Names(env, "", "", "").stack("Keys"))["HmacKeyArn"]
     interceptor = Names(env, "", "", "").resource("interceptor")
 
     metadata = session.client("kms").describe_key(KeyId=key_arn)["KeyMetadata"]

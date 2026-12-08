@@ -8,6 +8,7 @@ from constructs import Construct
 from infra.config import CALLBACK_URL, REQUIRED_GROUP
 from infra.naming import Names
 from infra.stacks.encryption import use_statement
+from infra.stacks.keys import retention
 
 
 class UsersStack(Stack):
@@ -29,9 +30,9 @@ class UsersStack(Stack):
             # No e-mail or phone: nothing is sent, so no SES or SNS setup.
             account_recovery=cognito.AccountRecovery.NONE,
             # The users: retained on stack deletion or replacement and protected against deletion
-            # (make destroy PURGE=1 deletes it).
-            deletion_protection=True,
-            removal_policy=RemovalPolicy.RETAIN,
+            # (make destroy PURGE=1 deletes it); a pull request's environment deletes it.
+            deletion_protection=not n.ephemeral,
+            removal_policy=retention(n),
         )
         self.pool.add_domain(
             "LoginDomain",
@@ -99,7 +100,7 @@ class UsersStack(Stack):
         )
         # Its members are data too (make users adds them): retained with the pool, so a
         # destroy without PURGE keeps who may use the agent.
-        group.apply_removal_policy(RemovalPolicy.RETAIN)
+        group.apply_removal_policy(retention(n))
 
         # verify-gateway-logs and verify-policy-order call the tools directly: the role exchanges
         # a token as the gateway does.

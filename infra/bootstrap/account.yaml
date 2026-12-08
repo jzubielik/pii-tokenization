@@ -22,6 +22,13 @@ Parameters:
   BootstrapPrincipals:
     Type: CommaDelimitedList
     Description: ARN patterns of the principals of make bootstrap (bootstrap_template.derive_patterns)
+  ReleaseStage:
+    Type: String
+    AllowedValues: [test, prod]
+    Description: The release stage the account serves (BOOTSTRAP_RELEASE_STAGE_<account>)
+
+Conditions:
+  Prod: !Equals [!Ref ReleaseStage, prod]
 
 Resources:
   PermissionsBoundaryPolicy:
@@ -182,15 +189,66 @@ Resources:
               ArnLike:
                 aws:PrincipalArn: !Ref BootstrapPrincipals
       Policies:
-        - PolicyName: list-keys
+        - PolicyName: key-stacks
+          # make keys (scripts/keys.py): deploys PiiToken-<env>-Keys with these credentials, no
+          # CloudFormation service role. The keys' own policies name this role as their
+          # administrator (infra/stacks/keys.py), so no identity policy is needed to manage them.
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Sid: KeyStacks
+                # DeleteStack: a failed create (ROLLBACK_COMPLETE) is deleted before the next
+                # try; the keys are retained (DeletionPolicy Retain), only the stack goes.
+                Effect: Allow
+                Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet,
+                         cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet,
+                         cloudformation:DescribeStacks, cloudformation:DescribeStackEvents,
+                         cloudformation:GetTemplate, cloudformation:DeleteStack]
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Keys/*
+              - Sid: EnvironmentStacksRead
+                # make keys-destroy: the environment's other stacks must be gone first (they
+                # import the Keys stack's outputs). Read only.
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*/*
+              - Sid: BootstrapVersion
+                # The CDK template's BootstrapVersion parameter: CloudFormation resolves it with
+                # the caller (GetParameters, AccessDenied 2026-12-08).
+                Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/piitoken/version
+              - Sid: CreateKeys
+                # CreateKey has no resource to name: the request must carry the project tag.
+                Effect: Allow
+                Action: [kms:CreateKey, kms:TagResource]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/project: pii-tokenization
               - Sid: Listings
                 # Account-wide listings: no key ARN to scope to.
                 Effect: Allow
                 Action: [kms:ListKeys, kms:ListAliases]
                 Resource: "*"
+              - Sid: InterceptorRole
+                # The one role the Keys stack creates: no policies (the Vault stack attaches
+                # them), the account's boundary. Lifecycle by name; IAM checks role/<name> for a
+                # role that does not exist yet.
+                Effect: Allow
+                Action: iam:CreateRole
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-interceptor
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary
+              - Sid: InterceptorRoleLifecycle
+                # TagRole requests carry no iam:PermissionsBoundary: it cannot share the
+                # CreateRole condition (AccessDenied 2026-12-08). These grant no permission.
+                Effect: Allow
+                Action: [iam:GetRole, iam:DeleteRole, iam:UpdateRole, iam:UpdateRoleDescription,
+                         iam:TagRole, iam:UntagRole, iam:ListRoleTags]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-interceptor
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token-*-interceptor
 
   PipelinePolicy:
     # The one policy of both pipeline roles: a person deploys with exactly what the pipeline has.
@@ -219,6 +277,92 @@ Resources:
             Effect: Allow
             Action: cloudformation:ListStacks
             Resource: "*"
+          - Sid: BootstrapVersion
+            # scripts/deploy.py need_bootstrap: the bootstrap exists in the Region.
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/piitoken/version
+          - Sid: AccountSettingsRead
+            # scripts/observability.py require_account_settings: the account layer is in place
+            # (make account-observability). Read-only account settings, no resource to name.
+            Effect: Allow
+            Action: [bedrock:GetModelInvocationLoggingConfiguration, xray:GetTraceSegmentDestination]
+            Resource: "*"
+          - Sid: ModelRoute
+            # scripts/model_route.py: the model's details (AWS's public model descriptions) and
+            # the Region's inference profiles (a listing, no resource to name).
+            Effect: Allow
+            Action: bedrock:GetFoundationModel
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+          - Sid: ModelRouteProfiles
+            Effect: Allow
+            Action: bedrock:ListInferenceProfiles
+            Resource: "*"
+          - Sid: AgentLogGroup
+            # scripts/observability.py protect_agent_logs: the Runtime's own log group, made
+            # outside CloudFormation before the agent's first call (project key, retention, data
+            # protection); scripts/destroy.py deletes it after the Agent stack. Only this
+            # project's Runtime groups.
+            Effect: Allow
+            Action: [logs:CreateLogGroup, logs:TagResource, logs:AssociateKmsKey,
+                     logs:PutRetentionPolicy, logs:PutDataProtectionPolicy,
+                     logs:GetDataProtectionPolicy, logs:DeleteLogGroup]
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_*_agent-*
+              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_*_agent-*:*
+          - Sid: FindLogGroups
+            # scripts/destroy.py runtime_log_groups: names by prefix. A listing of names, not
+            # their events; it cannot be limited to one group.
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
+          - Sid: AgentLogGroupKey
+            # CreateLogGroup/AssociateKmsKey with the project key: CloudWatch Logs checks the
+            # key with the caller's session (AccessDenied on DescribeKey, 2026-12-08). Metadata
+            # only, the project's keys, through Logs.
+            Effect: Allow
+            Action: kms:DescribeKey
+            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+              StringLike:
+                kms:ViaService: logs.*.amazonaws.com
+          - Sid: SmokeInterceptor
+            # make smoke-interceptor after a deploy: invokes the interceptor directly, past the
+            # gateway's authorization, and so can restore vault values. Only pull request
+            # environments (synthetic data, deleted with the pull request); never dev or prod.
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-pr-*-interceptor
+          - Sid: GuardrailVersions
+            # scripts/deploy.py delete_old_guardrail_versions: list the versions, delete the
+            # oldest. A guardrail ARN ends in a generated id: this project's by its tag.
+            Effect: Allow
+            Action: [bedrock:ListGuardrails, bedrock:DeleteGuardrail]
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - !If
+            - Prod
+            # A prod account: the pipeline deletes no stack (a person destroys production) and
+            # changes no key stack (make keys). scripts/destroy.py calls DeleteStack with these
+            # credentials, so the CDK deploy role's own Deny does not cover it.
+            - Sid: ProdNoDeleteNoKeys
+              Effect: Deny
+              Action: [cloudformation:DeleteStack, cloudformation:ExecuteChangeSet,
+                       cloudformation:DeleteChangeSet]
+              Resource:
+                - !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Keys/*
+            - !Ref AWS::NoValue
+          - !If
+            - Prod
+            - Sid: ProdNoDelete
+              Effect: Deny
+              Action: cloudformation:DeleteStack
+              Resource: "*"
+            - !Ref AWS::NoValue
 
   PipelineSsoRole:
     Type: AWS::IAM::Role

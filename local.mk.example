@@ -1,12 +1,29 @@
-# Copy to local.mk (gitignored) and fill in. Targets that touch AWS read these; ENV is given
-# on the command line only: make whoami ENV=dev
-# Every setting is per environment; one block per environment, nothing shared.
-PROFILE_dev = <aws-cli-profile>
-REGION_dev = <aws-region, e.g. us-east-2>
-ACCOUNT_dev = <12-digit-account-id>
+# Copy to local.mk (gitignored) and fill in. One block per AWS account, one per environment;
+# nothing is shared. Account targets take ACCOUNT=<name> (make bootstrap ACCOUNT=sandbox),
+# environment targets take ENV=<env> (make deploy ENV=pr-1).
+
+# Account "sandbox".
+ACCOUNT_ID_sandbox = <12-digit-account-id>
+REGION_sandbox = <aws-region, e.g. us-east-2>
+# The person's profile for the account targets (bootstrap, account settings).
+ADMIN_PROFILE_sandbox = <aws-cli-profile>
+# Profiles of the account's roles: the role names are the same in every account, so each
+# profile name ends with the account name. In ~/.aws/config, with source_profile = the admin
+# profile:
+#   [profile pii-token-pipeline-sso-sandbox]
+#   role_arn = arn:aws:iam::<id>:role/pii-token/pii-token-pipeline-sso
+#   [profile pii-token-key-admin-sandbox]
+#   role_arn = arn:aws:iam::<id>:role/pii-token/pii-token-key-admin
+# The pipeline's permissions for a person (environment targets).
+PIPELINE_PROFILE_sandbox = pii-token-pipeline-sso-sandbox
+# The key administrator, for make keys (prod release stage).
+KEY_ADMIN_PROFILE_sandbox = pii-token-key-admin-sandbox
+# The release stage the account serves, read by make bootstrap: test or prod. No default.
+BOOTSTRAP_RELEASE_STAGE_sandbox = test
+
+# Environment "pr-1" in account "sandbox".
+ACCOUNT_pr-1 = sandbox
 # The end of the public login domain (so the account id is not in it): openssl rand -hex 4, once.
-LOGIN_SUFFIX_dev = <8-hex-characters>
-# The release stage the account serves, read by make bootstrap: test or prod.
-BOOTSTRAP_RELEASE_STAGE_dev = test
+LOGIN_SUFFIX_pr-1 = <8-hex-characters>
 # Optional: how many days Memory keeps session events (7 by default).
-# MEMORY_EXPIRY_DAYS_dev = 7
+# MEMORY_EXPIRY_DAYS_pr-1 = 7

@@ -1,0 +1,228 @@
+"""PiiToken-<env>-Keys as the key administrator (prod release stage): make keys deploys it,
+make keys-destroy deletes it and schedules its keys' deletion.
+
+In the prod release stage (Names.release_stage) the pipeline leaves the Keys stack out
+(scripts/deploy.py pipeline_parts, scripts/destroy.py targets), and on a prod account its roles
+are denied it (infra/bootstrap). The key administrator deploys it (make keys):
+
+1. the caller must be the role pii-token-key-admin (KEY_ADMIN_PROFILE_<account>);
+2. the app is synthesized with placeholder model route and guardrail version: the Keys stack
+   uses neither, and the key administrator has no Bedrock permissions;
+3. a change set with the caller's credentials, no CloudFormation service role;
+4. its changes are printed; a replacement or removal of a key is refused (scripts/deploy.py
+   replaced_data); unless APPROVE=never, the change set runs only after "yes";
+5. the keys are checked: enabled, rotation on for the vault and Memory keys, and every policy
+   denies key management to all but the key administrator.
+
+and deletes them (make keys-destroy), once the environment's other stacks are gone (they use
+its exports) and the stack name is typed (CONFIRM without a terminal): the stack, whose keys
+are retained, then each of its keys scheduled for deletion (7 days, cancellable until then).
+Keys the stack no longer holds (an earlier failed run) are found among the keys the key
+administrator may read, by their project and env tags.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import boto3
+from botocore.exceptions import WaiterError
+
+from infra.naming import KEY_ADMIN_ROLE, PROJECT, STACK_PARTS
+from scripts.deploy import (
+    CHANGE_SET,
+    NO_CHANGES,
+    ROOT,
+    environment,
+    replaced_data,
+    run,
+    stack_exists,
+)
+
+PLACEHOLDER_ROUTE = {
+    "modelId": "unused",
+    "modelArns": ["arn:aws:bedrock:::foundation-model/unused"],
+}
+
+
+def require_key_admin(caller_arn: str) -> None:
+    role = caller_arn.split(":assumed-role/", 1)[-1].split("/", 1)[0]
+    if ":assumed-role/" not in caller_arn or role != KEY_ADMIN_ROLE:
+        raise SystemExit(f"make keys runs as {KEY_ADMIN_ROLE} (KEY_ADMIN_PROFILE_<account>), "
+                         f"not {caller_arn}; nothing done")  # fmt: skip
+
+
+def require_prod(n) -> None:
+    if n.release_stage != "prod":
+        raise SystemExit(f"{n.env} is in the {n.release_stage} release stage: make deploy "
+                         f"deploys its Keys stack; make keys is for prod")  # fmt: skip
+
+
+def keys_template(n) -> str:
+    with tempfile.TemporaryDirectory() as out:
+        run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
+             "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
+             "-c", f"loginSuffix={n.login_suffix}",
+             "-c", f"modelRoute={json.dumps(PLACEHOLDER_ROUTE)}",
+             "-c", "guardrailVersion=unused"], cwd=ROOT)  # fmt: skip
+        return (Path(out) / f"{n.stack('Keys')}.template.json").read_text()
+
+
+def changes_of(cfn, stack: str) -> list[dict] | None:
+    """The change set's changes; None when it has none."""
+    try:
+        cfn.get_waiter("change_set_create_complete").wait(
+            StackName=stack, ChangeSetName=CHANGE_SET, WaiterConfig={"Delay": 5}
+        )
+    except WaiterError:
+        found = cfn.describe_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        if any(text in found.get("StatusReason", "") for text in NO_CHANGES):
+            cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+            return None
+        raise SystemExit(f"{stack}: change set failed: {found.get('StatusReason')}") from None
+    return cfn.describe_change_set(StackName=stack, ChangeSetName=CHANGE_SET)["Changes"]
+
+
+def approved(changes: list[dict], interactive: bool, approve: str) -> bool:
+    for c in changes:
+        r = c["ResourceChange"]
+        replacement = f" (replacement {r['Replacement']})" if r.get("Replacement") else ""
+        print(f"    {r['Action']:<8} {r['ResourceType']:<22} {r['LogicalResourceId']}{replacement}")
+    if approve == "never":
+        return True
+    return interactive and input("Apply these changes to the keys? (yes) ").strip() == "yes"
+
+
+def check_keys(session, cfn, stack: str) -> list[str]:
+    """Problems found in the deployed keys; none when all is as designed."""
+    kms = session.client("kms")
+    found = cfn.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
+    outputs = {o["OutputKey"]: o["OutputValue"] for o in found}
+    problems = []
+    for name in ("VaultKeyArn", "HmacKeyArn", "MemoryKeyArn"):
+        arn = outputs[name]
+        meta = kms.describe_key(KeyId=arn)["KeyMetadata"]
+        if meta["KeyState"] != "Enabled":
+            problems.append(f"{name}: {meta['KeyState']}")
+        if (
+            name != "HmacKeyArn"
+            and not kms.get_key_rotation_status(KeyId=arn)["KeyRotationEnabled"]
+        ):
+            problems.append(f"{name}: rotation off")
+        sids = {
+            s.get("Sid") for s in json.loads(kms.get_key_policy(KeyId=arn)["Policy"])["Statement"]
+        }
+        if not {"KeyAdmin", "OnlyKeyAdminManages", "OnlyKeyAdminGrants"} <= sids:
+            problems.append(f"{name}: policy statements {sorted(sids)}")
+    return problems
+
+
+def stack_keys(cfn, stack: str) -> list[str]:
+    found = cfn.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
+    return [o["OutputValue"] for o in found if o["OutputKey"].endswith("KeyArn")]
+
+
+def orphan_keys(kms, env: str) -> list[str]:
+    """The environment's keys outside any stack, among those whose tags the key administrator
+    may read (the others' policies do not name it: AccessDenied, skipped)."""
+    found = []
+    for page in kms.get_paginator("list_keys").paginate():
+        for k in page["Keys"]:
+            try:
+                tags = {t["TagKey"]: t["TagValue"]
+                        for t in kms.list_resource_tags(KeyId=k["KeyId"])["Tags"]}  # fmt: skip
+            except kms.exceptions.ClientError as e:
+                if e.response["Error"]["Code"] in ("AccessDeniedException", "NotFoundException"):
+                    continue
+                raise
+            if tags.get("project") == PROJECT and tags.get("env") == env:
+                found.append(k["KeyArn"])
+    return found
+
+
+def destroy(session, n) -> None:
+    from scripts.destroy import confirmed
+
+    cfn, kms = session.client("cloudformation"), session.client("kms")
+    stack = n.stack("Keys")
+    others = [n.stack(p) for p in STACK_PARTS if p != "Keys" and stack_exists(cfn, n.stack(p))]
+    if others:
+        raise SystemExit(f"the environment's other stacks use the keys ({', '.join(others)}): "
+                         f"make destroy ENV={n.env} first")  # fmt: skip
+    has_stack = stack_exists(cfn, stack)
+    keys = stack_keys(cfn, stack) if has_stack else orphan_keys(kms, n.env)
+    live = [
+        k for k in keys if kms.describe_key(KeyId=k)["KeyMetadata"]["KeyState"] != "PendingDeletion"
+    ]
+    if not has_stack and not live:
+        print("keys-destroy: nothing to delete")
+        return
+    print(f"keys-destroy: deletes {stack if has_stack else '(no stack)'}; schedules deletion "
+          f"(7 days) of {', '.join(live) or 'no key'}")  # fmt: skip
+    if confirmed(stack, os.environ.get("CONFIRM", ""), sys.stdin.isatty()) != stack:
+        raise SystemExit("the name did not match; nothing deleted")
+    if has_stack:
+        print(f"--- {stack} (its keys are retained)", flush=True)
+        cfn.delete_stack(StackName=stack)
+        cfn.get_waiter("stack_delete_complete").wait(
+            StackName=stack, WaiterConfig={"Delay": 10, "MaxAttempts": 180}
+        )
+    for key in live:
+        kms.schedule_key_deletion(KeyId=key, PendingWindowInDays=7)
+        print(f"--- {key}: PendingDeletion (7 days)")
+    print("keys-destroy: done")
+
+
+def main(argv: list[str] | None = None) -> int:
+    (command,) = argv or sys.argv[1:] or ["deploy"]
+    session = boto3.Session()
+    me, n = environment(session)
+    require_key_admin(me["Arn"])
+    require_prod(n)
+    if command == "destroy":
+        destroy(session, n)
+        return 0
+    cfn = session.client("cloudformation")
+    stack = n.stack("Keys")
+    print(f"keys: {stack} as {KEY_ADMIN_ROLE}, no service role")
+    template = keys_template(n)
+    cfn.create_change_set(
+        StackName=stack,
+        ChangeSetName=CHANGE_SET,
+        ChangeSetType="UPDATE" if stack_exists(cfn, stack) else "CREATE",
+        TemplateBody=template,
+        Capabilities=["CAPABILITY_NAMED_IAM"],
+        Tags=[{"Key": "project", "Value": PROJECT}, {"Key": "env", "Value": n.env}],
+    )
+    changes = changes_of(cfn, stack)
+    if changes is None:
+        print(f"{stack}: no changes")
+    else:
+        refused = replaced_data(changes)
+        if refused:
+            cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+            raise SystemExit(f"{stack}: would replace or remove a key: {'; '.join(refused)}. "
+                             "Nothing changed.")  # fmt: skip
+        if not approved(changes, sys.stdin.isatty(), os.environ.get("APPROVE", "")):
+            cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+            raise SystemExit("not approved; nothing changed")
+        new = (
+            cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"] == "REVIEW_IN_PROGRESS"
+        )
+        cfn.execute_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        waiter = "stack_create_complete" if new else "stack_update_complete"
+        cfn.get_waiter(waiter).wait(StackName=stack, WaiterConfig={"Delay": 10, "MaxAttempts": 180})
+        print(f"{stack}: {'created' if new else 'updated'}")
+    problems = check_keys(session, cfn, stack)
+    if problems:
+        raise SystemExit("keys: " + "; ".join(problems))
+    print("keys: enabled; rotation on (vault, Memory); only the key administrator manages them")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

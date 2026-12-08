@@ -19,7 +19,7 @@ of an account and Region. Its CloudFormation execution role holds the managed po
 PiiTokenCdkExecution* (stack pii-token-cdk-policies), not AdministratorAccess. IAM is global,
 so these policies serve every Region of the account: their ARNs use * for the Region.
 Every IAM role of an environment lives under the path /pii-token/ and carries the permissions
-boundary PiiTokenCdkPermissionsBoundary-<env> (stack pii-token-<env>-boundary).
+boundary PiiTokenCdkPermissionsBoundary, one per account (stack pii-token-account).
 Managed policy names: [\\w+=,.@-]+, <= 128 (IAM CreatePolicy).
 
 Environment names: lowercase letters and digits with single inner hyphens,
@@ -35,7 +35,7 @@ PROJECT = "pii-tokenization"
 PREFIX = "pii-token"
 BOOTSTRAP_QUALIFIER = "piitoken"
 TOOLKIT_STACK = "PiiTokenToolkit"
-STACK_PARTS = ("Masking", "Users", "Vault", "Gateway", "Agent")
+STACK_PARTS = ("Keys", "Masking", "Users", "Vault", "Gateway", "Agent")
 POLICIES_STACK = f"{PREFIX}-cdk-policies"
 EXECUTION_POLICIES = (
     "PiiTokenCdkExecution",
@@ -43,7 +43,6 @@ EXECUTION_POLICIES = (
     "PiiTokenCdkExecutionAgentCore",
     "PiiTokenCdkExecutionKeys",
 )
-BOUNDARY_POLICY_PREFIX = "PiiTokenCdkPermissionsBoundary-"
 ROLE_PATH = f"/{PREFIX}/"
 # Account roles and boundary (infra/bootstrap/account.yaml), made by make bootstrap.
 ACCOUNT_ROLES_STACK = f"{PREFIX}-account"
@@ -96,16 +95,16 @@ class Names:
         return f"{PREFIX}-{self.env}-{component}"
 
     @property
-    def boundary_policy(self) -> str:
-        return f"{BOUNDARY_POLICY_PREFIX}{self.env}"
+    def release_stage(self) -> str:
+        """prod for the environment named prod, test for every other: decided in code, the
+        same template for one commit on every account (CDK best practices, "Model all
+        production stages in code")."""
+        return "prod" if self.env == "prod" else "test"
 
     @property
-    def boundary_stack(self) -> str:
-        return f"{PREFIX}-{self.env}-boundary"
-
-    @property
-    def vault_key_stack(self) -> str:
-        return f"{PREFIX}-{self.env}-vault-key"
+    def ephemeral(self) -> bool:
+        """A pull request's environment: its data and keys go with its stacks."""
+        return self.env.startswith("pr-")
 
     @property
     def guardrail(self) -> str:

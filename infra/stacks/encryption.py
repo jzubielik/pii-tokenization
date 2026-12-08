@@ -1,9 +1,9 @@
 """Customer managed keys of the environment and the statements that let roles use them.
 
-Keys by class of data. In the operator stack (infra/bootstrap/vault-key.yaml): the vault key
-for the token table, the only place holding plain personal data (its key policy names its
-users and admins and does not delegate to the account, so no IAM policy can widen it), the
-HMAC key for tokens and the Memory key. In MaskingStack: the project key for what holds
+Keys by class of data. In KeysStack (infra/stacks/keys.py): the vault key for the token table,
+the only place holding plain personal data (its key policy names its users and admins and does
+not delegate to the account, so no IAM policy can widen it), the HMAC key for tokens and the
+Memory key. In MaskingStack: the project key for what holds
 tokens or configuration (guardrail, secret, gateway, log groups); its key policy delegates to
 the account, and each role gets its use in IAM, limited by kms:ViaService or the encryption
 context of the service it goes through.

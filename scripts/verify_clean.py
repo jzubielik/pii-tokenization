@@ -1,15 +1,20 @@
-"""Nothing of the project left in the account, run by make verify-clean
-after make destroy, and after make unbootstrap for the account scope.
+"""Nothing left after a teardown, two checks a person runs (admin profile):
 
-Environment scope (ENV): stacks, tagged resources, log groups, secrets (including those planned
-for deletion), IAM roles, the named service resources, the CodeDeploy application and the
-alarms of that environment. Account scope, only once no environment of the project is left:
-the bootstrap and account stacks, the assets bucket, the invocation log group, and the account
-settings equal to state/account/preflight.json.
+  destroyed       make verify-destroyed ENV=<env>, after make destroy: the environment's
+                  stacks, tagged resources (keys: PendingDeletion counts as gone), log groups,
+                  secrets (including those planned for deletion), IAM roles, the named service
+                  resources, the CodeDeploy application and the alarms
+  unbootstrapped  make verify-unbootstrapped ACCOUNT=<name>, after make unbootstrap: nothing of
+                  the project in the account, of any environment (stacks, tagged resources,
+                  roles under /pii-token/), and none of its account layer (bootstrap and account
+                  stacks, assets bucket, bootstrap roles, account log groups), the account
+                  settings equal to state/account/preflight.json
 
-Deletion of Memory, Runtime and the table runs in the background, so the checks are repeated
-for up to WAIT seconds until nothing is left. An AWS error in a check is recorded as left
-(an unchecked place does not count as empty). Exit code 0 only when nothing is left.
+Neither is part of the pipeline: they list the whole account (tagging, roles, pools, AgentCore),
+which would show the pipeline every application's resources. Deletion of Memory, Runtime and
+the table runs in the background, so the checks are repeated for up to WAIT seconds until
+nothing is left. An AWS error in a check is recorded as left (an unchecked place does not count
+as empty). Exit code 0 only when nothing is left.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from infra.naming import (
+    ACCOUNT_ROLES_STACK,
     ACCOUNT_STACK,
     INVOCATION_LOG_GROUP,
     POLICIES_STACK,
@@ -81,8 +87,7 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
 
     def stacks() -> list[str]:
         live = project_stacks(session)
-        operator = (n.boundary_stack, n.vault_key_stack)
-        return [s for s in live if s.startswith(f"PiiToken-{env}-") or s in operator]
+        return [s for s in live if s.startswith(f"PiiToken-{env}-")]
 
     def tagged() -> list[str]:
         tagging = session.client("resourcegroupstaggingapi")
@@ -143,9 +148,22 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
 def account_checks(session) -> dict[str, Callable[[], list[str]]]:
     def stacks() -> list[str]:
         live = paged(session.client("cloudformation"), "list_stacks", "StackSummaries")
-        wanted = (TOOLKIT_STACK, POLICIES_STACK, ACCOUNT_STACK)
-        return [s["StackName"] for s in live
-                if s["StackName"] in wanted and s["StackStatus"] not in GONE]  # fmt: skip
+        wanted = (TOOLKIT_STACK, POLICIES_STACK, ACCOUNT_STACK, ACCOUNT_ROLES_STACK)
+        ours = [
+            s for s in live if s["StackName"] in wanted or s["StackName"].startswith("PiiToken-")
+        ]
+        return [s["StackName"] for s in ours if s["StackStatus"] not in GONE]
+
+    def tagged() -> list[str]:
+        tagging = session.client("resourcegroupstaggingapi")
+        found = paged(tagging, "get_resources", "ResourceTagMappingList",
+                      TagFilters=[{"Key": "project", "Values": [PROJECT]}])  # fmt: skip
+        cognito, kms = session.client("cognito-idp"), session.client("kms")
+        return [r["ResourceARN"] for r in found if tagged_left(r["ResourceARN"], cognito, kms)]
+
+    def project_roles() -> list[str]:
+        found = paged(session.client("iam"), "list_roles", "Roles", PathPrefix=f"/{PREFIX}/")
+        return [r["RoleName"] for r in found]
 
     def buckets() -> list[str]:
         found = session.client("s3").list_buckets()["Buckets"]
@@ -173,8 +191,8 @@ def account_checks(session) -> dict[str, Callable[[], list[str]]]:
             left.append("trace segment destination differs from preflight")
         return left
 
-    return {"account stack": stacks, "assets bucket": buckets, "bootstrap role": roles,
-            "account log group": groups,
+    return {"stack": stacks, "tagged": tagged, "project role": project_roles,
+            "assets bucket": buckets, "bootstrap role": roles, "account log group": groups,
             "account setting": settings}  # fmt: skip
 
 
@@ -188,18 +206,17 @@ def run_checks(checks: dict[str, Callable[[], list[str]]]) -> list[str]:
     return left
 
 
-def main() -> int:
-    env = validate_env(os.environ["ENV"])
+def main(argv: list[str] | None = None) -> int:
+    (mode,) = argv or sys.argv[1:]
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    checks = env_checks(session, env)
-    others = [s for s in project_stacks(session) if not s.startswith(f"PiiToken-{env}-")
-              and s not in (f"{PREFIX}-{env}-boundary", f"{PREFIX}-{env}-vault-key")]  # fmt: skip
-    if others:
-        print(f"account scope skipped: other environments deployed ({', '.join(others)})")
+        raise SystemExit("profile is not in the account; nothing done")
+    if mode == "destroyed":
+        checks, name = env_checks(session, validate_env(os.environ["ENV"])), "verify-destroyed"
+    elif mode == "unbootstrapped":
+        checks, name = account_checks(session), "verify-unbootstrapped"
     else:
-        checks |= account_checks(session)
+        raise SystemExit(f"unknown check {mode}")
 
     deadline = time.monotonic() + WAIT
     while True:
@@ -210,7 +227,7 @@ def main() -> int:
         time.sleep(30)
     for item in left:
         print(f"  {item}")
-    print(f"verify-clean: left: {len(left)}")
+    print(f"{name}: left: {len(left)}")
     return 1 if left else 0
 
 

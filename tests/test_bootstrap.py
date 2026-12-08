@@ -18,7 +18,6 @@ from infra.bootstrap_template import (
 from infra.naming import (
     BOOTSTRAP_QUALIFIER,
     BOUNDARY_POLICY,
-    BOUNDARY_POLICY_PREFIX,
     EXECUTION_POLICIES,
     KEY_ADMIN_ROLE,
     PIPELINE_POLICY,
@@ -37,7 +36,8 @@ class CfnLoader(yaml.SafeLoader):
 
 def _cfn_tag(loader, tag, node):
     if isinstance(node, yaml.SequenceNode):
-        return loader.construct_sequence(node, deep=True)
+        items = loader.construct_sequence(node, deep=True)
+        return {"Fn::If": items} if tag == "If" else items
     if isinstance(node, yaml.MappingNode):
         return loader.construct_mapping(node, deep=True)
     return loader.construct_scalar(node)
@@ -66,22 +66,15 @@ def test_execution_policy_names_match_naming():
     assert tuple(policies("execution-policies.yaml")) == EXECUTION_POLICIES
 
 
-def test_boundary_name_matches_naming():
-    assert list(policies("boundary.yaml")) == [f"{BOUNDARY_POLICY_PREFIX}${{Env}}"]
-
-
-@pytest.mark.parametrize("name", ["execution-policies.yaml", "boundary.yaml"])
-def test_each_policy_fits_the_iam_size_limit(name):
+def test_each_execution_policy_fits_the_iam_size_limit():
     # IAM counts 6144 characters without whitespace in the policy as deployed, with !Sub
-    # resolved: each placeholder is replaced by its longest real value (Env at its MaxLength).
+    # resolved: each placeholder is replaced by its longest real value.
     longest = {
         "${AWS::Partition}": "aws-us-gov",
         "${AWS::AccountId}": "123456789012",
         "${AWS::Region}": "ap-southeast-4",
-        "${Env}": "e" * 15,
-        "${EnvSnake}": "e" * 15,
     }
-    for policy, doc in policies(name).items():
+    for policy, doc in policies("execution-policies.yaml").items():
         text = json.dumps(doc)
         for placeholder, value in longest.items():
             text = text.replace(placeholder, value)
@@ -106,7 +99,7 @@ def test_execution_policies_reference_the_bootstrap_qualifier():
     assert f"role{ROLE_PATH}*" in text
 
 
-def test_every_role_has_the_path_and_the_environment_boundary(test_context):
+def test_every_role_has_the_path_and_the_account_boundary(test_context):
     app = build(test_context)
     roles = 0
     for stack in app.synth().stacks:
@@ -116,10 +109,28 @@ def test_every_role_has_the_path_and_the_environment_boundary(test_context):
             roles += 1
             props = res["Properties"]
             assert props["Path"] == ROLE_PATH
-            assert f"policy/{BOUNDARY_POLICY_PREFIX}test" in json.dumps(
-                props["PermissionsBoundary"]
-            )
+            assert json.dumps(props["PermissionsBoundary"]).endswith(
+                f':policy/{BOUNDARY_POLICY}"]]}}'
+            ) or f'policy/{BOUNDARY_POLICY}"' in json.dumps(props["PermissionsBoundary"])
     assert roles > 0
+
+
+def test_execution_role_requires_exactly_the_account_boundary():
+    text = (BOOTSTRAP / "execution-policies.yaml").read_text()
+    assert f"policy/{BOUNDARY_POLICY}-" not in text
+    assert f"policy/{BOUNDARY_POLICY}\n" in text
+
+
+def test_execution_role_cannot_touch_the_account_roles():
+    (deny,) = [
+        st
+        for doc in policies("execution-policies.yaml").values()
+        for st in doc["Statement"]
+        if st.get("Sid") == "DenyAccountRoles"
+    ]
+    assert deny["Effect"] == "Deny" and deny["Action"] == "iam:*"
+    text = json.dumps(deny["Resource"])
+    assert KEY_ADMIN_ROLE in text and "pii-token-pipeline-*" in text
 
 
 def test_role_names_fall_under_the_execution_policy_scope(test_context):
@@ -200,6 +211,13 @@ def test_only_a_prod_account_keeps_the_pipeline_off_the_key_stacks():
     assert "stack/PiiToken-*-Keys/*" in json.dumps(deny["Resource"])
 
 
+@pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
+def test_only_a_prod_account_denies_the_deploy_role_any_stack_deletion():
+    assert "DenyDeleteStacks" not in deploy_statements("test")
+    deny = deploy_statements("prod")["DenyDeleteStacks"]
+    assert (deny["Action"], deny["Resource"]) == ("cloudformation:DeleteStack", "*")
+
+
 def test_unknown_release_stage_is_refused():
     with pytest.raises(ValueError):
         narrow_policies({}, "staging")
@@ -238,14 +256,6 @@ def test_account_policies_fit_the_iam_size_limit(name):
     assert len(re.sub(r"\s", "", text)) <= 6144
 
 
-def test_account_boundary_allows_what_the_environment_boundary_allows():
-    (env_doc,) = policies("boundary.yaml").values()
-    env = {s["Sid"] for s in env_doc["Statement"]}
-    account = {s["Sid"] for s in boundary_doc()["Statement"]}
-    # InvocationLogKey: the account layer's key carries the project tag, covered by DataKeys.
-    assert env - {"InvocationLogKey"} == account
-
-
 def roles() -> dict:
     return {
         r["Properties"]["RoleName"]: r
@@ -255,8 +265,10 @@ def roles() -> dict:
 
 
 def actions_of(statements: list[dict]) -> list[str]:
-    return [a for st in statements for a in (st["Action"] if isinstance(st["Action"], list)
-                                             else [st["Action"]])]  # fmt: skip
+    """Allow and Deny actions of plain statements (an Fn::If statement is left out)."""
+    plain = [st for st in statements if "Action" in st]
+    return [a for st in plain for a in (st["Action"] if isinstance(st["Action"], list)
+                                        else [st["Action"]])]  # fmt: skip
 
 
 def role_actions(role: dict) -> list[str]:
@@ -277,11 +289,21 @@ def test_pipeline_role_has_only_the_pipeline_policy():
     assert "Policies" not in props
 
 
+def test_pipeline_invokes_only_pull_request_interceptors():
+    doc = policies_of(account_resources())[PIPELINE_POLICY]
+    invokes = [st for st in doc["Statement"] if "lambda:InvokeFunction" in actions_of([st])]
+    assert [st["Resource"] for st in invokes] == [
+        "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-pr-*-interceptor"
+    ]
+
+
 def test_pipeline_policy_creates_no_iam_and_administers_no_key():
     doc = policies_of(account_resources())[PIPELINE_POLICY]
     actions = actions_of(doc["Statement"])
-    assert not [a for a in actions if a.startswith(("iam:", "kms:")) or a.endswith("*")]
-    statements = {st["Sid"]: st for st in doc["Statement"]}
+    # kms:DescribeKey only: CloudWatch Logs checks the project key with the caller's session.
+    assert not [a for a in actions if a.startswith("iam:") or a.endswith("*")]
+    assert [a for a in actions if a.startswith("kms:")] == ["kms:DescribeKey"]
+    statements = {st["Sid"]: st for st in doc["Statement"] if "Sid" in st}
     assert statements["CdkRoles"]["Resource"].endswith(f":role/cdk-{BOOTSTRAP_QUALIFIER}-*")
     assert statements["EnvironmentStacks"]["Resource"].endswith(":stack/PiiToken-*/*")
 
@@ -292,78 +314,34 @@ def test_account_roles_are_trusted_by_the_bootstrap_principals_only(name):
     assert st["Condition"] == {"ArnLike": {"aws:PrincipalArn": "BootstrapPrincipals"}}
 
 
-def test_key_admin_has_only_the_account_listings():
-    assert set(role_actions(roles()[KEY_ADMIN_ROLE])) == {"kms:ListKeys", "kms:ListAliases"}
+def test_key_admin_deploys_key_stacks_and_reads_no_data():
+    actions = set(role_actions(roles()[KEY_ADMIN_ROLE]))
+    assert {"kms:CreateKey", "cloudformation:ExecuteChangeSet", "iam:CreateRole"} <= actions
+    assert not [a for a in actions if a.startswith(("kms:Decrypt", "kms:Encrypt", "kms:Generate",
+                                                     "dynamodb:"))]  # fmt: skip
+    statements = {
+        st["Sid"]: st
+        for p in roles()[KEY_ADMIN_ROLE]["Properties"]["Policies"]
+        for st in p["PolicyDocument"]["Statement"]
+    }
+    assert statements["KeyStacks"]["Resource"].endswith(":stack/PiiToken-*-Keys/*")
+    boundary = statements["InterceptorRole"]["Condition"]["StringEquals"]["iam:PermissionsBoundary"]
+    assert boundary.endswith(f":policy/{BOUNDARY_POLICY}")
+    assert statements["InterceptorRole"]["Resource"].endswith("pii-token-*-interceptor")
 
 
-def vault_key_template() -> dict:
-    return load("vault-key.yaml")
+def pipeline_conditional() -> list:
+    doc = policies_of(account_resources())[PIPELINE_POLICY]
+    return [st["Fn::If"] for st in doc["Statement"] if "Fn::If" in st]
 
 
-def test_vault_key_policy_has_no_account_delegation_and_no_execution_role_admin():
-    t = vault_key_template()
-    key = t["Resources"]["VaultKey"]
-    statements = {s["Sid"]: s for s in key["Properties"]["KeyPolicy"]["Statement"]}
-    assert ":root" not in json.dumps(statements)
-    via = {"kms:ViaService": "dynamodb.${AWS::Region}.amazonaws.com"}
-    assert statements["InterceptorThroughDynamoDB"]["Condition"]["StringEquals"] == via
-    assert statements["ExecutionRoleThroughDynamoDB"]["Condition"]["StringEquals"] == via
-    execution = [s for s in statements.values() if "cfn-exec-role" in json.dumps(s["Principal"])]
-    sids = [s["Sid"] for s in execution]
-    assert sids == ["ExecutionRoleThroughDynamoDB", "ExecutionRoleDescribe"]
-    assert statements["ExecutionRoleDescribe"]["Action"] == "kms:DescribeKey"
-    admin = statements["OperatorAdmin"]
-    assert "kms:PutKeyPolicy" in admin["Action"]
-    assert not [a for a in admin["Action"] if a.startswith(("kms:Decrypt", "kms:Encrypt",
-                                                             "kms:GenerateDataKey"))]  # fmt: skip
-
-
-def test_vault_key_stack_role_has_the_path_and_boundary_and_no_policy():
-    t = vault_key_template()
-    (role,) = [r for r in t["Resources"].values() if r["Type"] == "AWS::IAM::Role"]
-    props = role["Properties"]
-    assert props["Path"] == ROLE_PATH
-    assert BOUNDARY_POLICY_PREFIX in props["PermissionsBoundary"]
-    assert "Policies" not in props and "ManagedPolicyArns" not in props
-
-
-def test_vault_key_stack_exports_what_the_vault_stack_imports():
-    exports = [o["Export"]["Name"] for o in vault_key_template()["Outputs"].values()]
-    assert exports == [
-        "${AWS::StackName}-arn",
-        "${AWS::StackName}-hmac-arn",
-        "${AWS::StackName}-memory-arn",
-    ]
-
-
-def test_hmac_key_used_only_by_the_interceptor_and_administered_by_the_operator():
-    key = vault_key_template()["Resources"]["HmacKey"]
-    props = key["Properties"]
-    assert (props["KeySpec"], props["KeyUsage"]) == ("HMAC_256", "GENERATE_VERIFY_MAC")
-    assert props["PendingWindowInDays"] == 7
-    statements = {s["Sid"]: s for s in props["KeyPolicy"]["Statement"]}
-    assert set(statements) == {"InterceptorMac", "OperatorAdmin"}
-    assert ":root" not in json.dumps(statements)
-    assert "cfn-exec-role" not in json.dumps(statements)
-    assert statements["InterceptorMac"]["Action"] == "kms:GenerateMac"
-    assert statements["InterceptorMac"]["Principal"]["AWS"] == "InterceptorRole.Arn"
-
-
-def test_operator_keys_are_retained():
-    resources = vault_key_template()["Resources"]
-    for name in ("VaultKey", "HmacKey"):
-        assert resources[name]["DeletionPolicy"] == "Retain"
-        assert resources[name]["UpdateReplacePolicy"] == "Retain"
-
-
-def test_memory_key_is_retained_delegated_and_not_managed_by_the_execution_role():
-    key = vault_key_template()["Resources"]["MemoryKey"]
-    assert (key["DeletionPolicy"], key["UpdateReplacePolicy"]) == ("Retain", "Retain")
-    statements = {s["Sid"]: s for s in key["Properties"]["KeyPolicy"]["Statement"]}
-    assert ":root" in json.dumps(statements["AccountDelegation"]["Principal"])
-    deny = statements["ExecutionRoleCannotManage"]
-    assert deny["Effect"] == "Deny"
-    assert "cfn-exec-role" in json.dumps(deny["Principal"])
-    assert {"kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:DisableKey"} <= set(deny["Action"])
-    exports = [o["Export"]["Name"] for o in vault_key_template()["Outputs"].values()]
-    assert "${AWS::StackName}-memory-arn" in exports
+def test_prod_account_pipeline_deletes_no_stack_and_changes_no_key_stack():
+    found = {then["Sid"]: (cond, then, other) for cond, then, other in pipeline_conditional()}
+    assert set(found) == {"ProdNoDeleteNoKeys", "ProdNoDelete"}
+    for cond, then, other in found.values():
+        assert cond == "Prod" and then["Effect"] == "Deny" and other == "AWS::NoValue"
+    assert found["ProdNoDelete"][1]["Action"] == "cloudformation:DeleteStack"
+    assert found["ProdNoDelete"][1]["Resource"] == "*"
+    keys = found["ProdNoDeleteNoKeys"][1]
+    assert "cloudformation:ExecuteChangeSet" in keys["Action"]
+    assert "PiiToken-*-Keys" in json.dumps(keys["Resource"])

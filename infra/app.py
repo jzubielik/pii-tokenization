@@ -9,9 +9,10 @@ from aws_cdk import App, Aspects, Aws, DefaultStackSynthesizer, Environment, IAs
 from aws_cdk import aws_iam as iam
 from constructs import IConstruct
 
-from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, ROLE_PATH, Names, names
+from infra.naming import BOOTSTRAP_QUALIFIER, BOUNDARY_POLICY, PROJECT, ROLE_PATH, Names, names
 from infra.stacks.agent import AgentStack
 from infra.stacks.gateway import GatewayStack
+from infra.stacks.keys import KeysStack
 from infra.stacks.masking import MaskingStack
 from infra.stacks.users import UsersStack
 from infra.stacks.vault import VaultStack
@@ -41,7 +42,7 @@ def environment(app: App) -> Names:
 
 @jsii.implements(IAspect)
 class RoleRules:
-    """Every role of the environment under ROLE_PATH with the environment's boundary: the
+    """Every role of the environment under ROLE_PATH with the account's boundary: the
     execution role may create roles only there and only with it (infra/bootstrap)."""
 
     def __init__(self, boundary_arn: str):
@@ -65,6 +66,7 @@ def build(context: dict | None = None) -> App:
             "n": n,
         }
 
+    keys = KeysStack(app, n.stack("Keys"), **common())
     masking = MaskingStack(app, n.stack("Masking"), **common())
     guardrail_version = str(app.node.try_get_context("guardrailVersion"))
     users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
@@ -76,7 +78,10 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=guardrail_version,
         project_key=masking.key,
+        vault_key_arn=keys.vault_key.key_arn,
+        hmac_key_arn=keys.hmac_key.key_arn,
     )
+    vault.add_dependency(keys)  # the interceptor role, named by ARN
     gateway = GatewayStack(
         app,
         n.stack("Gateway"),
@@ -107,11 +112,12 @@ def build(context: dict | None = None) -> App:
         guardrail_version=guardrail_version,
         model_route=model_route(app),
         key=masking.key,
+        memory_key_arn=keys.memory_key.key_arn,
         # Days Memory keeps session events (CreateMemory: 3 to 3650); context memoryExpiryDays
         # (make deploy MEMORY_EXPIRY_DAYS=...), 7 by default.
         memory_expiry_days=int(app.node.try_get_context("memoryExpiryDays") or 7),
     )
-    boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{n.boundary_policy}"
+    boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{BOUNDARY_POLICY}"
     Aspects.of(app).add(RoleRules(boundary))
     Tags.of(app).add("project", PROJECT)
     Tags.of(app).add("env", n.env)

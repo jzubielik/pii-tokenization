@@ -32,7 +32,6 @@ from infra.naming import (
     PREFIX,
     PROJECT,
     ROLE_PATH,
-    validate_env,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -333,17 +332,16 @@ def restore(session) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     command = (argv or sys.argv[1:] or ["apply"])[0]
-    env = validate_env(os.environ["ENV"])
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in account {os.environ['ACCOUNT_NAME']}; nothing done")
     if command == "apply":
         apply(session)
     elif command == "check":
         s = state(session)
         print(f"account settings: {s}")
         if not all(s.values()):
-            raise SystemExit("make account-observability ENV=<env> first")
+            raise SystemExit("make account-observability ACCOUNT=<name> first")
     else:
         raise SystemExit(f"unknown command {command}")
     return 0

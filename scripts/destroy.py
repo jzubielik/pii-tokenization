@@ -4,18 +4,18 @@ run by make destroy:
   STACK=<part>  only PiiToken-<env>-<part>; CloudFormation refuses while another stack
                 imports from it
   no STACK      every stack of the environment, in reverse order of the plan
-                (Agent, Gateway, Vault, Users, Masking), then pii-token-<env>-vault-key
-                (vault key: deletion scheduled, 7 days; interceptor role) and
-                pii-token-<env>-boundary
+                (Agent, Gateway, Vault, Users, Masking, Keys)
 
 CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).
 The data is retained (DeletionPolicy Retain): the vault, HMAC and Memory keys, the vault
-table, the user pool with its group and Memory. PURGE=1 (whole environment only) then deletes
-them with the operator's credentials, found by their project and env tags, also when an
-earlier destroy left them behind.
+table, the user pool with its group and Memory; a pull request's environment (pr-<n>) deletes
+them with its stacks. PURGE=1 (whole environment only) then deletes the retained ones with the
+caller's credentials, found by their project and env tags, also when an earlier destroy left
+them behind. In the prod release stage the Keys stack and the keys are left out: only the key
+administrator manages them (make keys-destroy).
 After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
 outside CloudFormation, one per Runtime id, so every redeploy would leave one behind.
-Keys are only scheduled for deletion (7 days), and make verify-clean accepts a key in
+Keys are only scheduled for deletion (7 days), and make verify-destroyed accepts a key in
 PendingDeletion.
 """
 
@@ -60,16 +60,22 @@ def delete(cfn, stack: str) -> None:
     )
 
 
+def keys_are_the_key_admins(env: str) -> bool:
+    """In the prod release stage the Keys stack and its keys belong to the key administrator:
+    make keys creates them, make keys-destroy deletes them (scripts/keys.py)."""
+    return Names(env, "", "", "").release_stage == "prod"
+
+
 def targets(env: str, part: str) -> list[str]:
+    parts = [p for p in STACK_PARTS if not (p == "Keys" and keys_are_the_key_admins(env))]
     if part:
-        if part not in STACK_PARTS:
-            raise SystemExit(f"STACK must be one of {', '.join(STACK_PARTS)}")
+        if part not in parts:
+            raise SystemExit(f"STACK must be one of {', '.join(parts)}")
         return [f"PiiToken-{env}-{part}"]
-    stacks = [f"PiiToken-{env}-{p}" for p in reversed(STACK_PARTS)]
-    return stacks + [f"{PREFIX}-{env}-vault-key", f"{PREFIX}-{env}-boundary"]
+    return [f"PiiToken-{env}-{p}" for p in reversed(parts)]
 
 
-# Resources kept by DeletionPolicy Retain (infra/stacks, infra/bootstrap/vault-key.yaml), by
+# Resources kept by DeletionPolicy Retain (infra/stacks), by
 # the service and resource type of their ARN.
 RETAINED = {
     ("kms", "key"): "key",
@@ -106,7 +112,7 @@ def runtime_log_groups(logs, env: str) -> list[str]:
 def retained(session, env: str) -> list[tuple[str, str]]:
     """Retained resources of the environment still in the account, found by their tags: what a
     destroy just left behind and what an earlier destroy without PURGE left. Keys already in
-    PendingDeletion are skipped."""
+    PendingDeletion are skipped, and in the prod release stage every key (make keys-destroy)."""
     tagging, kms = session.client("resourcegroupstaggingapi"), session.client("kms")
     arns = [
         r["ResourceARN"]
@@ -117,6 +123,8 @@ def retained(session, env: str) -> list[tuple[str, str]]:
     ]
     found = []
     for kind, ident in purge_targets(arns):
+        if kind == "key" and keys_are_the_key_admins(env):
+            continue
         if kind == "key":
             try:
                 state = kms.describe_key(KeyId=ident)["KeyMetadata"]["KeyState"]
@@ -177,11 +185,16 @@ def main() -> int:
         return 0
     if present or groups:
         print("destroy: deletes " + ", ".join(present + groups))
+    admins_keys = keys_are_the_key_admins(env)
+    keys = "" if admins_keys else "keys (7 days PendingDeletion), "
     if purging:
-        print("destroy: PURGE=1 also deletes the retained data: keys (7 days PendingDeletion),"
-              " the vault table, the user pool and Memory")  # fmt: skip
+        print(f"destroy: PURGE=1 also deletes the retained data: {keys}the vault table, "
+              "the user pool and Memory")  # fmt: skip
     else:
-        print("destroy: keeps the data (keys, vault table, user pool, Memory); PURGE=1 deletes it")
+        print(f"destroy: keeps the data ({keys}vault table, user pool, Memory); PURGE=1 deletes it")
+    if admins_keys:
+        print(f"destroy: the Keys stack and keys are the key administrator's: "
+              f"make keys-destroy ENV={env}")  # fmt: skip
     single = len(present) == 1 and not groups and not purging
     confirm = present[0] if single else f"{PREFIX}-{env}"
     if confirmed(confirm, os.environ.get("CONFIRM", ""), sys.stdin.isatty()) != confirm:

@@ -122,6 +122,15 @@ def deploy_role_denies(release_stage: str) -> list[dict]:
                 "Resource": _stack_arn(KEY_STACKS),
             }
         )
+        # The pipeline never deletes production (cdk destroy goes through this role).
+        denies.append(
+            {
+                "Sid": "DenyDeleteStacks",
+                "Effect": "Deny",
+                "Action": "cloudformation:DeleteStack",
+                "Resource": "*",
+            }
+        )
     return denies
 
 

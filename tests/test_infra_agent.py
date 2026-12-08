@@ -188,11 +188,12 @@ def test_memory_is_retained(t):
     assert memory["UpdateReplacePolicy"] == "Retain"
 
 
-def test_memory_has_no_service_role_and_uses_the_operator_memory_key(t):
+def test_memory_has_no_service_role_and_uses_the_memory_key_of_the_keys_stack(t):
     [memory] = t.find_resources("AWS::BedrockAgentCore::Memory").values()
     props = memory["Properties"]
     assert "MemoryExecutionRoleArn" not in props
-    assert props["EncryptionKeyArn"] == {"Fn::ImportValue": "pii-token-test-vault-key-memory-arn"}
+    imported = props["EncryptionKeyArn"]["Fn::ImportValue"]
+    assert imported.startswith("PiiToken-test-Keys:") and "MemoryKey" in imported
     assert props["EventExpiryDuration"] == 7
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "MemoryServiceRole" in json.dumps(r)]

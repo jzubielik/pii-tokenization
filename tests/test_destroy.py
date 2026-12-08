@@ -14,15 +14,14 @@ def test_one_stack():
     assert targets("dev", "Vault") == ["PiiToken-dev-Vault"]
 
 
-def test_whole_environment_in_reverse_order_then_boundary():
+def test_whole_environment_in_reverse_order_keys_last():
     assert targets("dev", "") == [
         "PiiToken-dev-Agent",
         "PiiToken-dev-Gateway",
         "PiiToken-dev-Vault",
         "PiiToken-dev-Users",
         "PiiToken-dev-Masking",
-        "pii-token-dev-vault-key",
-        "pii-token-dev-boundary",
+        "PiiToken-dev-Keys",
     ]
 
 
@@ -71,3 +70,11 @@ def test_confirm_without_a_terminal_comes_from_the_variable():
 
 def test_without_a_terminal_and_without_confirm_nothing_is_confirmed():
     assert confirmed("pii-token-ci1", "", interactive=False) == ""
+
+
+def test_prod_leaves_the_keys_stack_to_the_key_administrator():
+    assert "PiiToken-prod-Keys" not in targets("prod", "")
+    assert targets("prod", "")[-1] == "PiiToken-prod-Masking"
+    with pytest.raises(SystemExit):
+        targets("prod", "Keys")
+    assert targets("dev", "")[-1] == "PiiToken-dev-Keys"

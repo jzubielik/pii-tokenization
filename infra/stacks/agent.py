@@ -18,6 +18,7 @@ from infra.stacks.encryption import (
     own_log_group_key,
     use_statement,
 )
+from infra.stacks.keys import retention
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "build" / "agent"
@@ -88,6 +89,7 @@ class AgentStack(Stack):
         guardrail_version: str,
         model_route: dict,
         key: kms.IKey,
+        memory_key_arn: str,
         memory_expiry_days: int = 7,
         **kwargs,
     ) -> None:
@@ -99,11 +101,11 @@ class AgentStack(Stack):
         self.n = n
         self.model_route = model_route
 
-        # Session history. Its key is in the operator's stack (vault-key.yaml), so it outlives
-        # this stack like the Memory itself: retained on stack deletion or replacement (make
-        # destroy PURGE=1). No service role: it serves memory strategies only, and there are
-        # none (CreateMemory: memoryExecutionRoleArn is optional).
-        self.memory_key_arn = Fn.import_value(f"{n.vault_key_stack}-memory-arn")
+        # Session history. Its key is in KeysStack, so it outlives this stack like the Memory
+        # itself: retained on stack deletion or replacement (make destroy PURGE=1), deleted with
+        # a pull request's environment. No service role: it serves memory strategies only, and
+        # there are none (CreateMemory: memoryExecutionRoleArn is optional).
+        self.memory_key_arn = memory_key_arn
         self.memory = agentcore.CfnMemory(
             self,
             "Memory",
@@ -111,7 +113,7 @@ class AgentStack(Stack):
             event_expiry_duration=memory_expiry_days,
             encryption_key_arn=self.memory_key_arn,
         )
-        self.memory.apply_removal_policy(RemovalPolicy.RETAIN)
+        self.memory.apply_removal_policy(retention(n))
         self.memory_id = self.memory.attr_memory_id
         self.memory_arn = self.memory.attr_memory_arn
 

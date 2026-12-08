@@ -2,11 +2,9 @@
 stacks, run by make import; make deploy then adds everything else.
 
 CloudFormation imports a resource only in a change set that adds nothing else, so:
-1. pii-token-<env>-vault-key: an IMPORT change set of the two keys. Their template carries the
-   key policy KMS holds now: the old interceptor role is gone, and a policy naming it would not
-   validate. The following deploy creates the new role and writes the policies again;
-2. make deploy STACK=Masking, which also deploys the boundary and the key stack: the CDK stacks
-   import the keys' exports, and the Masking stack holds the project key;
+1. PiiToken-<env>-Keys: an IMPORT change set of the keys (import_keys);
+2. the Keys and Masking stacks deployed: the new interceptor role and the key policies naming
+   it, and the project key;
 3. cdk import of the Users, Vault and Agent stacks with a resource mapping (user pool, vault
    table, Memory): cdk keeps only the mapped resources in the template, the next deploy adds
    the rest (aws-cdk-rfcs 0052, "Resource importing support").
@@ -28,6 +26,7 @@ from botocore.exceptions import ClientError
 from infra.naming import PROJECT, Names, validate_env
 from scripts.deploy import (
     ROOT,
+    UNKNOWN_VERSION,
     deploy,
     environment,
     guardrail_version,
@@ -84,8 +83,19 @@ def group_mappings(users: dict, pool_id: str, existing: list[str]) -> dict[str, 
     }
 
 
+def key_logical_ids(keys_template: dict) -> dict[str, str]:
+    """{construct id in KeysStack: logical id in its synthesized template} of the keys."""
+    found = {}
+    for logical, r in keys_template["Resources"].items():
+        if r["Type"] != "AWS::KMS::Key":
+            continue
+        name = next(c for c in ("VaultKey", "HmacKey", "MemoryKey") if logical.startswith(c))
+        found[name] = logical
+    return found
+
+
 def key_imports(keys: list[tuple[str, str, str]]) -> dict[str, str]:
-    """{logical id in vault-key.yaml: key id} from (key id, key spec, description) of the
+    """{construct id in KeysStack: key id} from (key id, key spec, description) of the
     enabled keys: the HMAC key by its spec, the Memory key by its description."""
     found: dict[str, str] = {}
     for key, spec, description in keys:
@@ -137,23 +147,30 @@ def retained_resources(session, env: str) -> list[str]:
 def owners(n: Names, arn: str) -> str:
     """The stack a retained resource belongs to."""
     kind = arn_type(arn)
-    return n.vault_key_stack if kind == "AWS::KMS::Key" else n.stack(CDK_IMPORTS[kind][0])
+    return n.stack("Keys") if kind == "AWS::KMS::Key" else n.stack(CDK_IMPORTS[kind][0])
 
 
-def import_keys(session, n: Names, key_arns: list[str]) -> None:
+def import_keys(session, n: Names, key_arns: list[str], keys_template: dict) -> None:
+    """An IMPORT change set of the keys into the Keys stack, under the logical ids of its
+    synthesized template. The template carries the key policy KMS holds now: the old
+    interceptor role is gone, and a policy naming it would not validate. The following deploy
+    of the Keys stack creates the new role and writes the policies again."""
     kms, cfn = session.client("kms"), session.client("cloudformation")
+    stack = n.stack("Keys")
     meta = [kms.describe_key(KeyId=a)["KeyMetadata"] for a in key_arns]
-    logical = key_imports([(m["KeyId"], m["KeySpec"], m.get("Description", "")) for m in meta])
+    ids = key_logical_ids(keys_template)
+    found = key_imports([(m["KeyId"], m["KeySpec"], m.get("Description", "")) for m in meta])
+    logical = {ids[name]: key for name, key in found.items()}
     resources = {}
     for name, key in logical.items():
         props = {"KeyPolicy": json.loads(kms.get_key_policy(KeyId=key)["Policy"])}
-        if name == "HmacKey":
+        if name.startswith("HmacKey"):
             props |= {"KeySpec": "HMAC_256", "KeyUsage": "GENERATE_VERIFY_MAC"}
         resources[name] = {"Type": "AWS::KMS::Key", "DeletionPolicy": "Retain",
                            "UpdateReplacePolicy": "Retain", "Properties": props}  # fmt: skip
-    print(f"--- {n.vault_key_stack}: import {', '.join(f'{k} {v}' for k, v in logical.items())}")
+    print(f"--- {stack}: import {', '.join(f'{k} {v}' for k, v in logical.items())}")
     cfn.create_change_set(
-        StackName=n.vault_key_stack,
+        StackName=stack,
         ChangeSetName=IMPORT_CHANGE_SET,
         # An import may only add resources: no stack tags (the following deploy adds them).
         ChangeSetType="IMPORT",
@@ -170,11 +187,11 @@ def import_keys(session, n: Names, key_arns: list[str]) -> None:
         ],
     )
     cfn.get_waiter("change_set_create_complete").wait(
-        StackName=n.vault_key_stack, ChangeSetName=IMPORT_CHANGE_SET, WaiterConfig={"Delay": 5}
+        StackName=stack, ChangeSetName=IMPORT_CHANGE_SET, WaiterConfig={"Delay": 5}
     )
-    cfn.execute_change_set(StackName=n.vault_key_stack, ChangeSetName=IMPORT_CHANGE_SET)
+    cfn.execute_change_set(StackName=stack, ChangeSetName=IMPORT_CHANGE_SET)
     cfn.get_waiter("stack_import_complete").wait(
-        StackName=n.vault_key_stack, WaiterConfig={"Delay": 10, "MaxAttempts": 180}
+        StackName=stack, WaiterConfig={"Delay": 10, "MaxAttempts": 180}
     )
 
 
@@ -190,10 +207,13 @@ def main() -> int:
     print("import: adopts " + ", ".join(left))
     keys = [a for a in left if arn_type(a) == "AWS::KMS::Key"]
     if keys:
-        import_keys(session, n, keys)
-    # The boundary, the key stack (its exports: a key added since the last deploy) and Masking
-    # (the project key) before any cdk import; stacks without changes are left as they are.
-    deploy(session, ["Masking"], require_approval="never")
+        with tempfile.TemporaryDirectory() as out:
+            synth(session, n, out, UNKNOWN_VERSION)
+            keys_template = json.loads((Path(out) / f"{n.stack('Keys')}.template.json").read_text())
+        import_keys(session, n, keys, keys_template)
+    # The Keys stack (the new interceptor role, the key policies naming it) and Masking (the
+    # project key) before any cdk import; stacks without changes are left as they are.
+    deploy(session, ["Keys", "Masking"], require_approval="never")
     with tempfile.TemporaryDirectory() as out:
         synth(session, n, out, guardrail_version(cfn, n))
         templates = {p.name.removesuffix(".template.json"): json.loads(p.read_text())

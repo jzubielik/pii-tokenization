@@ -188,7 +188,7 @@ def user_cells(session, account: str, env: str, outputs: dict) -> tuple[dict, st
 
 def role_cells(session, account: str, env: str, outputs: dict, session_id: str) -> dict:
     users, agent = outputs["Users"], outputs["Agent"]
-    key_arn = stack_outputs(session, Names(env, account, session.region_name, "").vault_key_stack)[
+    key_arn = stack_outputs(session, Names(env, account, session.region_name, "").stack("Keys"))[
         "HmacKeyArn"
     ]
     region = session.region_name

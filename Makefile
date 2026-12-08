@@ -1,7 +1,7 @@
 # pii-tokenization. Local targets need nothing but Docker. Targets that touch AWS
-# need ENV (an environment name, e.g. dev) on the command line, and PROFILE_<env>,
-# REGION_<env>, ACCOUNT_<env> and LOGIN_SUFFIX_<env> in local.mk (gitignored; copy
-# local.mk.example): make whoami ENV=dev
+# need an account block and an environment block in local.mk (gitignored; copy
+# local.mk.example); account targets take ACCOUNT=<name>, the others ENV=<env>:
+# make bootstrap ACCOUNT=sandbox, make whoami ENV=dev
 
 IMAGE := pii-tokenization-tools
 
@@ -15,34 +15,60 @@ ENV_ORIGIN := $(origin ENV)
 ifneq ($(ENV_ORIGIN),command line)
 ENV :=
 endif
-CONFIG_VARS := PROFILE REGION ACCOUNT LOGIN_SUFFIX
-# Every setting is per environment (<var>_<env> in local.mk), none is shared: each environment
-# names its own account, profile and Region. Optional: MEMORY_EXPIRY_DAYS (3-3650);
-# BOOTSTRAP_RELEASE_STAGE (test or prod) is required by make bootstrap only.
-PER_ENV_VARS := $(CONFIG_VARS) MEMORY_EXPIRY_DAYS BOOTSTRAP_RELEASE_STAGE
-SHELL_CONFIG := $(strip $(foreach v,$(CONFIG_VARS),$(if $(filter environment%,$(origin $(v))),$(v))))
+# local.mk has account blocks and environment blocks (local.mk.example):
+# - account <name>: ACCOUNT_ID_<name>, REGION_<name>, ADMIN_PROFILE_<name> (account targets),
+#   PIPELINE_PROFILE_<name> (environment targets), KEY_ADMIN_PROFILE_<name> (make keys),
+#   BOOTSTRAP_RELEASE_STAGE_<name>;
+# - environment <env>: ACCOUNT_<env> (an account name), LOGIN_SUFFIX_<env>, optional
+#   MEMORY_EXPIRY_DAYS_<env> (3-3650).
+# Account targets take ACCOUNT=<name> on the command line; environment targets take ENV and
+# find the account through ACCOUNT_<env>. PROFILE on the command line overrides the profile
+# (targets a person runs, e.g. make users); nothing is shared between accounts or environments.
+ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFILE \
+	BOOTSTRAP_RELEASE_STAGE
+ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
+SHELL_CONFIG := $(strip $(foreach v,ACCOUNT PROFILE,$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
-# A setting without _<env> in local.mk would apply to every environment: refused.
-SHARED_CONFIG := $(strip $(foreach v,$(PER_ENV_VARS),$(if $(filter file,$(origin $(v))),$(v))))
-# <var> := <var>_<env> from local.mk unless <var> is on the command line.
-$(foreach v,$(PER_ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
+# A setting without its _<account> or _<env> in local.mk would apply everywhere: refused.
+SHARED_CONFIG := $(strip $(foreach v,$(ACCOUNT_VARS) $(ENV_VARS) PROFILE,\
+	$(if $(filter file,$(origin $(v))),$(v))))
+ACCOUNT_ORIGIN := $(origin ACCOUNT)
+$(foreach v,$(ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
 	$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),$(eval $(v) := $$($(v)_$(ENV))))))
+$(foreach v,$(ACCOUNT_VARS),$(if $(and $(ACCOUNT),$(filter file,$(origin $(v)_$(ACCOUNT)))),\
+	$(eval $(v) := $$($(v)_$(ACCOUNT)))))
+ACCOUNT_TARGETS := preflight bootstrap account-observability unbootstrap verify-unbootstrapped
+# Environment targets a person runs with the admin profile (they list the whole account).
+ADMIN_TARGETS := $(ACCOUNT_TARGETS) verify-destroyed
+ifeq ($(filter command line,$(origin PROFILE)),)
+PROFILE := $(strip $(if $(filter $(ADMIN_TARGETS),$(MAKECMDGOALS)),$(ADMIN_PROFILE),\
+	$(if $(filter keys keys-destroy,$(MAKECMDGOALS)),$(KEY_ADMIN_PROFILE),$(PIPELINE_PROFILE))))
+endif
 USER_NAME := $(if $(filter command line,$(origin USER)),$(USER))
 unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
 
 # Guards, at the start of every recipe that touches AWS; $(error ...) stops make before any command runs.
+require_config = $(if $(SHELL_CONFIG),$(error $(SHELL_CONFIG) set only in your shell \
+	environment; '$@' takes them only from the make command line or local.mk))\
+	$(if $(SHARED_CONFIG),$(error $(SHARED_CONFIG) in local.mk without an account or \
+	environment: write them per account or environment (local.mk.example)))\
+	$(foreach v,ACCOUNT_ID REGION PROFILE,$(if $($(v)),,$(error $(v) for account '$(ACCOUNT)' \
+	is missing for '$@': see local.mk.example)))
 require_env = $(if $(filter environment%,$(ENV_ORIGIN)),$(error ENV comes from your shell \
 	environment; '$@' accepts ENV only on the make command line, e.g. make $@ ENV=dev))\
 	$(if $(ENV),,$(error ENV is required for '$@', e.g. make $@ ENV=dev))\
 	$(if $(shell printf '%s' '$(ENV)' | grep -Ex '[a-z][a-z0-9]*(-[a-z0-9]+)*' | grep -Ex '.{1,15}'),,\
 	$(error invalid ENV '$(ENV)': lowercase letters and digits with single inner hyphens, \
 	starting with a letter, at most 15 characters (infra/naming.py)))\
-	$(if $(SHELL_CONFIG),$(error $(SHELL_CONFIG) set only in your shell environment; '$@' takes \
-	them only from the make command line or local.mk))\
-	$(if $(SHARED_CONFIG),$(error $(SHARED_CONFIG) in local.mk without an environment: \
-	write $(SHARED_CONFIG:%=%_<env>) for each environment))\
-	$(foreach v,$(CONFIG_VARS),$(if $($(v)),,$(error $(v)_$(ENV) is required for '$@': \
-	set it in local.mk (cp local.mk.example local.mk) or $(v) on the command line)))
+	$(if $(filter command line,$(ACCOUNT_ORIGIN)),$(error '$@' takes the account from \
+	ACCOUNT_$(ENV) in local.mk, not from the command line))\
+	$(if $(ACCOUNT),,$(error ACCOUNT_$(ENV) (an account name) is missing in local.mk))\
+	$(if $(LOGIN_SUFFIX),,$(error LOGIN_SUFFIX_$(ENV) is missing in local.mk))\
+	$(require_config)
+require_account = $(if $(ENV),$(error '$@' is an account target: ACCOUNT=<name>, not ENV))\
+	$(if $(filter command line,$(ACCOUNT_ORIGIN)),,$(error '$@' needs ACCOUNT=<name> on the \
+	command line (an account block in local.mk), e.g. make $@ ACCOUNT=sandbox))\
+	$(require_config)
 
 # ---- Containers ----------------------------------------------------------------------------
 # A terminal only when there is one: CI runs without, and docker -t fails there.
@@ -57,7 +83,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 # the host CLI refreshes it later, so the host check alone does not keep the container's
 # token fresh.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
-	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
+	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT_ID) -e ACCOUNT_NAME=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
 	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
@@ -73,7 +99,7 @@ CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(C
 	-c guardrailVersion=1
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap deploy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-clean refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import
+	preflight bootstrap unbootstrap deploy keys keys-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import
 
 image:
 	docker build -t $(IMAGE) .
@@ -121,14 +147,15 @@ regex-ref:
 		python -m scripts.regex_ref
 
 # ---- AWS -----------------------------------------------------------------------------------
-# Who and where: the settings in effect and a check that the profile's account is ACCOUNT_<env>.
+# Who and where: the settings in effect and a check that the profile is in the account of the
+# environment (ACCOUNT_<env>, its ACCOUNT_ID_<name>).
 # Every other target that touches AWS starts with the same check.
 whoami:
 	$(require_env)
-	@echo "ENV=$(ENV) PROFILE=$(PROFILE) REGION=$(REGION) ACCOUNT=<set> LOGIN_SUFFIX=<set>"
+	@echo "ENV=$(ENV) ACCOUNT=$(ACCOUNT) PROFILE=$(PROFILE) REGION=$(REGION) LOGIN_SUFFIX=<set>"
 	@$(AWS_RUN) sh -c 'actual=$$(aws sts get-caller-identity --query Account --output text) && \
-		if [ "$$actual" = "$(ACCOUNT)" ]; then echo "account check: the profile is ACCOUNT_$(ENV)"; \
-		else echo "error: profile $(PROFILE) is not ACCOUNT_$(ENV); nothing done" >&2; exit 1; fi'
+		if [ "$$actual" = "$(ACCOUNT_ID)" ]; then echo "account check: the profile is in $(ACCOUNT)"; \
+		else echo "error: profile $(PROFILE) is not in $(ACCOUNT); nothing done" >&2; exit 1; fi'
 
 # How the agent reaches the model in REGION (read-only): in-Region or a geographic profile,
 # with the destination Regions the account reports. A deploy passes this as modelRoute.
@@ -139,7 +166,7 @@ model-route:
 # Read-only: the account settings the deploy changes and the teardown restores
 # (scripts/bootstrap.py). state/ is the only writable mount.
 preflight:
-	$(require_env)
+	$(require_account)
 	@mkdir -p state
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/state:/work/state $(IMAGE) python -m scripts.bootstrap preflight
@@ -147,19 +174,19 @@ preflight:
 # This project's CDK bootstrap in REGION: pii-token-cdk-policies, pii-token-account (boundary,
 # key administrator and pipeline role pii-token-pipeline-sso, both trusted by you) and
 # PiiTokenToolkit, without AdministratorAccess. Once per account and Region; shared by every
-# environment. BOOTSTRAP_RELEASE_STAGE_<env> is the release stage the account serves: prod
+# environment. BOOTSTRAP_RELEASE_STAGE_<account> is the release stage the account serves: prod
 # keeps the pipeline off the key stacks (make keys deploys them).
 bootstrap:
-	$(require_env)
-	$(if $(filter test prod,$(BOOTSTRAP_RELEASE_STAGE)),,$(error BOOTSTRAP_RELEASE_STAGE_$(ENV) \
+	$(require_account)
+	$(if $(filter test prod,$(BOOTSTRAP_RELEASE_STAGE)),,$(error BOOTSTRAP_RELEASE_STAGE_$(ACCOUNT) \
 	must be test or prod in local.mk))
 	@$(AWS_RUN) python -m scripts.bootstrap bootstrap
 
 # Account settings shared by every environment: the model invocation log and Transaction Search
 # (scripts/account_observability.py). Once per account and Region, after make preflight;
-# restored only by make unbootstrap. ENV only selects the account check.
+# restored only by make unbootstrap.
 account-observability:
-	$(require_env)
+	$(require_account)
 	@$(AWS_RUN) python -m scripts.account_observability apply
 
 # The environment's agent log group with retention and data protection
@@ -170,7 +197,7 @@ observability:
 
 # Deletes the bootstrap after you type its stack name, once no environment is left.
 unbootstrap:
-	$(require_env)
+	$(require_account)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap
 
 # The environment (scripts/deploy.py): the boundary stack, all five stacks, then the agent log
@@ -180,6 +207,20 @@ unbootstrap:
 deploy: build/agent/main.py
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.deploy
+
+# The Keys stack of a prod release stage environment, as the key administrator
+# (KEY_ADMIN_PROFILE_<account>, scripts/keys.py): changes shown, a key replacement refused,
+# applied after "yes" (APPROVE=never without asking), the keys checked. Before make deploy.
+keys: build/agent/main.py
+	$(require_env)
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.keys deploy
+
+# Deletes the prod release stage environment's Keys stack and schedules its keys' deletion
+# (7 days), as the key administrator, after make destroy and the typed stack name (CONFIRM
+# without a terminal).
+keys-destroy:
+	$(require_env)
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.keys destroy
 
 # adjuster (in the group) and intern with permanent passwords shown once (scripts/users.py);
 # an existing user gets a new password.
@@ -221,9 +262,11 @@ verify-regex-engines:
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_regex_engines
 
-# Deletes STACK=<part>, or every stack of the environment and its boundary, after you type the
-# name (scripts/destroy.py). The data (keys, vault table, user pool, Memory) is retained;
-# PURGE=1 deletes it too. The bootstrap stays.
+# Deletes STACK=<part>, or every stack of the environment, after you type the name
+# (scripts/destroy.py). The data (keys, vault table, user pool, Memory) is retained, except in a
+# pull request's environment; PURGE=1 deletes it too, the keys as the key administrator
+# (KEY_ADMIN_PROFILE_<account>). The bootstrap stays. A prod account denies the pipeline any
+# stack deletion: a person runs it there with PROFILE=<admin profile>.
 destroy:
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.destroy
@@ -331,11 +374,17 @@ verify-span-values:
 		-v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_span_values
 
-# Nothing of the environment (and, with no environment left, of the account) remains
-# (scripts/verify_clean.py).
-verify-clean:
+# After make destroy: nothing of the environment remains (scripts/verify_clean.py). Lists the
+# whole account, so it runs with the account's admin profile, not the pipeline's.
+verify-destroyed:
 	$(require_env)
-	@$(AWS_RUN) python -m scripts.verify_clean
+	@$(AWS_RUN) python -m scripts.verify_clean destroyed
+
+# After make unbootstrap: nothing of the project, of any environment, and the account settings
+# as before it (state/account/preflight.json).
+verify-unbootstrapped:
+	$(require_account)
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.verify_clean unbootstrapped
 
 refresh-login:
 	$(require_env)

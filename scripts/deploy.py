@@ -1,21 +1,18 @@
 """Deploy an environment, or one stack of it with STACK, run by
 make deploy:
 
-1. the project's CDK bootstrap must exist in the Region (make bootstrap);
-2. stack pii-token-<env>-boundary (infra/bootstrap/boundary.yaml) with the operator's own
-   credentials: the CDK execution role may not create policies, so it cannot set its own
-   boundary; every role of the environment carries this one;
-2a. stack pii-token-<env>-vault-key (infra/bootstrap/vault-key.yaml), also with the operator's
-   credentials: the vault key, administered by the operator so that no template deployed by
-   the execution role can change its policy, and the interceptor role its policy names;
+1. the project's CDK bootstrap must exist in the Region (make bootstrap): its boundary, its
+   pipeline roles, and the CDK roles every stack is deployed through;
+2. in the prod release stage (Names.release_stage) the Keys stack is the key administrator's
+   (make keys): left out, and required to exist;
 3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
-   synthesizes all five stacks, so every deploy needs it;
-4. the five stacks (or STACK) synthesized once into a temporary directory (the repository stays
-   read-only), then one by one in the order of their imports: a change set is prepared, and
-   if it would replace or remove a resource that holds data (DATA_TYPES) the deploy stops
-   and the change set is deleted; otherwise it is executed. The vault key stack goes through
-   the same check. A replacement is never let through: make destroy PURGE=1 when the data
-   does not matter, a migration when it does;
+   synthesizes all stacks, so every deploy needs it;
+4. the stacks (or STACK) synthesized into a temporary directory (the repository stays
+   read-only), then one by one in the order of their imports, Keys and Masking first: a
+   change set is prepared, and if it would replace or remove a resource that holds data
+   (DATA_TYPES) the deploy stops and the change set is deleted; otherwise it is executed. A
+   replacement is never let through: make destroy PURGE=1 when the data does not matter, a
+   migration when it does;
 5. after the Agent stack, the agent log group with data protection (scripts/observability.py),
    before the agent's first call;
 6. after a full deploy, guardrail versions beyond the newest KEEP_GUARDRAIL_VERSIONS deleted.
@@ -34,13 +31,11 @@ import boto3
 from botocore.exceptions import ClientError, WaiterError
 
 from infra.config import MODEL
-from infra.naming import BOOTSTRAP_PARAMETER, PROJECT, STACK_PARTS, names
+from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, names
 from scripts.model_route import route
 from scripts.observability import protect_agent_logs, require_account_settings
 
 ROOT = Path(__file__).resolve().parents[1]
-BOUNDARY_TEMPLATE = ROOT / "infra/bootstrap/boundary.yaml"
-VAULT_KEY_TEMPLATE = ROOT / "infra/bootstrap/vault-key.yaml"
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
@@ -89,10 +84,9 @@ def replaced_data(changes: list[dict]) -> list[str]:
     return found
 
 
-def execute_checked(cfn, stack: str, may_change: bool = True) -> None:
+def execute_checked(cfn, stack: str) -> None:
     """Waits for the prepared change set CHANGE_SET of the stack, refuses it if it touches
-    data resources, or changes anything when may_change is False (the key stack deployed by
-    a role that is not its admin), otherwise executes it and waits for the stack."""
+    data resources, otherwise executes it and waits for the stack."""
     try:
         cfn.get_waiter("change_set_create_complete").wait(
             StackName=stack, ChangeSetName=CHANGE_SET, WaiterConfig={"Delay": 5}
@@ -113,12 +107,6 @@ def execute_checked(cfn, stack: str, may_change: bool = True) -> None:
         token = page.get("NextToken")
         if not token:
             break
-    if changes and not may_change:
-        cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
-        raise SystemExit(
-            f"{stack}: the keys would change, and only their admin (the role that created them) "
-            "may change them. Nothing changed. Deploy as that role."
-        )
     refused = replaced_data(changes)
     if refused:
         cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
@@ -144,29 +132,18 @@ def stack_exists(cfn, stack: str) -> bool:
     return status != "REVIEW_IN_PROGRESS"
 
 
-def role_name(caller_arn: str) -> str:
-    """The IAM role behind a role session."""
-    if ":assumed-role/" not in caller_arn:
-        raise SystemExit(f"deploy needs a role session, not {caller_arn}")
-    return caller_arn.split(":assumed-role/", 1)[1].split("/", 1)[0]
-
-
-def operator_role(session, caller_arn: str) -> str:
-    """The IAM role behind the operator's session, with its path (e.g. an SSO role under
-    /aws-reserved/)."""
-    return session.client("iam").get_role(RoleName=role_name(caller_arn))["Role"]["Arn"]
-
-
-def key_admin(stack_parameters: dict | None, caller_role: str, caller_role_arn) -> tuple:
-    """The OperatorRole parameter of the key stack and whether the caller may change it. The
-    role that creates the keys administers them, and a deploy never replaces it: a CI role
-    deploying an environment a person created gets an empty change set and no KMS call. An
-    imported key stack has no parameters; its first deploy takes the caller."""
-    admin = (stack_parameters or {}).get("OperatorRole")
-    if not admin:
-        return {"ParameterKey": "OperatorRole", "ParameterValue": caller_role_arn()}, True
-    previous = {"ParameterKey": "OperatorRole", "UsePreviousValue": True}
-    return previous, admin.rsplit("/", 1)[1] == caller_role
+def pipeline_parts(cfn, n, parts: list[str]) -> list[str]:
+    """The parts the pipeline deploys. In the prod release stage the key administrator deploys
+    the Keys stack (make keys): it is left out, and must exist before anything else."""
+    if n.release_stage != "prod" or "Keys" not in parts:
+        return parts
+    if not stack_exists(cfn, n.stack("Keys")):
+        raise SystemExit(
+            f"{n.stack('Keys')} is not deployed: in the prod release stage the key "
+            f"administrator deploys it first (make keys ENV={n.env})"
+        )
+    print(f"{n.stack('Keys')}: deployed by the key administrator (make keys), left out")
+    return [p for p in parts if p != "Keys"]
 
 
 def environment(session):
@@ -254,74 +231,34 @@ def deploy_stack(cfn, stack: str, app: str, require_approval: str) -> None:
         print(f"{stack}: no changes")
 
 
-def refuse_retained_without_stack(session, cfn, n, parts: list[str]) -> None:
-    """Stops before creating a stack whose data resources were retained by an earlier destroy:
-    creating them again would collide with the retained names (make import adopts them)."""
-    from scripts.adopt import owners, retained_resources
-
-    missing = [s for s in [n.vault_key_stack, *[n.stack(p) for p in parts]]
-               if not stack_exists(cfn, s)]  # fmt: skip
-    if not missing:
-        # Nothing to create, nothing to collide with; and no DescribeKey on keys the caller
-        # may not be named in (a CI role on an environment a person created).
-        return
-    left = [r for r in retained_resources(session, n.env) if owners(n, r) in missing]
-    if left:
-        raise SystemExit(
-            "retained data of an earlier destroy: " + ", ".join(left) + ". Run make import "
-            f"ENV={n.env} to adopt it, or make destroy ENV={n.env} PURGE=1 to delete it."
-        )
-
-
 def deploy(
     session, parts: list[str], variant: str | None = None, require_approval: str = "broadening"
 ) -> None:
-    """Boundary stack, vault key stack, then each PiiToken-<env>-<part> through a checked
-    change set. variant sets the context policyVariant of the Gateway stack
-    (infra/stacks/gateway.py VARIANTS)."""
-    me, n = environment(session)
-    region = n.region
+    """Each PiiToken-<env>-<part> through a checked change set: Keys, Masking, then the rest.
+    variant sets the context policyVariant of the Gateway stack (infra/stacks/gateway.py
+    VARIANTS)."""
+    _, n = environment(session)
+    cfn = session.client("cloudformation")
+    parts = pipeline_parts(cfn, n, parts)
     stacks = [n.stack(p) for p in parts]
-    print(f"deploy: {', '.join(stacks)} in {region}; CDK bootstrap version "
+    print(f"deploy: {', '.join(stacks)} in {n.region}; CDK bootstrap version "
           f"{need_bootstrap(session)}")  # fmt: skip
     if "Agent" in parts:
         require_account_settings(session)  # before any change, not after the Agent stack
-
-    print(f"--- {n.boundary_stack} (permissions boundary of the environment's roles)")
-    run(["aws", "cloudformation", "deploy", "--stack-name", n.boundary_stack,
-         "--template-file", str(BOUNDARY_TEMPLATE),
-         "--parameter-overrides", f"Env={n.env}", f"EnvSnake={n.env.replace('-', '_')}",
-         "--capabilities", "CAPABILITY_NAMED_IAM", "--no-fail-on-empty-changeset",
-         "--tags", f"project={PROJECT}", f"env={n.env}"])  # fmt: skip
-
-    cfn = session.client("cloudformation")
-    refuse_retained_without_stack(session, cfn, n, parts)
-    print(f"--- {n.vault_key_stack} (keys, administered by their creator; interceptor role)")
-    exists = stack_exists(cfn, n.vault_key_stack)
-    parameters = None
-    if exists:
-        found = cfn.describe_stacks(StackName=n.vault_key_stack)["Stacks"][0]
-        parameters = {p["ParameterKey"]: p["ParameterValue"] for p in found.get("Parameters", [])}
-    admin, may_change = key_admin(parameters, role_name(me["Arn"]),
-                                  lambda: operator_role(session, me["Arn"]))  # fmt: skip
-    cfn.create_change_set(
-        StackName=n.vault_key_stack,
-        ChangeSetName=CHANGE_SET,
-        ChangeSetType="UPDATE" if exists else "CREATE",
-        TemplateBody=VAULT_KEY_TEMPLATE.read_text(),
-        Parameters=[{"ParameterKey": "Env", "ParameterValue": n.env}, admin],
-        Capabilities=["CAPABILITY_NAMED_IAM"],
-        Tags=[{"Key": "project", "Value": PROJECT}, {"Key": "env", "Value": n.env}],
-    )
-    execute_checked(cfn, n.vault_key_stack, may_change=may_change)
+    # Data retained by an earlier destroy is not searched for here: finding it by tag lists the
+    # whole account (tag:GetResources has no resource or condition). Rebuilding an environment
+    # whose data was retained: make import first (docs/runbook.md).
 
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
-    rest = [p for p in parts if p != "Masking"]
-    if "Masking" in parts:
-        # Masking first: it publishes the guardrail version the other stacks are built with.
+    first = [p for p in ("Keys", "Masking") if p in parts]
+    rest = [p for p in parts if p not in first]
+    if first:
+        # Keys first (the other stacks name its keys and role), then Masking: it publishes the
+        # guardrail version the other stacks are built with.
         with tempfile.TemporaryDirectory() as out:
             synth(session, n, out, UNKNOWN_VERSION, variant)
-            deploy_stack(cfn, n.stack("Masking"), out, require_approval)
+            for part in first:
+                deploy_stack(cfn, n.stack(part), out, require_approval)
     if rest:
         version = guardrail_version(cfn, n)
         print(f"--- guardrail version {version}")

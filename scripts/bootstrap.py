@@ -41,7 +41,6 @@ from infra.naming import (
     POLICIES_STACK,
     PROJECT,
     TOOLKIT_STACK,
-    validate_env,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,10 +58,10 @@ LIVE = [
 
 
 def caller(session, account: str) -> dict:
-    """The profile's identity; stops unless it belongs to ACCOUNT_<env>."""
+    """The profile's identity; stops unless it belongs to the account (ACCOUNT_ID_<name>)."""
     me = session.client("sts").get_caller_identity()
     if me["Account"] != account:
-        raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
+        raise SystemExit(f"profile is not in account {os.environ['ACCOUNT_NAME']}; nothing done")
     return me
 
 
@@ -124,7 +123,8 @@ def bootstrap(session, me: dict, region: str) -> None:
         run(["aws", "cloudformation", "deploy", "--stack-name", ACCOUNT_ROLES_STACK,
              "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
-             "--parameter-overrides", f"BootstrapPrincipals={callers}"])  # fmt: skip
+             "--parameter-overrides", f"BootstrapPrincipals={callers}",
+             f"ReleaseStage={stage}"])  # fmt: skip
         run(["cdk", "bootstrap", f"aws://{me['Account']}/{region}", "--no-notices",
              "--qualifier", BOOTSTRAP_QUALIFIER, "--toolkit-stack-name", TOOLKIT_STACK,
              "--template", str(template), "--bootstrap-kms-key-id", "AWS_MANAGED_KEY",
@@ -145,17 +145,13 @@ def session_status(session, stack: str) -> str:
 
 
 def project_stacks(session) -> list[str]:
-    """Environments still deployed: their CDK stacks, boundary or vault key stacks."""
+    """Environments still deployed: their CDK stacks."""
     pages = session.client("cloudformation").get_paginator("list_stacks")
     return [
         s["StackName"]
         for page in pages.paginate(StackStatusFilter=LIVE)
         for s in page["StackSummaries"]
         if s["StackName"].startswith("PiiToken-")
-        or (
-            s["StackName"].startswith("pii-token-")
-            and s["StackName"].endswith(("-boundary", "-vault-key"))
-        )
     ]
 
 
@@ -203,18 +199,17 @@ def unbootstrap(session) -> None:
     for stack in (ACCOUNT_ROLES_STACK, POLICIES_STACK):
         if session_status(session, stack) != "absent":
             delete_stack(session, stack)
-    print("unbootstrap: done; make bootstrap ENV=<env> sets it up again")
+    print("unbootstrap: done; make bootstrap ACCOUNT=<name> sets it up again")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["preflight", "bootstrap", "unbootstrap"])
     args = parser.parse_args(argv)
-    env = validate_env(os.environ["ENV"])
     region = os.environ["AWS_REGION"]
     session = boto3.Session()
     me = caller(session, os.environ["ACCOUNT"])
-    print(f"account check: the profile is ACCOUNT_{env}; Region {region}")
+    print(f"account check: the profile is in account {os.environ['ACCOUNT_NAME']}; Region {region}")
     if args.command == "preflight":
         out = ROOT / "state" / "account" / "preflight.json"
         if out.exists():

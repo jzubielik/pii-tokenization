@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from aws_cdk import ArnFormat, Duration, Fn, RemovalPolicy, Stack
+from aws_cdk import ArnFormat, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_codedeploy as codedeploy
 from aws_cdk import aws_dynamodb as dynamodb
@@ -12,6 +12,7 @@ from constructs import Construct
 
 from infra.naming import ROLE_PATH, Names
 from infra.stacks.encryption import guardrail_key, own_log_group_key
+from infra.stacks.keys import retention
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -41,6 +42,8 @@ class VaultStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         project_key: kms.IKey,
+        vault_key_arn: str,
+        hmac_key_arn: str,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -49,10 +52,9 @@ class VaultStack(Stack):
         self.project_key = project_key
         table_name = n.resource("vault")
 
-        # The tokens' HMAC key, the vault key and the interceptor role belong to the operator's
-        # stack pii-token-<env>-vault-key (infra/bootstrap/vault-key.yaml): their policies grant
-        # the interceptor, and the execution role cannot change them.
-        key_arn = Fn.import_value(f"{n.vault_key_stack}-hmac-arn")
+        # The tokens' HMAC key, the vault key and the interceptor role belong to KeysStack: their
+        # policies grant the interceptor. Imported by ARN, so nothing here can change them.
+        key_arn = hmac_key_arn
 
         self.interceptor = self._function(
             "Interceptor",
@@ -77,9 +79,7 @@ class VaultStack(Stack):
             },
         )
         role = self.interceptor.role
-        self.vault_key = kms.Key.from_key_arn(
-            self, "VaultKey", Fn.import_value(f"{n.vault_key_stack}-arn")
-        )
+        self.vault_key = kms.Key.from_key_arn(self, "VaultKey", vault_key_arn)
         self.table = dynamodb.TableV2(
             self,
             "Vault",
@@ -87,12 +87,13 @@ class VaultStack(Stack):
             partition_key=dynamodb.Attribute(name="token", type=dynamodb.AttributeType.STRING),
             billing=dynamodb.Billing.on_demand(),
             # Data: retained on stack deletion or replacement (make destroy PURGE=1 deletes it),
-            # protected against deletion and recoverable to any second of the last 35 days.
+            # protected against deletion and recoverable to any second of the last 35 days. A
+            # pull request's environment (n.ephemeral) deletes it with the stack.
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True
             ),
-            deletion_protection=True,
-            removal_policy=RemovalPolicy.RETAIN,
+            deletion_protection=not n.ephemeral,
+            removal_policy=retention(n),
             encryption=dynamodb.TableEncryptionV2.customer_managed_key(self.vault_key),
         )
 

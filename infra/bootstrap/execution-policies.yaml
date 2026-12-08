@@ -10,7 +10,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 # this project's names.
 # Creates that have no name in their ARN require this project's tag (CloudFormation copies the
 # stack tags to the request). IAM roles: only under /pii-token/ and only with the boundary
-# PiiTokenCdkPermissionsBoundary-<env> (boundary.yaml).
+# PiiTokenCdkPermissionsBoundary (account.yaml).
 # Managed policies are account-wide (IAM is global), so the Region parts of ARNs are wildcards.
 # Names: infra/naming.py; tests/test_bootstrap.py keeps both in step.
 Description: pii-tokenization least-privilege CDK execution policies
@@ -182,8 +182,8 @@ Resources:
             Action: [iam:CreateRole, iam:PutRolePolicy]
             Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/*
             Condition:
-              StringLike:
-                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary-*
+              StringEquals:
+                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary
           - Sid: AppRolesLifecycle
             # IAM sets iam:PermissionsBoundary only on requests that create a role or change its
             # policies. These grant nothing: they tag, read, remove policies from or delete a
@@ -223,8 +223,16 @@ Resources:
             Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy, iam:PutRolePermissionsBoundary]
             Resource: "*"
             Condition:
-              StringNotLike:
-                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary-*
+              StringNotEquals:
+                iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary
+          - Sid: DenyAccountRoles
+            # The account's roles (account.yaml) share the path /pii-token/ with the
+            # environments' roles: no template may change, delete or pass them.
+            Effect: Deny
+            Action: "iam:*"
+            Resource:
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-key-admin
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-pipeline-*
           - Sid: DenyTrustChangesUsersKeys
             Effect: Deny
             Action: [iam:UpdateAssumeRolePolicy, iam:DeleteRolePermissionsBoundary, iam:CreateUser, iam:CreateAccessKey,
@@ -379,8 +387,8 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Sid: KeyCreate
-            # The project key (Masking stack). CreateKey has no resource to name; the request must
-            # carry the project tag.
+            # The project key (Masking stack) and, in the test release stage, the data keys (Keys
+            # stack). CreateKey has no resource to name; the request must carry the project tag.
             Effect: Allow
             Action: kms:CreateKey
             Resource: "*"
@@ -388,9 +396,9 @@ Resources:
               StringEquals:
                 aws:RequestTag/project: pii-tokenization
           - Sid: KeyLifecycle
-            # The AWS::KMS::Key handlers (describe-type) for the project key. Key ids are
-            # generated: key/* with the project tag. The vault and HMAC keys are in the operator's
-            # stack (vault-key.yaml); their policies do not let this role manage them.
+            # The AWS::KMS::Key handlers (describe-type). Key ids are generated: key/* with the
+            # project tag. The data keys' own policies decide on top (infra/stacks/keys.py): in
+            # the prod release stage they deny this role every management action.
             Effect: Allow
             Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy, kms:GetKeyRotationStatus,
                      kms:EnableKeyRotation, kms:DisableKeyRotation, kms:EnableKey, kms:DisableKey,

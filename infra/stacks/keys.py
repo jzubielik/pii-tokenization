@@ -1,0 +1,201 @@
+"""The environment's data keys and the role their policies name.
+
+- Vault key: the token table, the only place holding plain personal data. Its policy names
+  its users and does not delegate to the account, so no IAM policy can widen it.
+- HMAC key: the tokens. Losing or replacing it makes every stored token unverifiable, and HMAC
+  keys have no automatic or on-demand rotation (KMS guide, "Rotate AWS KMS keys"). Only the
+  interceptor computes MACs.
+- Memory key: session history. Its users are roles of later stacks (Runtime, developer), and a
+  key policy may name only roles that exist (KMS PutKeyPolicy), so it delegates to the account
+  and IAM decides (infra/stacks/encryption.py memory_key).
+- Interceptor role: created here, without permissions, because the vault and HMAC key policies
+  name it; VaultStack attaches its permissions.
+
+Administrator of every key: pii-token-key-admin (infra/bootstrap/account.yaml). The release
+stage (Names.release_stage) decides who else may manage them:
+- test: the CloudFormation execution role creates the keys, so their policies let it manage
+  them too (KMS refuses a policy that locks its creator out of PutKeyPolicy);
+- prod: make keys deploys this stack as the key administrator, and every key policy denies
+  policy, deletion, disabling, rotation, tag and non-service grant changes to every principal
+  but the key administrator: no template deployed by the pipeline can change a key.
+A pull request's environment (Names.ephemeral) deletes its keys with the stack (deletion
+scheduled, 7 days); every other environment retains them.
+"""
+
+from __future__ import annotations
+
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_iam as iam
+from aws_cdk import aws_kms as kms
+from constructs import Construct
+
+from infra.naming import BOOTSTRAP_QUALIFIER, KEY_ADMIN_ROLE, ROLE_PATH, Names
+
+# Metadata, policy, lifecycle and grants; no cryptographic operation.
+ADMIN = [
+    "kms:Describe*", "kms:Get*", "kms:List*", "kms:PutKeyPolicy", "kms:UpdateKeyDescription",
+    "kms:EnableKey", "kms:DisableKey", "kms:EnableKeyRotation", "kms:DisableKeyRotation",
+    "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
+    "kms:RevokeGrant",
+]  # fmt: skip
+# In prod, only the key administrator may do these.
+PROTECTED = [
+    "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:DisableKeyRotation",
+    "kms:UpdateKeyDescription", "kms:TagResource", "kms:UntagResource", "kms:RevokeGrant",
+]  # fmt: skip
+DATA = ["kms:Decrypt", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*",
+        "kms:DescribeKey", "kms:CreateGrant"]  # fmt: skip
+
+
+def retention(n: Names) -> RemovalPolicy:
+    """Data resources: deleted with a pull request's environment, retained otherwise."""
+    return RemovalPolicy.DESTROY if n.ephemeral else RemovalPolicy.RETAIN
+
+
+class KeysStack(Stack):
+    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
+        super().__init__(scope, construct_id, **kwargs)
+        self.n = n
+        self.key_admin = self._role_arn(f"{ROLE_PATH.strip('/')}/{KEY_ADMIN_ROLE}")
+        self.execution_role = self._role_arn(
+            f"cdk-{BOOTSTRAP_QUALIFIER}-cfn-exec-role-{self.account}-{self.region}"
+        )
+        self.removal = retention(n)
+
+        self.interceptor_role = iam.Role(
+            self,
+            "InterceptorRole",
+            role_name=n.resource("interceptor"),
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        )
+        interceptor = iam.ArnPrincipal(self.interceptor_role.role_arn)
+        via_dynamodb = {"StringEquals": {"kms:ViaService": f"dynamodb.{self.region}.amazonaws.com"}}
+
+        self.vault_key = self._key(
+            "VaultKey",
+            f"Encryption of the {n.resource('vault')} table",
+            [
+                iam.PolicyStatement(
+                    sid="InterceptorThroughDynamoDB",
+                    principals=[interceptor],
+                    actions=DATA,
+                    resources=["*"],
+                    conditions=via_dynamodb,
+                ),
+                # The execution role creates and deletes the table with the key (grant to
+                # DynamoDB).
+                iam.PolicyStatement(
+                    sid="ExecutionRoleThroughDynamoDB",
+                    principals=[iam.ArnPrincipal(self.execution_role)],
+                    actions=DATA,
+                    resources=["*"],
+                    conditions=via_dynamodb,
+                ),
+                # The DynamoDB::GlobalTable handler calls DescribeKey with the execution role's
+                # own session, not through DynamoDB (AccessDenied on create, 2026-12-07).
+                iam.PolicyStatement(
+                    sid="ExecutionRoleDescribe",
+                    principals=[iam.ArnPrincipal(self.execution_role)],
+                    actions=["kms:DescribeKey"],
+                    resources=["*"],
+                ),
+            ],
+            enable_key_rotation=True,
+        )
+        self.hmac_key = self._key(
+            "HmacKey",
+            f"HMAC key of the {n.resource('vault')} tokens",
+            [
+                iam.PolicyStatement(
+                    sid="InterceptorMac",
+                    principals=[interceptor],
+                    actions=["kms:GenerateMac"],
+                    resources=["*"],
+                )
+            ],
+            key_spec=kms.KeySpec.HMAC_256,
+            key_usage=kms.KeyUsage.GENERATE_VERIFY_MAC,
+        )
+        self.memory_key = self._key(
+            "MemoryKey",
+            f"Encryption of the {n.resource('memory')} events",
+            [
+                iam.PolicyStatement(
+                    sid="AccountDelegation",
+                    principals=[iam.AccountRootPrincipal()],
+                    actions=["kms:*"],
+                    resources=["*"],
+                )
+            ],
+            enable_key_rotation=True,
+        )
+        for name, key in (("VaultKeyArn", self.vault_key), ("HmacKeyArn", self.hmac_key),
+                          ("MemoryKeyArn", self.memory_key)):  # fmt: skip
+            CfnOutput(self, name, value=key.key_arn)
+
+    def _role_arn(self, name: str) -> str:
+        return self.format_arn(service="iam", region="", resource="role", resource_name=name)
+
+    def _key(
+        self, construct_id: str, description: str, uses: list[iam.PolicyStatement], **props
+    ) -> kms.Key:
+        statements = [
+            iam.PolicyStatement(
+                sid="KeyAdmin",
+                principals=[iam.ArnPrincipal(self.key_admin)],
+                actions=ADMIN,
+                resources=["*"],
+            ),
+            # The key's existence and state for the account's audits (make verify-destroyed:
+            # PendingDeletion after a destroy); IAM decides who. Not its policy, so not who may
+            # use it.
+            iam.PolicyStatement(
+                sid="AccountReadsState",
+                principals=[iam.AccountRootPrincipal()],
+                actions=["kms:DescribeKey"],
+                resources=["*"],
+            ),
+            *uses,
+        ]
+        if self.n.release_stage == "prod":
+            statements.extend(self._only_key_admin())
+        else:
+            statements.append(
+                iam.PolicyStatement(
+                    sid="ExecutionRoleAdmin",
+                    principals=[iam.ArnPrincipal(self.execution_role)],
+                    actions=ADMIN,
+                    resources=["*"],
+                )
+            )
+        return kms.Key(
+            self,
+            construct_id,
+            description=description,
+            policy=iam.PolicyDocument(statements=statements),
+            pending_window=Duration.days(7),
+            removal_policy=self.removal,
+            **props,
+        )
+
+    def _only_key_admin(self) -> list[iam.PolicyStatement]:
+        not_admin = {"ArnNotLike": {"aws:PrincipalArn": self.key_admin}}
+        return [
+            iam.PolicyStatement(
+                sid="OnlyKeyAdminManages",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=PROTECTED,
+                resources=["*"],
+                conditions=not_admin,
+            ),
+            # Grants for AWS services (DynamoDB's own grant for the table) stay possible.
+            iam.PolicyStatement(
+                sid="OnlyKeyAdminGrants",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["kms:CreateGrant"],
+                resources=["*"],
+                conditions={**not_admin, "Bool": {"kms:GrantIsForAWSResource": "false"}},
+            ),
+        ]

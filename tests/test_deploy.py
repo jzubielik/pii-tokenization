@@ -1,32 +1,43 @@
 import pytest
 
+from infra.naming import STACK_PARTS, names
 from scripts.deploy import (
     approval,
-    key_admin,
     old_guardrail_versions,
     parts_to_deploy,
+    pipeline_parts,
     replaced_data,
 )
 
-ADMIN = "arn:aws:iam::1:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_abc"
+
+class Stacks:
+    def __init__(self, existing: set[str]):
+        self.existing = existing
+
+    def describe_stacks(self, StackName):
+        from botocore.exceptions import ClientError
+
+        if StackName not in self.existing:
+            raise ClientError({"Error": {"Message": "does not exist"}}, "DescribeStacks")
+        return {"Stacks": [{"StackStatus": "CREATE_COMPLETE"}]}
 
 
-def test_the_creator_becomes_the_key_admin():
-    assert key_admin(None, "AWSReservedSSO_Admin_abc", lambda: ADMIN) == (
-        {"ParameterKey": "OperatorRole", "ParameterValue": ADMIN},
-        True,
-    )
+def env(name: str):
+    return names(name, "111122223333", "us-east-2", "abcdef12")
 
 
-def test_an_update_keeps_the_key_admin_and_only_the_admin_may_change_the_keys():
-    stack = {"OperatorRole": ADMIN}
-    previous = {"ParameterKey": "OperatorRole", "UsePreviousValue": True}
-    assert key_admin(stack, "AWSReservedSSO_Admin_abc", None) == (previous, True)
-    assert key_admin(stack, "pii-token-ci", None) == (previous, False)
+def test_test_stage_pipeline_deploys_every_part():
+    assert pipeline_parts(Stacks(set()), env("pr-1"), list(STACK_PARTS)) == list(STACK_PARTS)
 
 
-def test_an_imported_key_stack_without_the_parameter_takes_the_caller():
-    assert key_admin({}, "AWSReservedSSO_Admin_abc", lambda: ADMIN)[0]["ParameterValue"] == ADMIN
+def test_prod_stage_leaves_the_keys_to_the_key_administrator():
+    cfn = Stacks({"PiiToken-prod-Keys"})
+    assert pipeline_parts(cfn, env("prod"), list(STACK_PARTS)) == list(STACK_PARTS[1:])
+
+
+def test_prod_stage_without_the_key_stack_stops():
+    with pytest.raises(SystemExit, match="make keys"):
+        pipeline_parts(Stacks(set()), env("prod"), list(STACK_PARTS))
 
 
 def test_keeps_the_three_newest_versions_and_ignores_draft():
@@ -56,7 +67,7 @@ def test_unknown_approval_is_refused():
 
 
 def test_without_stack_every_stack_in_plan_order():
-    assert parts_to_deploy("") == ["Masking", "Users", "Vault", "Gateway", "Agent"]
+    assert parts_to_deploy("") == ["Keys", "Masking", "Users", "Vault", "Gateway", "Agent"]
 
 
 def test_stack_selects_one():

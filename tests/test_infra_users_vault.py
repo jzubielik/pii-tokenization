@@ -172,13 +172,18 @@ def test_roles_are_narrow(app):
     assert "kms:GenerateMac" not in actions(interceptor), "granted by the HMAC key's policy"
 
 
-def test_interceptor_gets_the_hmac_key_of_the_operator_stack(app):
+def imported_from_keys(value: dict, construct_id: str) -> bool:
+    name = value["Fn::ImportValue"]
+    return name.startswith("PiiToken-test-Keys:") and construct_id in name
+
+
+def test_interceptor_gets_the_hmac_key_of_the_keys_stack(app):
     t = template(app, "PiiToken-test-Vault")
     functions = t.find_resources("AWS::Lambda::Function").values()
     name = "pii-token-test-interceptor"
     (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
     key = interceptor["Properties"]["Environment"]["Variables"]["KEY_ARN"]
-    assert key == {"Fn::ImportValue": "pii-token-test-vault-key-hmac-arn"}
+    assert imported_from_keys(key, "HmacKey")
 
 
 def test_vault_stack_creates_no_key_and_not_the_interceptor_role(app):
@@ -188,16 +193,16 @@ def test_vault_stack_creates_no_key_and_not_the_interceptor_role(app):
     assert "pii-token-test-interceptor" not in names
 
 
-def test_table_uses_the_vault_key_of_the_operator_stack(app):
+def test_table_uses_the_vault_key_of_the_keys_stack(app):
     t = template(app, "PiiToken-test-Vault")
     [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
     sse = table["Properties"]["SSESpecification"]
     assert sse["SSEType"] == "KMS"
     key = table["Properties"]["Replicas"][0]["SSESpecification"]["KMSMasterKeyId"]
-    assert key == {"Fn::ImportValue": "pii-token-test-vault-key-arn"}
+    assert imported_from_keys(key, "VaultKey")
 
 
-def test_interceptor_runs_with_the_operator_stack_role(app):
+def test_interceptor_runs_with_the_keys_stack_role(app):
     t = template(app, "PiiToken-test-Vault")
     functions = t.find_resources("AWS::Lambda::Function").values()
     name = "pii-token-test-interceptor"
