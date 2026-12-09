@@ -171,7 +171,8 @@ regex-ref:
 # ---- AWS -----------------------------------------------------------------------------------
 # Who and where: the settings in effect and a check that the profile is in the account of the
 # environment (ACCOUNT_<env>, its ACCOUNT_ID_<name>).
-# Every other target that touches AWS starts with the same check.
+# Every other target that touches AWS starts with the same check, except login and
+# refresh-login, which read one stack's outputs.
 whoami:
 	$(require_env)
 	@echo "ENV=$(ENV) ACCOUNT=$(ACCOUNT) PROFILE=$(PROFILE) REGION=$(REGION) LOGIN_SUFFIX=<set>"
@@ -313,7 +314,7 @@ verify-free-text:
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_free_text
 
-# The identifier pattern in Python, Guardrails and CloudWatch Logs masking
+# The identifier pattern in Python and in CloudWatch Logs masking
 verify-regex-engines:
 	$(require_env)
 	@mkdir -p results
@@ -407,8 +408,6 @@ verify-read-access:
 		$(AWS_DOCKER) -v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 		-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.verify_read_access
 
-# verify-model-log: plain values after make run USER=adjuster MODE=model, in the agent's log group,
-# the invocation log and Memory (scripts/verify_model_log.py); no model call of its own.
 # The HMAC key in KMS and its callers in CloudTrail (scripts/verify_key.py), after make run.
 verify-key:
 	$(require_env)
@@ -416,22 +415,24 @@ verify-key:
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_key
 
-# The Runtime role and the project key outside its services, by the IAM policy simulator
-# (scripts/verify_kms_deny.py); no KMS call.
+# The Runtime role on the project key and the Memory key outside its services, by the IAM
+# policy simulator (scripts/verify_kms_deny.py); KMS is asked only for the keys' tags.
 verify-kms-deny:
 	$(require_env)
 	@mkdir -p results
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_kms_deny
 
+# verify-model-log: plain values after make run USER=adjuster MODE=model, in the agent's log group,
+# the invocation log and Memory (scripts/verify_model_log.py); no model call of its own.
 verify-model-log:
 	$(require_env)
 	@mkdir -p results
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_model_log
 
-# verify-span-values: is a national ID the model writes masked in the Runtime's spans? One paid model
-# call as adjuster (scripts/verify_span_values.py).
+# verify-span-values: is a national ID the model writes masked in the Runtime's spans? Up to three paid
+# model calls as adjuster (scripts/verify_span_values.py).
 verify-span-values: USER_NAME := adjuster
 verify-span-values:
 	$(require_env)

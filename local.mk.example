@@ -16,7 +16,7 @@ ADMIN_PROFILE_sandbox = <aws-cli-profile>
 #   role_arn = arn:aws:iam::<id>:role/pii-token/pii-token-key-admin
 # The pipeline's permissions for a person (environment targets).
 PIPELINE_PROFILE_sandbox = pii-token-pipeline-sso-sandbox
-# The key administrator, for make keys (prod release stage).
+# The key administrator, for make keys (prod release stage) and make keys-destroy.
 KEY_ADMIN_PROFILE_sandbox = pii-token-key-admin-sandbox
 # The release stage the account serves, read by make bootstrap: test or prod. No default.
 BOOTSTRAP_RELEASE_STAGE_sandbox = test

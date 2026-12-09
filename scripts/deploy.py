@@ -50,7 +50,7 @@ def need_bootstrap(session) -> str:
         if e.response["Error"]["Code"] == "ParameterNotFound":
             raise SystemExit(
                 f"no CDK bootstrap of this project in the Region ({BOOTSTRAP_PARAMETER}): "
-                f"run make bootstrap ENV={os.environ['ENV']}"
+                "run make bootstrap ACCOUNT=<name>"
             ) from None
         raise
 

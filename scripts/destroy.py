@@ -9,10 +9,10 @@ run by make destroy:
 CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).
 The data is retained (DeletionPolicy Retain): the vault, HMAC and Memory keys, the vault
 table, the user pool with its group and Memory; a pull request's environment (pr-<n>) deletes
-them with its stacks. PURGE=1 (whole environment only) then deletes the retained ones with the
-caller's credentials, found by their project and env tags, also when an earlier destroy left
-them behind. In the prod release stage the Keys stack and the keys are left out: only the key
-administrator manages them (make keys-destroy).
+them with its stacks. PURGE=1 (whole environment only) then deletes the retained table, user
+pool and Memory with the caller's credentials, found by their project and env tags, also when
+an earlier destroy left them behind. The keys are never purged: the key administrator deletes
+them (make keys-destroy), and in the prod release stage the Keys stack is left in place too.
 After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
 outside CloudFormation, one per Runtime id, so every redeploy would leave one behind.
 Keys are only scheduled for deletion (7 days), and make verify-destroyed accepts a key in
@@ -76,10 +76,9 @@ def targets(env: str, part: str) -> list[str]:
     return [f"PiiToken-{env}-{p}" for p in reversed(parts)]
 
 
-# Resources kept by DeletionPolicy Retain (infra/stacks), by
-# the service and resource type of their ARN.
+# Resources kept by DeletionPolicy Retain (infra/stacks) that PURGE=1 deletes, by the service
+# and resource type of their ARN. The retained keys are not among them (make keys-destroy).
 RETAINED = {
-    ("kms", "key"): "key",
     ("dynamodb", "table"): "table",
     ("cognito-idp", "userpool"): "user pool",
     ("bedrock-agentcore", "memory"): "memory",
@@ -122,7 +121,7 @@ def retained(session, env: str) -> list[tuple[str, str]]:
         )
         for r in page["ResourceTagMappingList"]
     ]
-    return [(kind, ident) for kind, ident in purge_targets(arns) if kind != "key"]
+    return purge_targets(arns)
 
 
 GONE = ("NotFoundException", "ResourceNotFoundException", "NotFound")
@@ -141,9 +140,7 @@ def purge(session, kind: str, ident: str) -> None:
 
 
 def _purge(session, kind: str, ident: str) -> None:
-    if kind == "key":
-        session.client("kms").schedule_key_deletion(KeyId=ident, PendingWindowInDays=7)
-    elif kind == "table":
+    if kind == "table":
         ddb = session.client("dynamodb")
         ddb.update_table(TableName=ident, DeletionProtectionEnabled=False)
         ddb.get_waiter("table_exists").wait(TableName=ident)

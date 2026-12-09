@@ -109,7 +109,7 @@ def check_and_tag(dynamodb, n, key: str) -> None:
             f"{n.resource('vault')} is not encrypted with the vault key {key} "
             f"(found {sse.get('KMSMasterKeyArn', 'a key owned by DynamoDB')}): it holds personal "
             "data outside the vault key's policy. Delete it as the account administrator "
-            f"(make destroy ENV={n.env} PURGE=1) and restore again."
+            f"(aws dynamodb delete-table --table-name {n.resource('vault')}) and restore again."
         )
     dynamodb.tag_resource(
         ResourceArn=table["TableArn"],

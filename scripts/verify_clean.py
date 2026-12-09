@@ -14,7 +14,8 @@ Neither is part of the pipeline: they list the whole account (tagging, roles, po
 which would show the pipeline every application's resources. Deletion of Memory, Runtime and
 the table runs in the background, so the checks are repeated for up to WAIT seconds until
 nothing is left. An AWS error in a check is recorded as left (an unchecked place does not count
-as empty). Exit code 0 only when nothing is left.
+as empty), except a key whose state the caller may not read: that is printed as a warning.
+Exit code 0 only when nothing is left.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
 WAIT = 600
 GONE = ("DELETE_COMPLETE",)
-# KMS does not delete a key at once: the Vault stack schedules it, and it is unusable until then.
+# KMS does not delete a key at once: it is scheduled for deletion and unusable until then.
 KEY_GONE = ("PendingDeletion",)
 
 

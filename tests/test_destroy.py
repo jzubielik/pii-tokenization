@@ -40,7 +40,6 @@ def test_purge_targets_are_the_retained_types_only():
         "arn:aws:logs:us-east-2:111122223333:log-group:/pii-token/dev/agent",
     ]
     assert purge_targets(arns) == [
-        ("key", "1234abcd-12ab-34cd-56ef-1234567890ab"),
         ("table", "pii-token-dev-vault"),
         ("user pool", "us-east-2_AbCdEf123"),
         ("memory", "pii_token_dev_memory-Ab12Cd34Ef"),

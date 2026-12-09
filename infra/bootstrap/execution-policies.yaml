@@ -1,11 +1,11 @@
 AWSTemplateFormatVersion: "2010-09-09"
-# pii-token-cdk-policies. Deployed by make bootstrap before cdk bootstrap; the three
+# pii-token-cdk-policies. Deployed by make bootstrap before cdk bootstrap; the four
 # managed policies are the only policies of the CloudFormation execution role of the bootstrap
 # PiiTokenToolkit (cdk bootstrap --cloudformation-execution-policies), in place of
 # AdministratorAccess.
 #
 # Actions: the handlers of the CloudFormation resource schemas (describe-type) of the types in
-# the five stacks, without the options the stacks do not use (VPC, KMS keys for encryption, Kinesis,
+# the six stacks, without the options the stacks do not use (VPC, KMS keys for encryption, Kinesis,
 # autoscaling). A deploy that reports a missing action adds that one action here, scoped to
 # this project's names.
 # Creates that have no name in their ARN require this project's tag (CloudFormation copies the
