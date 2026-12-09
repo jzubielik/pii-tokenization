@@ -270,7 +270,7 @@ and rolls back if the deployment fails or the function's error alarm is raised.
 | `make smoke-interceptor ENV=pr-<n>` | Three tokens are issued, the phone number is masked, the national ID is restored from the vault, and invalid IDs are returned as `{NATIONAL_ID}`. |
 
 The pipeline is permitted to invoke the interceptor of pull request environments only
-(section 15).
+(section 16).
 
 **Rollback:** deploy the previous commit; for a failed function deployment, CodeDeploy restores
 the previous version automatically.
@@ -292,6 +292,12 @@ the previous version automatically.
 | 7 | `make run-direct ENV=<env> USER=adjuster` | account administrator | HTTP 401: the Runtime is reachable only through the gateway. |
 
 An expired login is renewed with `make refresh-login ENV=<env> USER=<user>`.
+
+`make run ENV=<env> USER=adjuster MODE=scripted PROMPT='<question>'` asks a question of the
+operator's choice and prints it as the agent received it, read from Memory. Each name, phone
+number, e-mail address, postal address and national ID in the question appears there as a
+token; a national ID written with spaces or hyphens has the same token as the same digits
+written together. The result is written to `results/run-<user>-<mode>-custom.json`.
 
 ## 8. Verification
 
@@ -621,7 +627,40 @@ administrator's approval.
 
 On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 
-## 15. Limitations
+## 15. Change of a tool
+
+**Purpose:** add a tool, or a field to a tool's arguments or result, without exposing
+personal data to the agent.
+
+The interceptor passes to the agent only what is classified, and passes to a tool only what
+the tool declares. All classification is in `piitoken/identifiers.json`; the tools and their
+schemas are in `lambdas/tools.py`.
+
+| Step | Action | File |
+| --- | --- | --- |
+| 1 | Declare every argument in the tool's `inputSchema` and every field of its result, at any depth, in its `outputSchema`. A tool returns a JSON object. | `lambdas/tools.py` |
+| 2 | Classify every field of the result in exactly one list: `fields` (the value becomes a token of the stated kind, with everything below the field), `freeTextFields` (the text goes through the guardrail), or `plainFields` (the value holds no personal data and passes unchanged). | `piitoken/identifiers.json` |
+| 3 | For every argument that must receive a personal value, state the kinds of token that are restored in it in `argumentKinds`. An argument that is not listed receives no restored value. | `piitoken/identifiers.json` |
+| 4 | Run `make test`. The tests fail if a declared field is not classified, if a tool returns a field it does not declare, or if `argumentKinds` names an argument or a kind that does not exist. | |
+| 5 | Deploy (section 6) and call the tool: `make mcp ENV=<env> USER=adjuster TOKEN=exchanged TOOL=<target>___<tool> ARGS='<json>'`. | |
+
+Behaviour that results from an omission:
+
+| Omission | Effect at run time |
+| --- | --- |
+| A result field in no list | The interceptor withholds the whole result; the agent receives `{"error": "result_withheld"}`. |
+| A result that is not a JSON object or list | The same. |
+| An argument outside `inputSchema` | The call is refused before the tool runs; the agent receives `{"error": "invalid_arguments", "allowed": [...]}`. |
+| A token in an argument that does not accept its kind | The call is refused and nothing is read from the vault; the agent receives `{"error": "invalid_arguments", "token_not_accepted": [...]}`. |
+
+A new kind of personal data in free text requires its type in `guardrailTypes`; the guardrail
+is built from the same list, and the interceptor refuses an answer of the guardrail that does
+not cover every listed type. A change of `guardrailTypes` creates a new guardrail version on
+the next `make deploy`.
+
+**Rollback:** deploy the previous commit.
+
+## 16. Limitations
 
 | Limitation | Consequence | Mitigation |
 | --- | --- | --- |
@@ -639,8 +678,12 @@ On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 | The removal of recovery points at the end of their retention has not been exercised. | The exception for `pii-token-backup-service` in the vault access policy is unverified; a recovery point that AWS Backup cannot remove is marked `EXPIRED` and continues to be billed. | Check the vault for `EXPIRED` recovery points after the first retention period. |
 | The separation of the backup key from the vault key is verified in part. | The backup storage service uses the backup key for the recovery points; during a restore the vault key is also used once for a purpose that the logs do not identify. | None. A complete proof requires a restore with the vault key disabled. |
 | Backups are stored in the account of the environment. | An administrator of that account who changes IAM can reach both the table and its backups. | A separate backup account with a copy rule, and Vault Lock (section 13); both are outside the scope of the project. |
+| Tokens are the same in every session and for every user of an environment. | Logs, spans and Memory do not reveal a value, but they show that different conversations concern the same person. | None; the scope of a token is the environment. |
+| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form. National IDs are found by pattern and check digit, independently of the guardrail. | Fields that always hold personal data are classified by name (section 15), not left to detection. |
+| The policy engine evaluates tool arguments after values are restored. | Cedar receives plain values of the arguments. | The rules of the project do not read arguments. |
+| The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
@@ -655,3 +698,7 @@ On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 | `AccessDeniedException` from `DescribeBackupVault` for a vault that was never created or is already deleted | AWS Backup answers a request for a vault that does not exist with a denial, not with "not found". | Confirm the existence of the vault with `aws backup list-backup-vaults`. |
 | `make run` or `make mcp` fails with an authentication error after a rebuild or restore | The stored login belongs to a Cognito client that the removal deleted. | `make login ENV=<env> USER=<user>`. |
 | Backup job `FAILED` with a KMS error | The vault key policy lacks the statement for AWS Backup's service role. | Run `make keys ENV=<env>` as the key administrator, then repeat the backup. |
+
+| HTTP 503 `tokenization unavailable` for a question | The interceptor could not replace the personal data in the question: the vault or the HMAC key was unreachable, the guardrail failed or did not prove that it assessed the text. | The question was not passed on. The interceptor's log entry names the exception type; check the guardrail version of the environment and the interceptor's permissions. |
+| The agent receives `{"error": "result_withheld"}` | The result was withheld: a field of the result is in no list of `piitoken/identifiers.json`, or the result is not a JSON object. The interceptor's log entry for the response has `"error": "ValueError"`. | Classify the field (section 15) and deploy. |
+| The agent receives `{"error": "invalid_arguments", ...}` | The arguments do not fit the tool's input schema, name a field the tool does not declare, or carry a token in an argument that does not accept its kind. | Expected behaviour: the answer names the fields at fault so that the agent corrects the call. For a new argument that must receive a value, see section 15, step 3. |
