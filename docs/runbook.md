@@ -29,6 +29,11 @@ another identity.
 | Account administrator (operator, IAM Identity Center) | `ADMIN_PROFILE_<account>` | account preparation and removal; user creation; deletion of retained application data; verification of removal | management of the data keys of a `prod` environment |
 | Pipeline | `PIPELINE_PROFILE_<account>` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; listing of account resources; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` stack |
 | Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE_<account>` | deployment and removal of the `Keys` stack of a `prod` environment | access to data; cryptographic use of keys |
+| Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE_<account>` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
+| Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE_<account>` | start of a restore job of the vault table | management of backups, keys and stacks |
+
+The backup administrator and the restore operator exist on an account in the `prod` release
+stage only.
 
 The pipeline roles share one policy, so a deployment performed by an operator through
 `pii-token-pipeline-sso` uses exactly the permissions of a deployment performed by CI. IAM roles
@@ -116,6 +121,9 @@ source_profile = sandbox
 role_arn = arn:aws:iam::<account-id>:role/pii-token/pii-token-key-admin
 ```
 
+On an account in the `prod` release stage, add the profiles `pii-token-backup-admin-<account>`
+and `pii-token-restore-<account>` in the same form.
+
 The role profiles become usable after `make bootstrap` has created the roles. Sessions obtained
 through role chaining are limited to one hour.
 
@@ -134,6 +142,11 @@ in `local.mk`. It applies to every environment of the account and is used in two
 | `make bootstrap` (account IAM) | Pipeline permissions | the pipeline may create, update and delete every `PiiToken-*` stack | the pipeline may not delete any stack and may not change any `PiiToken-*-Keys` stack (explicit Deny in `PiiTokenPipeline` and in the CDK deploy role) |
 | `make deploy`, `make keys` (environment templates) | Deployment of the `Keys` stack | by the pipeline, as part of `make deploy` | by the key administrator, `make keys`; `make deploy` excludes the stack and requires it to exist |
 | `make deploy`, `make keys` (environment templates) | Key policies | the CloudFormation execution role may manage the keys | every principal except `pii-token-key-admin` is denied key management: policy changes, deletion, disabling, rotation changes, tagging and grants other than for AWS services |
+| `make bootstrap` (account IAM) | Backup roles | none | `pii-token-backup-admin`, `pii-token-restore`, `pii-token-backup-service`, `pii-token-restore-service`; `AWSServiceRoleForBackup` if the account had none |
+| `make backup` | Backups of the vault table | point-in-time recovery of the table only | point-in-time recovery and a daily AWS Backup plan with a retention of 35 days (section 11) |
+| `make keys` | Vault key policy | no statement for AWS Backup | AWS Backup's service roles may use the vault key through DynamoDB, for backup and for restore |
+| `make destroy` | Removal of stacks | by the pipeline | by the account administrator (`PROFILE=<admin profile>`); the `Keys` stack remains |
+| `make keys-destroy`, `make backup-destroy` | Complete removal of an environment | `destroy PURGE=1`, `keys-destroy` | `destroy PURGE=1`, `keys-destroy`, `backup-destroy` |
 
 The two places constitute separate controls: the key policies protect the keys even if the
 account's IAM is changed, and the account's IAM keeps the pipeline away from the `Keys` stacks
@@ -257,7 +270,7 @@ and rolls back if the deployment fails or the function's error alarm is raised.
 | `make smoke-interceptor ENV=pr-<n>` | Three tokens are issued, the phone number is masked, the national ID is restored from the vault, and invalid IDs are returned as `{NATIONAL_ID}`. |
 
 The pipeline is permitted to invoke the interceptor of pull request environments only
-(section 12).
+(section 15).
 
 **Rollback:** deploy the previous commit; for a failed function deployment, CodeDeploy restores
 the previous version automatically.
@@ -357,7 +370,23 @@ Notes on removal:
 
 The check covers the stacks, tagged resources (a key in `PendingDeletion` is treated as
 deleted), log groups, secrets, roles, AgentCore and Bedrock resources, the CodeDeploy
-application and the alarms of the environment.
+application and the alarms of the environment. On an account in the `prod` release stage it
+also reports the `Backup` stack, the backup vault, the plan and the backup key until section 9.3
+has been executed.
+
+### 9.3 Backups of an environment
+
+**Prerequisites:** account in the `prod` release stage; an active session of the backup
+administrator. The backups are no longer required: the removal is permanent.
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make backup-destroy ENV=<env> CONFIRM=PiiToken-<env>-Backup` | backup administrator | The `Backup` stack, the vault access policy, every recovery point and the vault deleted; the backup key scheduled for deletion. |
+
+The vault access policy denies the deletion of recovery points to every operator, including the
+backup administrator. `backup-destroy` therefore removes the policy first, in a separate call
+that CloudTrail records. A run that stopped before completion is resumed by running the command
+again. The backup key remains in `PendingDeletion` for seven days.
 
 ### 9.4 Account
 
@@ -417,7 +446,158 @@ sessions created before the removal.
 **Rollback:** remove the environment again (section 9); the retained data is not affected by a
 failed import, which leaves the resources outside any stack.
 
-## 11. Change of a key policy
+## 11. Backups
+
+**Purpose:** keep daily backups of the vault table that no single identity can both read and
+delete. Applies to an account in the `prod` release stage.
+
+**Prerequisites:** section 5 completed with `BOOTSTRAP_RELEASE_STAGE_<account> = prod`;
+section 6 completed; an active session of the backup administrator.
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make backup ENV=<env>` | backup administrator | Stack `PiiToken-<env>-Backup` in `CREATE_COMPLETE` or `UPDATE_COMPLETE`; the check of the result reports no deviation. |
+| 2 | `make backup-now ENV=<env>` | backup administrator | The ARN of a completed recovery point is printed. |
+
+`make backup` performs the following actions:
+
+1. Verifies that the caller is `pii-token-backup-admin` and that the account is in the `prod`
+   release stage.
+2. Creates a change set for `PiiToken-<env>-Backup` with the caller's credentials, without a
+   CloudFormation service role. The pipeline has no part in this stack.
+3. Displays the changes and rejects any replacement or removal of the backup key or of the
+   vault.
+4. Applies the change set after the operator enters `yes`; with `APPROVE=never`, without
+   confirmation.
+5. Verifies that the backup key is enabled and rotated, that its policy and the vault access
+   policy contain the protective statements, that the vault is encrypted with the backup key,
+   that the plan retains backups for 35 days and that it selects only the vault table.
+
+The stack contains:
+
+| Resource | Configuration |
+| --- | --- |
+| Backup key | Encrypts the recovery points. Administered only by `pii-token-backup-admin`; `pii-token-key-admin` is not named in its policy. |
+| Backup vault `pii-token-<env>-backup` | Its access policy denies `backup:DeleteRecoveryPoint` and `backup:UpdateRecoveryPointLifecycle` to every principal except `pii-token-backup-service`, the role with which AWS Backup removes recovery points at the end of their retention. Only the backup administrator can change the policy. |
+| Backup plan | One daily rule at 05:00 UTC, retention 35 days, no cold storage, no copy to another vault. |
+
+The recovery points are encrypted with the backup key and the table with the vault key. Each
+key has a different administrator, so neither administrator alone can make both the table and
+its backups unreadable.
+
+`make backup-now ENV=<env> [DAYS=<n>]` starts one backup outside the schedule, for example
+before a removal, and waits for the job. `DAYS` sets the retention of this recovery point in
+whole days; the default is the plan's retention.
+
+**Expected denials**, which confirm the separation of duties:
+
+| Operation by the backup administrator | Result |
+| --- | --- |
+| Deletion of a recovery point | `AccessDenied`, explicit deny in a resource-based policy (the vault access policy). |
+| Start of a restore job | `AccessDenied`, explicit deny in an identity-based policy. |
+
+**Rollback:** section 9.3.
+
+## 12. Restore from a backup
+
+**Purpose:** recreate the vault table from a recovery point after the table was lost or damaged,
+and rebuild the environment around it. Applies to an account in the `prod` release stage.
+
+**Consequence for data:** vault entries written after the chosen recovery point are not
+restored. Tokens issued for those entries can no longer be resolved to their values.
+
+**Prerequisites:** the `Keys` stack of the environment exists and its keys are enabled; the
+vault holds a completed recovery point; active sessions of the account administrator, the
+restore operator and the pipeline.
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make destroy ENV=<env> CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks deleted except `Keys`; data retained. |
+| 2 | Delete the damaged table, if it still exists (commands below). | account administrator | No table `pii-token-<env>-vault`. |
+| 3 | `make restore ENV=<env>` | restore operator | Table restored, encrypted with the vault key, tagged, protected against deletion, point-in-time recovery enabled. |
+| 4 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the table, the user pool with its group, and Memory; no keys. |
+| 5 | `make import ENV=<env>` | pipeline | The retained resources are imported into `Users`, `Vault` and `Agent`. |
+| 6 | `make deploy ENV=<env> APPROVE=never` | pipeline | All stacks complete. |
+| 7 | `make login ENV=<env> USER=adjuster` | account administrator | A new login with the unchanged password. |
+| 8 | `make run ENV=<env> USER=adjuster MODE=scripted` | account administrator | HTTP 200; the answer contains plain values. |
+
+Step details:
+
+1. The stacks are removed first because CloudFormation imports a table only into a stack that
+   does not yet contain it. On an account in the `prod` release stage the pipeline is denied
+   stack deletion, hence the account administrator's profile.
+2. DynamoDB restores only into a new table. The table is protected against deletion; the
+   protection is switched off first:
+
+   ```
+   aws dynamodb update-table --table-name pii-token-<env>-vault \
+       --no-deletion-protection-enabled --profile <admin profile>
+   aws dynamodb delete-table --table-name pii-token-<env>-vault --profile <admin profile>
+   ```
+
+3. `restore` uses the latest completed recovery point of the vault; `RECOVERY_POINT=<arn>`
+   selects another one. It stops without any change if the `Keys` stack is missing, if the
+   table exists, or if the vault holds no completed recovery point. The restore job always
+   names the vault key: without it, AWS Backup restores the table under a key owned by
+   DynamoDB, outside the vault key's policy. After the job, the command verifies the table's
+   key and stops if it is not the vault key. A restored table has neither deletion protection
+   nor point-in-time recovery, and neither the import nor the following deployment writes
+   them; the command therefore enables both.
+4. The plan lists no keys, because `destroy` leaves the `Keys` stack in place on an account in
+   the `prod` release stage. `make keys` is not part of this procedure.
+5. As in section 10, step 3.
+6. As in section 10, step 4.
+7. The deployment creates new Cognito clients, so a login stored before the removal is no
+   longer valid. The users and their passwords are retained with the user pool.
+
+**Verification:** step 8, and the Memory events of the new session contain the same tokens for
+the same values as sessions created before the removal.
+
+**Rollback:** a failed restore job leaves no table; repeat step 3. A table restored under a key
+other than the vault key is deleted as in step 2 and restored again.
+
+## 13. Vault Lock
+
+The project does not configure AWS Backup Vault Lock, and no role of the project is permitted
+to call `backup:PutBackupVaultLockConfiguration`. Without a lock, the protection of the
+recovery points is the vault access policy (section 11), which the backup administrator can
+remove. A lock removes that possibility. Enabling it is a decision of the organization that
+operates a production account, executed by the backup administrator after the permission has
+been added in `infra/bootstrap/account.yaml` and applied with `make bootstrap`.
+
+| Mode | Removal of the lock | Use |
+| --- | --- | --- |
+| Governance | By any principal with sufficient IAM permissions. | Protection against error; reversible. |
+| Compliance | Only during the grace time, which is at least 3 days. Afterwards by nobody, including the account root user and AWS. | Retention that must be enforced against every administrator. |
+
+**Compliance mode is irreversible.** After the grace time, the lock cannot be changed or
+removed, the recovery points cannot be deleted before the end of their retention, and the vault
+cannot be deleted while it holds a recovery point. Storage is billed for the whole period.
+`make backup-destroy` cannot complete on such a vault until the last recovery point has expired.
+
+Rules for this project:
+
+- Never apply compliance mode on a test account or during a test of production behaviour
+  (section 4.1).
+- The plan retains backups for 35 days. A lock with `--min-retention-days` above 35 or
+  `--max-retention-days` below 35 makes every scheduled backup job fail; the same applies to
+  `make backup-now DAYS=<n>` outside the range.
+- Recovery points that exist when the lock is created keep their own retention.
+
+Governance mode:
+
+```
+aws backup put-backup-vault-lock-configuration --backup-vault-name pii-token-<env>-backup \
+    --min-retention-days 35 --max-retention-days 35
+```
+
+Compliance mode adds `--changeable-for-days <n>`, with `<n>` of at least 3. Until that date the
+lock can be removed with `aws backup delete-backup-vault-lock-configuration`. The state is shown
+by `aws backup describe-backup-vault` (`Locked`, `LockDate`).
+
+Source: AWS Backup Developer Guide, "AWS Backup Vault Lock".
+
+## 14. Change of a key policy
 
 **Purpose:** grant a new function access to a data key on an account in the `prod` release
 stage.
@@ -435,7 +615,7 @@ administrator's approval.
 
 On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 
-## 12. Limitations
+## 15. Limitations
 
 | Limitation | Consequence | Mitigation |
 | --- | --- | --- |
@@ -449,8 +629,12 @@ On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 | The account administrator can bypass the separation of duties by modifying IAM. | For example, the administrator can add itself to the trust policy of `pii-token-key-admin`. | On production accounts in an AWS Organization, service control policies and IAM Identity Center assignments restrict the account administrator. This is outside the scope of the project. |
 | `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and `make users` are not part of CI. | These operations search or modify the entire account. | In CI, removal of a pull request environment is confirmed by every stack reaching `DELETE_COMPLETE`. |
 | `make deploy` does not search for data retained by an earlier removal. | The search requires a listing of the entire account; `tag:GetResources` supports neither resource restrictions nor conditions. | Rebuilding an environment with retained data starts with the import procedure (section 10), not with `make deploy`. |
+| The HMAC key is not covered by any backup. | KMS keys cannot be copied or exported. Without the HMAC key, a restored table cannot be matched to existing tokens. | The key is administered only by `pii-token-key-admin` and its deletion has a waiting period of seven days. |
+| The removal of recovery points at the end of their retention has not been exercised. | The exception for `pii-token-backup-service` in the vault access policy is unverified; a recovery point that AWS Backup cannot remove is marked `EXPIRED` and continues to be billed. | Check the vault for `EXPIRED` recovery points after the first retention period. |
+| The separation of the backup key from the vault key is verified in part. | The backup storage service uses the backup key for the recovery points; during a restore the vault key is also used once for a purpose that the logs do not identify. | None. A complete proof requires a restore with the vault key disabled. |
+| Backups are stored in the account of the environment. | An administrator of that account who changes IAM can reach both the table and its backups. | A separate backup account with a copy rule, and Vault Lock (section 13); both are outside the scope of the project. |
 
-## 13. Troubleshooting
+## 16. Troubleshooting
 
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
@@ -462,3 +646,6 @@ On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 | A failed CodeDeploy deployment | The new function version failed or raised its error alarm. | The stack rolls back and the alias returns to the previous version. The cause is shown in the CodeDeploy console, application `pii-token-<env>-functions`. |
 | `account settings missing` | Section 5, step 3, was not executed. | Run `make account-observability ACCOUNT=<name>`. |
 | `AccessDeniedException` on a key for the account administrator | The policies of the vault and HMAC keys allow the account to read only the key state (`kms:DescribeKey`). | Key management is performed by the key administrator. |
+| `AccessDeniedException` from `DescribeBackupVault` for a vault that was never created or is already deleted | AWS Backup answers a request for a vault that does not exist with a denial, not with "not found". | Confirm the existence of the vault with `aws backup list-backup-vaults`. |
+| `make run` or `make mcp` fails with an authentication error after a rebuild or restore | The stored login belongs to a Cognito client that the removal deleted. | `make login ENV=<env> USER=<user>`. |
+| Backup job `FAILED` with a KMS error | The vault key policy lacks the statement for AWS Backup's service role. | Run `make keys ENV=<env>` as the key administrator, then repeat the backup. |
