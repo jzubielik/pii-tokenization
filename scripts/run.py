@@ -5,6 +5,10 @@ and make run-direct:
   MODE    scripted (no model call) or model
   DIRECT  1: the same request straight to the Runtime, bypassing the gateway, with the token
           already exchanged (internal audience), so that only the gateway-only rule can refuse it
+  PROMPT  a question of your own in place of the built-in one. The question as Memory holds it
+          is printed, which shows what the agent received in place of each value; the checks
+          of the built-in question's answer and of its token in the spans are left out, and
+          the result goes to results/run-<user>-<mode>-custom.json
 
 The question carries a plain national ID; the interceptor turns it into a token before the agent
 sees it. Results go to results/run-<user>-<mode>[-direct].json.
@@ -50,15 +54,23 @@ def expected_status(user: str, direct: bool) -> int:
     return 200 if USERS.get(user) == REQUIRED_GROUP else 403
 
 
-def memory_events(session, memory_id: str, session_id: str) -> int:
+def memory_texts(session, memory_id: str, session_id: str) -> list[tuple[str, str]]:
+    """(role, text) of the session's events in Memory, oldest first."""
     client = session.client("bedrock-agentcore")
     actors = client.list_actors(memoryId=memory_id)["actorSummaries"]
-    return sum(
-        len(client.list_events(memoryId=memory_id, actorId=a["actorId"], sessionId=session_id)[
-            "events"
-        ])
+    events = [
+        event
         for a in actors
-    )  # fmt: skip
+        for event in client.list_events(
+            memoryId=memory_id, actorId=a["actorId"], sessionId=session_id, includePayloads=True
+        )["events"]
+    ]
+    return [
+        (part["conversational"]["role"], part["conversational"]["content"]["text"])
+        for event in sorted(events, key=lambda e: e["eventTimestamp"])
+        for part in event.get("payload", [])
+        if "conversational" in part
+    ]
 
 
 def spans_with_token(session, group: str, start_ms: int) -> int:
@@ -104,7 +116,9 @@ def main() -> int:
     print(f"token aud: {claims(token).get('aud')}")
     session_id = str(uuid.uuid4())
     start_ms = int(time.time() * 1000)
-    reply = post(url, token, {"prompt": QUESTION, "mode": mode}, {SESSION_HEADER: session_id})
+    custom = os.environ.get("PROMPT", "")
+    question = custom or QUESTION
+    reply = post(url, token, {"prompt": question, "mode": mode}, {SESSION_HEADER: session_id})
     status, body = reply["status"], reply["body"]
     print(f"{'Runtime directly' if direct else 'gateway Agent target'}: HTTP {status}")
     print(json.dumps(body, indent=2, ensure_ascii=False))
@@ -120,19 +134,25 @@ def main() -> int:
         checks["sessionIdReturned"] = returned
         if returned != session_id:
             failures.append(f"session id: sent {session_id}, agent got {returned}")
-        if mode == "scripted" and answer != SCRIPTED_ANSWER:
+        if mode == "scripted" and not custom and answer != SCRIPTED_ANSWER:
             failures.append(f"answer: {answer!r}, expected {SCRIPTED_ANSWER!r}")
-        events = memory_events(session, agent["MemoryId"], session_id)
-        checks["memoryEvents"] = events
-        if events != 2:
-            failures.append(f"Memory events for the session: {events}, expected 2")
-        print(f"waiting up to {SPANS_WAIT}s for spans with {TOKEN_MARK}...", flush=True)
-        spans = spans_with_token(session, agent["AgentLogGroup"], start_ms)
-        checks["spansWithToken"] = spans
-        if not spans:
-            failures.append(f"no span with {TOKEN_MARK} in {SPANS_WAIT}s")
+        texts = memory_texts(session, agent["MemoryId"], session_id)
+        checks["memoryEvents"] = len(texts)
+        if len(texts) != 2:
+            failures.append(f"Memory events for the session: {len(texts)}, expected 2")
+        if custom:
+            for role, text in texts:
+                if role == "USER":
+                    print(f"question as the agent received it (Memory): {text}")
+        else:
+            print(f"waiting up to {SPANS_WAIT}s for spans with {TOKEN_MARK}...", flush=True)
+            spans = spans_with_token(session, agent["AgentLogGroup"], start_ms)
+            checks["spansWithToken"] = spans
+            if not spans:
+                failures.append(f"no span with {TOKEN_MARK} in {SPANS_WAIT}s")
 
-    name = f"run-{user}-{mode}{'-direct' if direct else ''}.json"
+    suffix = ("-direct" if direct else "") + ("-custom" if custom else "")
+    name = f"run-{user}-{mode}{suffix}.json"
     out = ROOT / "results" / name
     out.parent.mkdir(exist_ok=True)
     out.write_text(

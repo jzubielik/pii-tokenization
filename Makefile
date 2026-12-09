@@ -364,14 +364,15 @@ mcp:
 
 # One question to the agent through the gateway's Agent target as USER, MODE=scripted|model
 # (scripts/run.py); run-direct sends the same request straight to the Runtime. The saved login
-# is refreshed on the host first.
+# is refreshed on the host first. PROMPT='<question>' asks a question of your own and prints it
+# as the agent received it.
 refresh_login = out() { aws cloudformation describe-stacks --profile $(PROFILE) \
 		--region $(REGION) --stack-name PiiToken-$(ENV)-Users --output text \
 		--query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue"; } && \
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/auth.py --refresh --login-domain "$$(out LoginDomain)" \
 		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
 		--env $(ENV) --user $(USER_NAME)
-RUN_AGENT = $(AWS_DOCKER) -e RUN_USER=$(USER_NAME) -e MODE=$(1) -e DIRECT=$(2) \
+RUN_AGENT = $(AWS_DOCKER) -e RUN_USER=$(USER_NAME) -e MODE=$(1) -e DIRECT=$(2) -e PROMPT \
 	-v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro \
 	-v $(CURDIR)/results:/work/results $(IMAGE) python -m scripts.run
 
