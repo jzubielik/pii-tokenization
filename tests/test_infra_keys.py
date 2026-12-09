@@ -138,6 +138,7 @@ def test_only_a_prod_account_lets_the_restore_service_role_use_the_vault_key(tes
     on_prod = statements(key(keys_template(test_context, "dev", "prod"), "VaultKey"))
     restore = on_prod["RestoreServiceThroughDynamoDB"]
     assert f"role{ROLE_PATH}{RESTORE_SERVICE_ROLE}" in principals(restore)
+    assert set(restore["Action"]) == {"kms:Decrypt", "kms:DescribeKey", "kms:CreateGrant"}
     assert restore["Condition"] == {
         "StringEquals": {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
     }

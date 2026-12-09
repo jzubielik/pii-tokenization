@@ -14,8 +14,10 @@ stack depends on no other and none depends on it.
 - Plan: one daily rule, no cold storage, no copy.
 
 The CloudFormation resource handlers call KMS with the deployer's credentials when the vault
-is created (AWS::Backup::BackupVault type schema), which is why the backup administrator may
-use the key through AWS Backup.
+is created, which is why the backup administrator may use the key through AWS Backup:
+CreateGrant and DescribeKey (CloudTrail). The recovery points are written and read by
+backup-storage.amazonaws.com with this key; the roles AWS Backup assumes for a backup and
+a restore do not call it, so the policy does not name them.
 """
 
 from __future__ import annotations
@@ -30,7 +32,6 @@ from infra.naming import (
     BACKUP_ADMIN_ROLE,
     BACKUP_SERVICE_ROLE,
     PROJECT,
-    RESTORE_SERVICE_ROLE,
     ROLE_PATH,
     Names,
 )
@@ -46,7 +47,6 @@ class BackupStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
         admin = self._role_arn(BACKUP_ADMIN_ROLE)
         backup_service = self._role_arn(BACKUP_SERVICE_ROLE)
-        restore_service = self._role_arn(RESTORE_SERVICE_ROLE)
         vault_name = n.resource("backup")
         vault_arn = self.format_arn(
             service="backup",
@@ -75,35 +75,13 @@ class BackupStack(Stack):
                     iam.PolicyStatement(
                         sid="BackupAdminCreatesVault",
                         principals=[iam.ArnPrincipal(admin)],
-                        actions=[
-                            "kms:CreateGrant",
-                            "kms:GenerateDataKey",
-                            "kms:Decrypt",
-                            "kms:RetireGrant",
-                            "kms:DescribeKey",
-                        ],
+                        actions=["kms:CreateGrant", "kms:DescribeKey"],
                         resources=["*"],
                         conditions={
                             "StringEquals": {
                                 "kms:ViaService": f"backup.{self.region}.amazonaws.com"
                             }
                         },
-                    ),  # fmt: skip
-                    # What AWS Backup calls with these roles is not documented per action: the
-                    # first backup and restore are read from CloudTrail and this is narrowed.
-                    iam.PolicyStatement(
-                        sid="ServiceRolesUnmeasured",
-                        principals=[
-                            iam.ArnPrincipal(backup_service),
-                            iam.ArnPrincipal(restore_service),
-                        ],
-                        actions=[
-                            "kms:Decrypt",
-                            "kms:GenerateDataKey*",
-                            "kms:CreateGrant",
-                            "kms:DescribeKey",
-                        ],
-                        resources=["*"],
                     ),  # fmt: skip
                     iam.PolicyStatement(
                         sid="AccountReadsState",

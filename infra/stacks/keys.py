@@ -79,9 +79,9 @@ class KeysStack(Stack):
         via_dynamodb = {"StringEquals": {"kms:ViaService": f"dynamodb.{self.region}.amazonaws.com"}}
 
         # A restore from a backup (make restore) creates the table again under this key: the
-        # role AWS Backup assumes for it uses the key through DynamoDB. The backup roles exist
-        # on an account in the prod release stage only (infra/bootstrap/account.yaml), and a
-        # key policy may name only roles that exist.
+        # role AWS Backup assumes for it calls Decrypt, DescribeKey and CreateGrant through
+        # DynamoDB (CloudTrail). The backup roles exist on an account in the prod release stage
+        # only (infra/bootstrap/account.yaml), and a key policy may name only roles that exist.
         restore = []
         if n.release_stage == "prod":
             restore.append(
@@ -92,7 +92,7 @@ class KeysStack(Stack):
                             self._role_arn(f"{ROLE_PATH.strip('/')}/{RESTORE_SERVICE_ROLE}")
                         )
                     ],
-                    actions=DATA,
+                    actions=["kms:Decrypt", "kms:DescribeKey", "kms:CreateGrant"],
                     resources=["*"],
                     conditions=via_dynamodb,
                 )

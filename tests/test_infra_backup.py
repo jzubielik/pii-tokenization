@@ -69,10 +69,7 @@ def test_the_backup_administrator_administers_the_backup_key_without_using_it(te
 def test_vault_creation_uses_the_key_only_through_aws_backup(template):
     st = key_statements(template)["BackupAdminCreatesVault"]
     assert role(BACKUP_ADMIN_ROLE) in json.dumps(st["Principal"])
-    assert set(st["Action"]) == {
-        "kms:CreateGrant", "kms:GenerateDataKey", "kms:Decrypt", "kms:RetireGrant",
-        "kms:DescribeKey",
-    }  # fmt: skip
+    assert set(st["Action"]) == {"kms:CreateGrant", "kms:DescribeKey"}
     assert st["Condition"] == {"StringEquals": {"kms:ViaService": "backup.us-east-2.amazonaws.com"}}
 
 
@@ -101,19 +98,14 @@ def test_backup_storage_uses_the_key_for_this_vault_only(template):
     assert "backup-vault:pii-token-prod-backup" in json.dumps(st["Condition"]["ArnNotLike"])
 
 
-@pytest.mark.xfail(strict=True, reason="narrowed from CloudTrail after the first backup, restore")
-def test_no_unmeasured_key_statement_remains(template):
-    assert "ServiceRolesUnmeasured" not in key_statements(template)
-
-
-def test_the_service_roles_are_the_only_other_users_of_the_backup_key(template):
+def test_the_service_roles_have_no_part_in_the_backup_key(template):
     found = key_statements(template)
     assert set(found) == {
-        "BackupAdmin", "BackupAdminCreatesVault", "ServiceRolesUnmeasured", "AccountReadsState",
+        "BackupAdmin", "BackupAdminCreatesVault", "AccountReadsState",
         "OnlyBackupAdminManages", "OnlyBackupAdminGrants", "BackupStorageOnlyThisVault",
     }  # fmt: skip
-    users = json.dumps(found["ServiceRolesUnmeasured"]["Principal"])
-    assert role(BACKUP_SERVICE_ROLE) in users and role(RESTORE_SERVICE_ROLE) in users
+    allowed = json.dumps([s["Principal"] for s in found.values() if s["Effect"] == "Allow"])
+    assert role(BACKUP_SERVICE_ROLE) not in allowed and role(RESTORE_SERVICE_ROLE) not in allowed
     assert found["AccountReadsState"]["Action"] == "kms:DescribeKey"
 
 
