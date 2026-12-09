@@ -574,3 +574,19 @@ def test_a_structured_error_keeps_only_parts_from_the_schema_and_the_configurati
     }
     for other in ({"error": "Jane Doe"}, {"claimantName": "Jane Doe"}):
         assert error_shown(handler, json.dumps(other)) == {"error": "tool_failed"}
+
+
+def test_a_denial_by_the_policy_engine_reaches_the_agent_as_a_denial(handler):
+    from scripts.verify_client_id import outcome
+
+    event = result_response({})
+    del event["mcp"]["gatewayResponse"]["body"]["result"]
+    event["mcp"]["gatewayResponse"]["body"]["error"] = {
+        "code": -32002,
+        "message": "Tool Execution Denied: Tool call not allowed due to policy enforcement "
+        "for Jane Doe",
+    }
+    body = handler(event, CONTEXT)["mcp"]["transformedGatewayResponse"]["body"]
+    assert body["error"] == {"code": -32002, "message": "Tool call denied by policy enforcement."}
+    # The checks of the rules tell a denial from any other failure by this answer.
+    assert outcome({"step": "tools/call", "body": body}) == "denied"

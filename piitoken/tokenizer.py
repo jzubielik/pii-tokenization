@@ -22,6 +22,10 @@ QUOTED = re.compile(r"'([^']*)'")
 WRONG_TYPE = re.compile(r"Field '/([^']*)' has invalid type: (\w+) found, (\w+) expected")
 JSON_TYPES = {"string", "number", "integer", "boolean", "object", "array", "null"}
 PROTOCOL_ERROR = "Tool call failed."
+# The gateway's words for a call the policy engine refused. The agent is told that much, in
+# fixed words: a denial is no fault to retry, and the checks of the rules look for it.
+DENIAL = "policy enforcement"
+POLICY_DENIED = "Tool call denied by policy enforcement."
 
 
 def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict:
@@ -124,7 +128,8 @@ class Tokenizer:
             error = answer["error"]
             if not isinstance(error, dict) or not set(error) <= ERROR:
                 raise ValueError("unexpected error")
-            new["error"] = {**error, "message": PROTOCOL_ERROR}
+            denied = DENIAL in str(error.get("message", ""))
+            new["error"] = {**error, "message": POLICY_DENIED if denied else PROTOCOL_ERROR}
         if "result" in answer:
             new["result"] = self._result(answer["result"], fields, count)
         return new, count[0]
