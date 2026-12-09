@@ -1,16 +1,17 @@
-"""Can the Runtime role use the project key outside the services it goes through? (step 5 of
-the customer managed keys), run by make verify-kms-deny.
+"""Can the Runtime role use the project key and the Memory key outside the services it goes
+through? Run by make verify-kms-deny.
 
 The Runtime role trusts only bedrock-agentcore, so no real call can be made with it; the IAM
 policy simulator (SimulatePrincipalPolicy) evaluates the role's identity policies with its
 permissions boundary. It does not evaluate the key policy for a role ("Simulation of
-resource-based policies isn't supported for IAM roles", IAM API Reference); the project key
-delegates to the account, so the role's policies decide. The key's tags are passed as
+resource-based policies isn't supported for IAM roles", IAM API Reference); both keys
+delegate to the account, so the role's policies decide. The key's tags are passed as
 aws:ResourceTag/ context, which KMS supplies live. The simulator makes no request and
 "can differ from your live AWS environment" (IAM User Guide); the allowed cases are measured
 live in CloudTrail (2026-12-07).
 
-Each case is one action with the context a caller could send; exit code 0 only when every
+Each case is one action on one key with the context a caller could send: the Memory cases on
+the Memory key (the Keys stack), the others on the project key. Exit code 0 only when every
 decision is the expected one. Allowed cases are the control that the simulator sees the
 role's statements. Results: results/kms-deny.json.
 """
@@ -37,42 +38,48 @@ def via(service: str, region: str) -> dict:
 
 
 def cases(region: str, memory_id: str, guardrail_id: str, runtime_group_arn: str) -> list[dict]:
-    """(name, action, context, expected allowed)."""
+    """(name, key, action, context, expected allowed); key is "project" or "memory"."""
     other_group = runtime_group_arn.rsplit(":log-group:", 1)[0] + ":log-group:/aws/lambda/other"
     return [
         {"name": "Decrypt, no service, no context", "action": "kms:Decrypt",
-         "context": {}, "allowed": False},
+         "context": {}, "key": "project", "allowed": False},
         {"name": "GenerateDataKey, no service, no context", "action": "kms:GenerateDataKey",
-         "context": {}, "allowed": False},
+         "context": {}, "key": "project", "allowed": False},
         {"name": "Decrypt, Memory context, no service", "action": "kms:Decrypt",
-         "context": {"kms:EncryptionContext:branchKeyId": memory_id}, "allowed": False},
+         "context": {"kms:EncryptionContext:branchKeyId": memory_id},
+         "key": "memory", "allowed": False},
         {"name": "Decrypt via AgentCore, own Memory", "action": "kms:Decrypt",
          "context": {**via("bedrock-agentcore", region),
-                     "kms:EncryptionContext:branchKeyId": memory_id}, "allowed": True},
+                     "kms:EncryptionContext:branchKeyId": memory_id},
+         "key": "memory", "allowed": True},
         {"name": "Decrypt via AgentCore, other Memory", "action": "kms:Decrypt",
          "context": {**via("bedrock-agentcore", region),
                      "kms:EncryptionContext:branchKeyId": "other_memory-0000000000"},
-         "allowed": False},
+         "key": "memory", "allowed": False},
         {"name": "GenerateDataKey via AgentCore, own Memory", "action": "kms:GenerateDataKey",
          "context": {**via("bedrock-agentcore", region),
-                     "kms:EncryptionContext:branchKeyId": memory_id}, "allowed": False},
+                     "kms:EncryptionContext:branchKeyId": memory_id},
+         "key": "memory", "allowed": False},
         {"name": "Decrypt via Bedrock, own guardrail", "action": "kms:Decrypt",
          "context": {**via("bedrock", region),
                      "kms:EncryptionContext:aws:bedrock:guardrail-id": guardrail_id},
-         "allowed": True},
+         "key": "project", "allowed": True},
         {"name": "Decrypt via Bedrock, other guardrail", "action": "kms:Decrypt",
          "context": {**via("bedrock", region),
                      "kms:EncryptionContext:aws:bedrock:guardrail-id": "other0000000"},
-         "allowed": False},
+         "key": "project", "allowed": False},
         {"name": "GenerateDataKey via Logs, own log group", "action": "kms:GenerateDataKey",
          "context": {**via("logs", region),
-                     "kms:EncryptionContext:aws:logs:arn": runtime_group_arn}, "allowed": True},
+                     "kms:EncryptionContext:aws:logs:arn": runtime_group_arn},
+         "key": "project", "allowed": True},
         {"name": "GenerateDataKey via Logs, other log group", "action": "kms:GenerateDataKey",
          "context": {**via("logs", region),
-                     "kms:EncryptionContext:aws:logs:arn": other_group}, "allowed": False},
+                     "kms:EncryptionContext:aws:logs:arn": other_group},
+         "key": "project", "allowed": False},
         {"name": "Decrypt via Logs, own log group", "action": "kms:Decrypt",
          "context": {**via("logs", region),
-                     "kms:EncryptionContext:aws:logs:arn": runtime_group_arn}, "allowed": False},
+                     "kms:EncryptionContext:aws:logs:arn": runtime_group_arn},
+         "key": "project", "allowed": False},
     ]  # fmt: skip
 
 
@@ -123,16 +130,20 @@ def main() -> int:
     role_arn = f"arn:aws:iam::{account}:role/{role}"
     group_arn = f"arn:aws:logs:{region}:{account}:log-group:{agent['AgentLogGroup']}"
 
-    key_arn = masking["ProjectKeyArn"]
-    tags = key_tags(session.client("kms").list_resource_tags(KeyId=key_arn)["Tags"])
+    keys = {
+        "project": masking["ProjectKeyArn"],
+        "memory": stack_outputs(session, f"PiiToken-{env}-Keys")["MemoryKeyArn"],
+    }
+    kms = session.client("kms")
+    tags = {k: key_tags(kms.list_resource_tags(KeyId=arn)["Tags"]) for k, arn in keys.items()}
     iam = session.client("iam")
     results = []
     for case in cases(region, agent["MemoryId"], masking["GuardrailIdentifier"], group_arn):
         [result] = iam.simulate_principal_policy(
             PolicySourceArn=role_arn,
             ActionNames=[case["action"]],
-            ResourceArns=[key_arn],
-            ContextEntries=context_entries({**tags, **case["context"]}),
+            ResourceArns=[keys[case["key"]]],
+            ContextEntries=context_entries({**tags[case["key"]], **case["context"]}),
         )["EvaluationResults"]
         results.append({**case, **decide(result)})
 
@@ -144,7 +155,7 @@ def main() -> int:
                 "test": "verify-kms-deny",
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
                 "role": role_arn,
-                "key": masking["ProjectKeyArn"],
+                "keys": keys,
                 "results": results,
                 "failures": found,
             },

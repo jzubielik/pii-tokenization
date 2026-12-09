@@ -46,3 +46,9 @@ def test_decision_and_failures():
     assert failures([{"name": "b", "allowed": True, **result}]) == [
         "b: implicitDeny, expected allowed"
     ]
+
+
+def test_memory_cases_are_decided_on_the_memory_key_and_the_others_on_the_project_key():
+    for c in cases("r", "m", "g", GROUP):
+        memory = "kms:EncryptionContext:branchKeyId" in c["context"]
+        assert c["key"] == ("memory" if memory else "project"), c["name"]
