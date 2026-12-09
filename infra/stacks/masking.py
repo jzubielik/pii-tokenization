@@ -108,7 +108,7 @@ class MaskingStack(Stack):
         key = kms.Key(
             self,
             "ProjectKey",
-            description=f"{PREFIX}-{n.env}: guardrail, secret, gateway, Memory, log groups",
+            description=f"{PREFIX}-{n.env}: guardrail, secret, gateway, log groups",
             enable_key_rotation=True,
             pending_window=Duration.days(7),
             removal_policy=RemovalPolicy.DESTROY,
