@@ -35,7 +35,8 @@ def test_invalid_pair_both_masked_by_the_local_handler():
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
     body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})
-    result = {"content": [{"type": "text", "text": f"IDs {INVALID_PAIR} on file."}]}
+    text = json.dumps({"description": f"IDs {INVALID_PAIR} on file."})
+    result = {"content": [{"type": "text", "text": text}]}
     mcp = handler(mcp_event(body, result), SimpleNamespace(aws_request_id="r"))["mcp"]
     assert check_invalid_pair(mcp) == []
 

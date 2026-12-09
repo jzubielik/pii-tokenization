@@ -65,6 +65,8 @@ class Identifiers:
     def __init__(self, config: dict):
         self.fields: dict[str, str] = config["fields"]
         self.free_text_fields: list[str] = config["freeTextFields"]
+        # Fields of a tool result that hold no personal data and pass as they are.
+        self.plain_fields: list[str] = config.get("plainFields", [])
         # The types of personal data the guardrail is configured to detect in free text.
         self.guardrail_types: list[str] = config.get("guardrailTypes", [])
         self.patterns = [_pattern(entry) for entry in config["patterns"]]
@@ -75,6 +77,15 @@ class Identifiers:
 
     def field_kind(self, name: str) -> str | None:
         return self.fields.get(name)
+
+    def classify(self, name: str) -> str | None:
+        """What a field of a tool result is: "token" (its kind is field_kind), "free" (free
+        text), "plain", or None for a field on no list."""
+        if name in self.fields:
+            return "token"
+        if name in self.free_text_fields:
+            return "free"
+        return "plain" if name in self.plain_fields else None
 
     def _runs(self, text: str) -> list[tuple[int, int, Pattern, str]]:
         """(start, end, pattern, value) of every run a pattern matches, by position: the runs

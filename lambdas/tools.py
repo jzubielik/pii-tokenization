@@ -15,7 +15,9 @@ CLAIMS = {
 }
 POLICIES = [{"policyId": "POL-77", "holderName": "Jane Doe", "nationalId": "12345678903"}]
 
-# Tool definitions for the gateway targets (inputSchema per the Lambda target tool schema).
+# Tool definitions for the gateway targets (Lambda target tool schema). outputSchema names every
+# field a tool returns: each must be classified in piitoken/identifiers.json, or the interceptor
+# withholds the result (tests/test_tools.py).
 TOOL_SCHEMAS = {
     "Claims": [
         {
@@ -25,6 +27,18 @@ TOOL_SCHEMAS = {
                 "type": "object",
                 "properties": {"claimId": {"type": "string", "description": "e.g. CLM-1001"}},
                 "required": ["claimId"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "claimId": {"type": "string"},
+                    "policyId": {"type": "string"},
+                    "claimantName": {"type": "string"},
+                    "claimantAddress": {"type": "string"},
+                    "description": {"type": "string"},
+                    "deductible": {"type": "number"},
+                    "error": {"type": "string", "description": "Set when no claim was found"},
+                },
             },
         }
     ],
@@ -36,6 +50,22 @@ TOOL_SCHEMAS = {
                 "type": "object",
                 "properties": {"nationalId": {"type": "string", "description": "National ID"}},
                 "required": ["nationalId"],
+            },
+            "outputSchema": {
+                "type": "object",
+                "properties": {
+                    "policies": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "policyId": {"type": "string"},
+                                "holderName": {"type": "string"},
+                            },
+                        },
+                    }
+                },
+                "required": ["policies"],
             },
         }
     ],

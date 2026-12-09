@@ -9,11 +9,22 @@ from piitoken.vault import TOKEN, Vault
 TOKEN_SPLIT = re.compile(f"({TOKEN.pattern})")
 
 
-class Tokenizer:
-    """Walks a JSON document, replacing sensitive values with tokens or tokens with values.
+# The parts of an MCP tools/call answer (measured on the gateway): anything else stops the answer.
+ANSWER = {"jsonrpc", "id", "result", "error"}
+RESULT = {"content", "isError", "structuredContent"}
+BLOCK = {"type", "text"}
+ERROR = {"code", "message"}
 
-    Strings that hold JSON (an MCP tool result carries its payload as text) are parsed and
-    walked too, so field names inside them still apply.
+
+class Tokenizer:
+    """Replaces sensitive values with tokens in what a tool returns, and tokens with values in
+    what a tool is called with.
+
+    A tool's data is JSON. Every field in it is on one of three lists (identifiers.json): a
+    field with a kind becomes a token of that kind, with everything below it; a free-text field
+    goes through the guardrail, with everything below it that has no kind of its own; a plain
+    field passes. A field on no list stops the result: an unlisted field is not known to hold
+    no personal data. Strings that hold JSON are parsed and walked by the same rules.
     """
 
     def __init__(
@@ -29,19 +40,61 @@ class Tokenizer:
         self.find_pii = find_pii
 
     def tokenize(self, node: Any) -> tuple[Any, int]:
+        """A tool's data, an object or a list."""
         count = [0]
-        return self._tokenize(node, None, count, False), count[0]
+        return self._data(node, None, count), count[0]
+
+    def tokenize_tool_result(self, answer: Any) -> tuple[dict, int]:
+        """A tools/call answer of the gateway. A result's text must be a JSON object or list
+        and is tokenized as the tool's data; the text of a failed call (isError, or a JSON-RPC
+        error) is no data with fields, so it is masked as free text. Any part that is not one
+        of the expected ones raises: the caller withholds the answer."""
+        count = [0]
+        if not isinstance(answer, dict) or not set(answer) <= ANSWER:
+            raise ValueError("unexpected answer")
+        new = dict(answer)
+        if "error" in answer:
+            error = answer["error"]
+            if not isinstance(error, dict) or not set(error) <= ERROR:
+                raise ValueError("unexpected error")
+            if isinstance(error.get("message"), str):
+                new["error"] = {**error, "message": self._free(error["message"], count)}
+        if "result" in answer:
+            new["result"] = self._result(answer["result"], count)
+        return new, count[0]
+
+    def _result(self, result: Any, count: list[int]) -> dict:
+        if not isinstance(result, dict) or not set(result) <= RESULT:
+            raise ValueError("unexpected result")
+        failed = result.get("isError") is True
+        blocks = result.get("content", [])
+        if not isinstance(blocks, list):
+            raise ValueError("unexpected content")
+        new = dict(result)
+        new["content"] = [self._block(block, failed, count) for block in blocks]
+        if "structuredContent" in result:
+            new["structuredContent"] = self._data(result["structuredContent"], None, count)
+        return new
+
+    def _block(self, block: Any, failed: bool, count: list[int]) -> dict:
+        if not isinstance(block, dict) or set(block) != BLOCK or block["type"] != "text":
+            raise ValueError("unexpected content block")
+        text = block["text"]
+        if not isinstance(text, str):
+            raise ValueError("unexpected text")
+        data = _parse_json(text)
+        if data is not None:
+            return {"type": "text", "text": self._dump(data, None, count)}
+        if not failed:
+            raise ValueError("the result is not a JSON object or list")
+        return {"type": "text", "text": self._free(text, count)}
 
     def tokenize_question(self, text: str) -> tuple[str, int]:
         """A user's question: valid identifiers and every fragment find_pii reports (kind, text)
         become tokens, so the answer can carry the values back. A reported fragment that is not
         in the question cannot be replaced: that stops the question."""
         count = [0]
-
-        def substitute(kind: str, value: str) -> str:
-            count[0] += 1
-            return self.vault.tokenize(kind, value)
-
+        substitute = self._substitute(count)
         text = source = self.identifiers.replace(text, substitute, mask_invalid=False)
         # Longest first: a fragment inside a longer one is covered by the longer one's token.
         for kind, match in sorted(set(self.find_pii(source)), key=lambda found: -len(found[1])):
@@ -59,34 +112,68 @@ class Tokenizer:
         count = [0]
         return self._walk(node, lambda text: self._detokenize_text(text, count)), count[0]
 
-    def _tokenize(self, node: Any, field: str | None, count: list[int], free: bool) -> Any:
-        # A free-text field makes everything below it free text, through objects, lists and
-        # strings that hold JSON: only fields with a kind of their own are exempt.
-        free = free or field in self.identifiers.free_text_fields
-        if isinstance(node, dict):
-            return {k: self._tokenize(v, k, count, free) for k, v in node.items()}
-        if isinstance(node, list):
-            return [self._tokenize(v, field, count, free) for v in node]
-        if not isinstance(node, str):
-            return node
-        kind = self.identifiers.field_kind(field) if field else None
-        if kind:
-            count[0] += 1
-            return self.vault.tokenize(kind, node)
-        parsed = _parse_json(node)
-        if parsed is not None:
-            return json.dumps(self._tokenize(parsed, None, count, free), ensure_ascii=False)
-
+    def _substitute(self, count: list[int]) -> Callable[[str, str], str]:
         def substitute(kind: str, value: str) -> str:
             count[0] += 1
             return self.vault.tokenize(kind, value)
 
-        if not free:
-            return self.identifiers.replace(node, substitute)
+        return substitute
+
+    def _data(self, node: Any, rule: str | None, count: list[int]) -> Any:
+        """rule is what the fields above decided for this node: None (a plain field or the
+        top: every field below must be on a list), "free", or the kind of a tokenized field."""
+        if isinstance(node, dict):
+            return {
+                key: self._data(value, self._rule(key, rule), count) for key, value in node.items()
+            }
+        if isinstance(node, list):
+            return [self._data(value, rule, count) for value in node]
+        if isinstance(node, bool) or node is None:
+            return node
+        if isinstance(node, int | float):
+            return self._number(node, rule, count)
+        if rule not in (None, "free"):
+            return self._substitute(count)(rule, node)
+        data = _parse_json(node)
+        if data is not None:
+            return self._dump(data, rule, count)
+        if rule == "free":
+            return self._free(node, count)
+        return self.identifiers.replace(node, self._substitute(count))
+
+    def _rule(self, field: str, above: str | None) -> str | None:
+        """The rule for a field's value. Below a tokenized field everything is that kind; below
+        free text only a field with a kind of its own is not free text; elsewhere the field
+        must be on a list."""
+        if above not in (None, "free"):
+            return above
+        found = self.identifiers.classify(field)
+        if found == "token":
+            return self.identifiers.field_kind(field)
+        if above == "free" or found == "free":
+            return "free"
+        if found is None:
+            raise ValueError("a field of the result is not classified")
+        return None
+
+    def _number(self, number: int | float, rule: str | None, count: list[int]) -> Any:
+        """A number is its digits: below a tokenized field a token of them, elsewhere a token
+        when the digits are a valid identifier. Other numbers pass as numbers."""
+        digits = json.dumps(number)
+        if rule not in (None, "free"):
+            return self._substitute(count)(rule, digits)
+        new = self.identifiers.replace(digits, self._substitute(count), mask_invalid=False)
+        return number if new == digits else new
+
+    def _dump(self, data: Any, rule: str | None, count: list[int]) -> str:
+        return json.dumps(self._data(data, rule, count), ensure_ascii=False)
+
+    def _free(self, text: str, count: list[int]) -> str:
         # Valid identifiers become tokens before the guardrail sees the text; the guardrail then
         # masks the rest (a phone number keeps its {PHONE} marker), and the second pass masks
         # any identifier-shaped run the guardrail left.
-        text = self.identifiers.replace(node, substitute, mask_invalid=False)
+        substitute = self._substitute(count)
+        text = self.identifiers.replace(text, substitute, mask_invalid=False)
         return self.identifiers.replace(self.mask_free_text(text), substitute)
 
     def _detokenize_text(self, text: str, count: list[int]) -> str:
@@ -107,7 +194,8 @@ class Tokenizer:
 
 
 def _parse_json(text: str) -> Any:
-    if text[:1] not in "{[":
+    """The object or list a text holds as JSON, None for any other text."""
+    if text.lstrip()[:1] not in ("{", "["):
         return None
     try:
         return json.loads(text)

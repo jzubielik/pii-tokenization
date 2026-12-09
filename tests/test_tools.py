@@ -47,3 +47,49 @@ def test_an_unknown_claim_does_not_return_the_argument():
 def test_every_schema_has_a_handler():
     names = {tool["name"] for tools in TOOL_SCHEMAS.values() for tool in tools}
     assert names == set(TOOLS)
+
+
+def schema_fields(schema: dict) -> set[str]:
+    """Every property name in a schema, at any depth."""
+    found = set()
+    for name, prop in schema.get("properties", {}).items():
+        found |= {name} | schema_fields(prop)
+    return found | (schema_fields(schema["items"]) if "items" in schema else set())
+
+
+def document_fields(node) -> set[str]:
+    if isinstance(node, dict):
+        return set(node) | {f for v in node.values() for f in document_fields(v)}
+    if isinstance(node, list):
+        return {f for v in node for f in document_fields(v)}
+    return set()
+
+
+def test_every_field_a_tool_declares_is_classified():
+    from lambdas.tools import TOOL_SCHEMAS
+    from piitoken.identifiers import Identifiers
+
+    ids = Identifiers.load()
+    for specs in TOOL_SCHEMAS.values():
+        for spec in specs:
+            assert spec["outputSchema"]["type"] == "object"
+            for field in schema_fields(spec["outputSchema"]):
+                assert ids.classify(field) is not None, (spec["name"], field)
+
+
+def test_a_tool_returns_only_the_fields_it_declares():
+    from lambdas.tools import TOOL_SCHEMAS
+
+    declared = {
+        f"{target}___{spec['name']}": schema_fields(spec["outputSchema"])
+        for target, specs in TOOL_SCHEMAS.items()
+        for spec in specs
+    }
+    calls = [
+        ("Claims___get_claim", {"claimId": "CLM-1001"}),
+        ("Claims___get_claim", {"claimId": "CLM-9999"}),
+        ("Policies___find_by_national_id", {"nationalId": "12345678903"}),
+        ("Policies___find_by_national_id", {"nationalId": "0"}),
+    ]
+    for name, args in calls:
+        assert document_fields(lambda_handler(args, context(name))) <= declared[name], name

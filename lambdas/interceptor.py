@@ -132,7 +132,7 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
         new_body, count = response["body"], 0
         if is_call:
             try:
-                new_body, count = tokenizer.tokenize(response["body"])
+                new_body, count = tokenizer.tokenize_tool_result(response["body"])
             except Exception as exc:
                 new_body = _tool_error(body.get("id"), WITHHELD)
                 _log(request_id, "tool-response", 0, error=type(exc).__name__)

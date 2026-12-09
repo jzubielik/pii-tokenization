@@ -319,8 +319,8 @@ def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
 
 def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
-    out, _ = tokenizer.tokenize({"note": "Call 12025550143"})
-    assert out["note"] == "Call {NATIONAL_ID}"
+    out, _ = tokenizer.tokenize({"claimId": "Call 12025550143"})
+    assert out["claimId"] == "Call {NATIONAL_ID}"
     assert guardrail.seen == []
 
 
@@ -339,3 +339,112 @@ def test_guardrail_detector_stops_on_an_intervention_without_a_detection():
     response["action"] = "GUARDRAIL_INTERVENED"
     with pytest.raises(ValueError):
         guardrail_detector(FakeBedrock(response), "gid", "1", TYPES)("text")
+
+
+def result_response(result: dict) -> dict:
+    return response_event(call_body(1, "Claims___get_claim", {"claimId": "CLM-1001"}), result)
+
+
+def text_result(text: str, **extra) -> dict:
+    return {"content": [{"type": "text", "text": text}], **extra}
+
+
+def returned_result(output: dict) -> dict:
+    return output["mcp"]["transformedGatewayResponse"]["body"]["result"]
+
+
+WITHHELD_RESULT = {"content": [{"type": "text", "text": WITHHELD}], "isError": True}
+
+
+def test_a_field_on_no_list_withholds_the_whole_result(handler):
+    claim = {**CLAIM, "claimantPhone": "12025550143"}
+    out = handler(result_response(text_result(json.dumps(claim))), CONTEXT)
+    assert returned_result(out) == WITHHELD_RESULT
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["KeyError: 'Jane Doe'", '"Jane Doe"', "5", "", "claimantName: Jane Doe"],
+)
+def test_a_result_text_that_is_no_json_object_or_list_is_withheld(handler, text):
+    out = handler(result_response(text_result(text)), CONTEXT)
+    assert returned_result(out) == WITHHELD_RESULT
+
+
+def test_json_after_white_space_is_still_json(handler):
+    out = handler(result_response(text_result(" \n" + json.dumps(CLAIM))), CONTEXT)
+    claim = json.loads(returned_result(out)["content"][0]["text"])
+    assert claim["claimantName"].startswith("NAME_")
+    assert not [v for v in PLAIN if v in json.dumps(claim)]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {**text_result(json.dumps(CLAIM)), "_meta": {"debug": "Jane Doe"}},
+        {"content": [{"type": "text", "text": json.dumps(CLAIM), "annotations": {}}]},
+        {"content": [{"type": "image", "data": "x"}]},
+        {"content": "Jane Doe"},
+    ],
+)
+def test_an_envelope_with_a_part_that_is_not_expected_is_withheld(handler, result):
+    assert returned_result(handler(result_response(result), CONTEXT)) == WITHHELD_RESULT
+
+
+def test_structured_content_is_tokenized_like_the_text(handler):
+    result = {**text_result(json.dumps(CLAIM)), "structuredContent": CLAIM, "isError": False}
+    out = returned_result(handler(result_response(result), CONTEXT))
+    assert out["isError"] is False
+    assert out["structuredContent"] == json.loads(out["content"][0]["text"])
+    assert not [v for v in PLAIN if v in json.dumps(out)]
+
+
+def test_an_error_text_reaches_the_agent_masked(handler, guardrail):
+    text = ("ValidationException - Parameter validation failed: Invalid request parameters:\n"
+            "- Field '/claimId' has invalid value 12345678903, phone 12025550143")  # fmt: skip
+    out = returned_result(handler(result_response(text_result(text, isError=True)), CONTEXT))
+    shown = out["content"][0]["text"]
+    assert out["isError"] is True
+    assert shown.startswith("ValidationException - Parameter validation failed")
+    assert "NATIONAL_ID_" in shown and "{PHONE}" in shown
+    assert not [v for v in PLAIN if v in shown]
+    assert len(guardrail.seen) == 1
+
+
+def test_a_protocol_error_reaches_the_agent_masked(handler):
+    event = result_response({})
+    del event["mcp"]["gatewayResponse"]["body"]["result"]
+    event["mcp"]["gatewayResponse"]["body"]["error"] = {
+        "code": -32602,
+        "message": "Unknown argument 12345678903, phone 12025550143",
+    }
+    error = handler(event, CONTEXT)["mcp"]["transformedGatewayResponse"]["body"]["error"]
+    assert error["code"] == -32602
+    assert "NATIONAL_ID_" in error["message"] and "{PHONE}" in error["message"]
+
+
+def test_a_tokenized_field_covers_everything_below_it(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    out, count = tokenizer.tokenize({"claimantName": {"first": "Jane", "names": ["Doe", 7]}})
+    assert out["claimantName"]["first"] == vault.tokenize("NAME", "Jane")
+    names = [vault.tokenize("NAME", "Doe"), vault.tokenize("NAME", "7")]
+    assert out["claimantName"]["names"] == names
+    assert count == 3
+
+
+def test_a_number_that_is_an_identifier_is_tokenized_like_its_digits(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    out, _ = tokenizer.tokenize({"deductible": 12345678903, "policyId": 500, "claimId": 1.5})
+    assert out == {
+        "deductible": vault.tokenize("NATIONAL_ID", "12345678903"),
+        "policyId": 500,
+        "claimId": 1.5,
+    }
+
+
+def test_a_field_on_no_list_stops_the_tokenizer(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    for document in ({"note": "x"}, {"policies": [{"policyId": "POL-77", "phone": "x"}]},
+                     {"claimId": json.dumps({"note": "x"})}):  # fmt: skip
+        with pytest.raises(ValueError, match="not classified"):
+            tokenizer.tokenize(document)

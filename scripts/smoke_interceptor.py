@@ -1,12 +1,12 @@
-"""Invoke the deployed interceptor directly with the two MCP events the gateway sends (plan,
-step 16), before the gateway exists; run by make smoke-interceptor:
+"""Invoke the deployed interceptor directly with the two MCP events the gateway sends, before
+the gateway exists; run by make smoke-interceptor:
 
 1. a tools/call response of Claims___get_claim with the plain claim: the function must return
    it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
 2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1:
    the function must restore 12345678903 from the vault;
-3. a tools/call response whose text has two IDs with a wrong check digit separated by a comma
-   only (the guardrail let the second one through): both must come back as
+3. a tools/call response whose free-text field has two IDs with a wrong check digit separated
+   by a comma only (the guardrail let the second one through): both must come back as
    {NATIONAL_ID} and no run of 11 digits may be left.
 
 Exercises the HMAC key in KMS, the vault table and ApplyGuardrail with the function's own role.
@@ -117,7 +117,7 @@ def main() -> int:
     failures = [] if args["nationalId"] == NATIONAL_ID else ["request: value not restored"]
 
     body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})
-    text = f"Claimant gave IDs {INVALID_PAIR} on two forms."
+    text = json.dumps({"description": f"Claimant gave IDs {INVALID_PAIR} on two forms."})
     result = {"content": [{"type": "text", "text": text}]}
     failures += check_invalid_pair(invoke(lam, function, mcp_event(body, result)))
 

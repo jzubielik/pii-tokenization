@@ -382,17 +382,21 @@ GATEWAY_LOG_FIELDS = (
 )  # fmt: skip
 
 
+def _schema(T, schema: dict):
+    properties = schema.get("properties")
+    return T.SchemaDefinitionProperty(
+        type=schema["type"],
+        description=schema.get("description"),
+        properties=properties and {name: _schema(T, nested) for name, nested in properties.items()},
+        items=_schema(T, schema["items"]) if "items" in schema else None,
+        required=schema.get("required"),
+    )
+
+
 def _tool(T, spec: dict):
-    schema = spec["inputSchema"]
     return T.ToolDefinitionProperty(
         name=spec["name"],
         description=spec["description"],
-        input_schema=T.SchemaDefinitionProperty(
-            type=schema["type"],
-            properties={
-                name: T.SchemaDefinitionProperty(type=p["type"], description=p.get("description"))
-                for name, p in schema["properties"].items()
-            },
-            required=schema.get("required"),
-        ),
+        input_schema=_schema(T, spec["inputSchema"]),
+        output_schema=_schema(T, spec["outputSchema"]),
     )
