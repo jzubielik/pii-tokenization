@@ -3,7 +3,7 @@ import json
 import pytest
 
 from infra.app import build
-from infra.naming import KEY_ADMIN_ROLE, RESTORE_SERVICE_ROLE, ROLE_PATH
+from infra.naming import BACKUP_SERVICE_ROLE, KEY_ADMIN_ROLE, RESTORE_SERVICE_ROLE, ROLE_PATH
 from infra.stacks.keys import PROTECTED
 
 
@@ -141,8 +141,15 @@ def test_only_a_prod_account_lets_the_restore_service_role_use_the_vault_key(tes
     assert restore["Condition"] == {
         "StringEquals": {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
     }
+    # A backup reads the table: AWS Backup's role decrypts with the table's key (denied
+    # without this statement: "no resource-based policy allows the kms:Decrypt action").
+    backup = on_prod["BackupServiceThroughDynamoDB"]
+    assert f"role{ROLE_PATH}{BACKUP_SERVICE_ROLE}" in principals(backup)
+    assert backup["Action"] == "kms:Decrypt"
+    assert backup["Condition"] == restore["Condition"]
     on_test = statements(key(keys_template(test_context, "dev", "test"), "VaultKey"))
     assert "RestoreServiceThroughDynamoDB" not in on_test
+    assert "BackupServiceThroughDynamoDB" not in on_test
     for name in ("HmacKey", "MemoryKey"):
         assert RESTORE_SERVICE_ROLE not in json.dumps(
             key(keys_template(test_context, "dev", "prod"), name)

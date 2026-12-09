@@ -373,6 +373,10 @@ def test_backup_admin_restores_and_copies_nothing_and_reads_no_data():
     ]  # fmt: skip
     assert "backup:PutBackupVaultLockConfiguration" not in allowed
     assert statements["BackupStacks"]["Resource"].endswith(":stack/PiiToken-*-Backup/*")
+    assert "backup:DescribeRecoveryPoint" in statements["ReadRecoveryPoints"]["Action"]
+    assert statements["ReadRecoveryPoints"]["Condition"] == {
+        "StringEquals": {"aws:ResourceTag/project": "pii-tokenization"}
+    }
     assert statements["BackupVaults"]["Resource"].endswith(":backup-vault:pii-token-*")
 
 
@@ -501,6 +505,15 @@ def execution_statements() -> dict[str, dict]:
 
 OURS = {"aws:ResourceTag/project": "pii-tokenization"}
 TAGGED_REQUEST = {"aws:RequestTag/project": "pii-tokenization"}
+
+
+def test_execution_role_may_make_the_read_calls_cloudformation_makes_on_a_deploy():
+    """Both were denied on a deploy that still succeeded (CloudTrail): a denial that changes
+    nothing must not be left in place."""
+    found = execution_statements()
+    assert "codedeploy:ListDeployments" in found["Deployments"]["Action"]
+    settings = found["FunctionAccountSettings"]
+    assert (settings["Action"], settings["Resource"]) == ("lambda:GetAccountSettings", "*")
 
 
 def test_execution_role_creates_no_service_linked_role():

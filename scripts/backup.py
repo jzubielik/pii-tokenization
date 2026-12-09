@@ -123,7 +123,9 @@ def backup_now(backup, n, days: int, wait: int = 10, partition: str = "aws") -> 
     for _ in range(ATTEMPTS):
         found = backup.describe_backup_job(BackupJobId=job["BackupJobId"])
         if found["State"] == "COMPLETED":
-            return job["RecoveryPointArn"]
+            # The finished job names the recovery point; the one StartBackupJob returns
+            # differs and does not exist (measured).
+            return found["RecoveryPointArn"]
         if found["State"] in NOT_COMPLETED:
             raise SystemExit(f"backup job {job['BackupJobId']}: {found['State']}: "
                              f"{found.get('StatusMessage', 'no message')}")  # fmt: skip
@@ -133,11 +135,17 @@ def backup_now(backup, n, days: int, wait: int = 10, partition: str = "aws") -> 
 
 
 def vault_key(backup, vault: str) -> str | None:
-    """The vault's key; None when the vault does not exist."""
-    try:
-        return backup.describe_backup_vault(BackupVaultName=vault)["EncryptionKeyArn"]
-    except backup.exceptions.ResourceNotFoundException:
-        return None
+    """The vault's key; None when the vault does not exist. Existence comes from the listing:
+    DescribeBackupVault answers a missing vault with AccessDeniedException, as it would a real
+    denial, and the two must not be confused."""
+    token = {}
+    while True:
+        page = backup.list_backup_vaults(**token)
+        if vault in [v["BackupVaultName"] for v in page["BackupVaultList"]]:
+            return backup.describe_backup_vault(BackupVaultName=vault)["EncryptionKeyArn"]
+        if not page.get("NextToken"):
+            return None
+        token = {"NextToken": page["NextToken"]}
 
 
 def recovery_points(backup, vault: str) -> list[str]:
@@ -217,7 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         destroy(cfn, kms, backup, n, os.environ.get("CONFIRM", ""), sys.stdin.isatty())
     elif command == "now":
         days = retention_days(os.environ.get("DAYS", ""))
-        print(f"backup-now: {n.resource('vault')} into {n.resource('backup')}, kept {days} day(s)")
+        print(f"backup-now: {n.resource('vault')} into {n.resource('backup')}, kept {days} day(s)",
+              flush=True)  # fmt: skip
         print(f"backup-now: {backup_now(backup, n, days, partition=partition)}")
     else:
         stack = n.stack(BACKUP_STACK_PART)

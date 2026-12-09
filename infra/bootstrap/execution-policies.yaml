@@ -143,6 +143,12 @@ Resources:
                      lambda:ListAliases, lambda:GetProvisionedConcurrencyConfig]
             # Versions and the alias "live" (handlers of AWS::Lambda::Version and ::Alias).
             Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-*
+          - Sid: FunctionAccountSettings
+            # CloudFormation reads the account's Lambda limits when it creates a function
+            # (called by hooks.cloudformation.amazonaws.com); the action has no resource.
+            Effect: Allow
+            Action: lambda:GetAccountSettings
+            Resource: "*"
           - Sid: LogGroups
             Effect: Allow
             Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:DescribeLogGroups, logs:PutRetentionPolicy,
@@ -190,6 +196,7 @@ Resources:
                      codedeploy:UpdateDeploymentGroup, codedeploy:DeleteDeploymentGroup,
                      codedeploy:GetDeploymentGroup, codedeploy:CreateDeployment,
                      codedeploy:GetDeployment, codedeploy:StopDeployment,
+                     codedeploy:ListDeployments,
                      codedeploy:GetDeploymentConfig, codedeploy:RegisterApplicationRevision,
                      codedeploy:GetApplicationRevision, codedeploy:TagResource,
                      codedeploy:UntagResource, codedeploy:ListTagsForResource]

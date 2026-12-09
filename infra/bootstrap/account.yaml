@@ -504,6 +504,14 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:ResourceTag/project: pii-tokenization
+              - Sid: ReadRecoveryPoints
+                # The recovery points of this project, by the tag they inherit from the table.
+                Effect: Allow
+                Action: [backup:DescribeRecoveryPoint, backup:ListTags]
+                Resource: !Sub arn:${AWS::Partition}:backup:*:${AWS::AccountId}:recovery-point:*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
               - Sid: DeleteRecoveryPoints
                 # make backup-destroy. The vault's access policy denies this to every person
                 # until this role removes that policy. A recovery point's ARN names no vault:

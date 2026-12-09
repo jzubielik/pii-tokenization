@@ -30,6 +30,7 @@ from aws_cdk import aws_kms as kms
 from constructs import Construct
 
 from infra.naming import (
+    BACKUP_SERVICE_ROLE,
     BOOTSTRAP_QUALIFIER,
     KEY_ADMIN_ROLE,
     RESTORE_SERVICE_ROLE,
@@ -78,9 +79,9 @@ class KeysStack(Stack):
         via_dynamodb = {"StringEquals": {"kms:ViaService": f"dynamodb.{self.region}.amazonaws.com"}}
 
         # A restore from a backup (make restore) creates the table again under this key: the
-        # role AWS Backup assumes for it uses the key through DynamoDB. The role exists on an
-        # account in the prod release stage only (infra/bootstrap/account.yaml), and a key
-        # policy may name only roles that exist.
+        # role AWS Backup assumes for it uses the key through DynamoDB. The backup roles exist
+        # on an account in the prod release stage only (infra/bootstrap/account.yaml), and a
+        # key policy may name only roles that exist.
         restore = []
         if n.release_stage == "prod":
             restore.append(
@@ -92,6 +93,22 @@ class KeysStack(Stack):
                         )
                     ],
                     actions=DATA,
+                    resources=["*"],
+                    conditions=via_dynamodb,
+                )
+            )
+            # A backup reads the table: the role AWS Backup assumes for it decrypts with this
+            # key (measured: without the statement the backup job fails, "no resource-based
+            # policy allows the kms:Decrypt action").
+            restore.append(
+                iam.PolicyStatement(
+                    sid="BackupServiceThroughDynamoDB",
+                    principals=[
+                        iam.ArnPrincipal(
+                            self._role_arn(f"{ROLE_PATH.strip('/')}/{BACKUP_SERVICE_ROLE}")
+                        )
+                    ],
+                    actions=["kms:Decrypt"],
                     resources=["*"],
                     conditions=via_dynamodb,
                 )

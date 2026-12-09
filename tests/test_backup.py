@@ -95,9 +95,15 @@ class Backup:
             pass
 
     def describe_backup_vault(self, BackupVaultName):
+        # AWS Backup answers a missing vault with AccessDeniedException, "Insufficient
+        # privileges to perform this action" (measured), which a real denial also looks like.
         if not self.vault:
-            raise self.exceptions.ResourceNotFoundException()
+            raise ClientError({"Error": {"Code": "AccessDeniedException",
+                                         "Message": "Insufficient privileges"}}, "x")  # fmt: skip
         return {"EncryptionKeyArn": self.key, "NumberOfRecoveryPoints": len(self.points)}
+
+    def list_backup_vaults(self):
+        return {"BackupVaultList": [{"BackupVaultName": VAULT}] if self.vault else []}
 
     def get_backup_vault_access_policy(self, BackupVaultName):
         if self.sids == []:
@@ -130,7 +136,9 @@ class Backup:
 
     def describe_backup_job(self, BackupJobId):
         state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-        return {"State": state, "StatusMessage": "table not found"}
+        # The recovery point of the finished job differs from the one StartBackupJob returns
+        # (measured).
+        return {"State": state, "StatusMessage": "table not found", "RecoveryPointArn": POINTS[1]}
 
     def delete_backup_vault_access_policy(self, BackupVaultName):
         self.calls.append("delete-policy")
@@ -193,7 +201,7 @@ def test_each_departure_from_the_design_is_reported(kms, vault, expected):
 
 def test_a_backup_on_demand_names_the_vault_table_and_the_backup_service_role():
     vault = Backup(states=["RUNNING", "COMPLETED"])
-    assert backup_now(vault, N, 1, wait=0) == POINTS[0]
+    assert backup_now(vault, N, 1, wait=0) == POINTS[1]
     assert vault.started["BackupVaultName"] == VAULT
     assert vault.started["ResourceArn"].endswith(":table/pii-token-prod-vault")
     assert vault.started["IamRoleArn"].endswith(":role/pii-token/pii-token-backup-service")
