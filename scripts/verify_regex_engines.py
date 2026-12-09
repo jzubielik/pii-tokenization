@@ -6,7 +6,7 @@ Every sample of tests/data/regex_samples.json goes through:
 - CloudWatch Logs: written to the regex-probe group by the probe role, read back masked by the
   caller (no unmask); the mask keeps the text length, one asterisk per masked character.
 
-The guardrail has no identifier pattern since 2026-12-06: the interceptor masks a
+The guardrail has no identifier pattern: the interceptor masks a
 run that fails the check digit, so there is no third engine to compare.
 
 Expected: every Python match is under the mask, and the mask covers no other digit. The

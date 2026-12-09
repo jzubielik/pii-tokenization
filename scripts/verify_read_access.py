@@ -1,4 +1,4 @@
-"""Who can do what, run by make
+"""Who can do what (the verify-read-access matrix), run by make
 verify-read-access.
 
 Every cell of the matrix is one real call, compared with the expected outcome:

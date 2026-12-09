@@ -13,7 +13,7 @@ place (the positive control: zero hits only count when the search finds what is 
 
 Outcomes per place: a plain value or a missing control is a failure (exit code 1); so is an
 error of AWS, recorded in the place. The invocation log missing the token while the spans have it
-is a result, exit code 0, with the regions of the
+is a result (geographic inference profile), exit code 0, with the regions of the
 entries recorded. Missing invocation log entries after WAIT seconds are a failure.
 
 Results: results/model-log.json with counts, kinds of value and token usage; never an entry.

@@ -352,7 +352,7 @@ class AgentStack(Stack):
         )
 
     def _readers(self, agent_log_group: str, gateway_log_group: str) -> None:
-        """People's roles: who reads which log group, who unmasks."""
+        """People's roles (verify-read-access): who reads which log group, who unmasks."""
 
         def group_arn(name: str) -> str:
             return self.format_arn(

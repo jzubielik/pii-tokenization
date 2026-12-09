@@ -5,7 +5,7 @@
 
 IMAGE := pii-tokenization-tools
 
-# ---- Operator settings -----------------------------------------
+# ---- Operator settings ----------------------------------------------------------------------
 # Settings come from the make command line or from local.mk, never from the shell environment:
 # a shell variable named ENV, PROFILE, REGION or ACCOUNT, common in other tooling, must never
 # pick the target account.

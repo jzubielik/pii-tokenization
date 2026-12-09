@@ -1,4 +1,4 @@
-"""Is the HMAC key a KMS HMAC key, and does the interceptor use it?, run by
+"""Is the HMAC key a KMS HMAC key, and does the interceptor use it? Run by
 make verify-key after a call through the gateway (make run or make smoke-interceptor).
 
 1. DescribeKey of HmacKeyArn (vault key stack): spec HMAC_256, usage GENERATE_VERIFY_MAC,

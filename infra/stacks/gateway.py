@@ -15,7 +15,7 @@ from lambdas.tools import TOOL_SCHEMAS
 # final: the rules of the project. p1, p2: make verify-policy-order. client-login: the
 # client_id condition names the login client instead of the exchange client, everything else
 # as final; with the same exchanged token, allowed under final and denied here means Cedar
-# reads client_id as a tag.
+# reads client_id as a tag (make verify-client-id).
 VARIANTS = ("final", "p1", "p2", "client-login")
 TOOLS = [f"{target}___{tool['name']}" for target, tools in TOOL_SCHEMAS.items() for tool in tools]
 
