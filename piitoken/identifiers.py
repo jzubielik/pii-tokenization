@@ -81,6 +81,14 @@ class Identifiers:
     def field_kind(self, name: str) -> str | None:
         return self.fields.get(name)
 
+    def kinds(self) -> set[str]:
+        """Every kind a token can have: of the named fields, the patterns and the guardrail."""
+        return (
+            set(self.fields.values())
+            | set(self.guardrail_types)
+            | {pattern.name for pattern in self.patterns}
+        )
+
     def classify(self, name: str) -> str | None:
         """What a field of a tool result is: "token" (its kind is field_kind), "free" (free
         text), "plain", or None for a field on no list."""

@@ -532,3 +532,45 @@ def test_a_tool_this_package_does_not_define_gets_no_arguments(handler):
         "error": "invalid_arguments",
         "allowed": [],
     }
+
+
+def through_both_phases(handler, name: str, arguments: dict) -> dict:
+    """The gateway hands the request interceptor's own answer to the response interceptor
+    (measured): what the agent gets is the result of both."""
+    body = call_body(9, name, arguments)
+    first = handler(request_event(body), CONTEXT)["mcp"]["transformedGatewayResponse"]
+    event = request_event(body)
+    event["mcp"]["gatewayResponse"] = first
+    result = returned_result(handler(event, CONTEXT))
+    assert result["isError"] is True
+    return json.loads(result["content"][0]["text"])
+
+
+def test_a_refusal_of_the_request_interceptor_reaches_the_agent(handler, vault):
+    name = vault.tokenize("NAME", "Jane Doe")
+    assert through_both_phases(handler, "Claims___get_claim", {"claimId": "x", "note": "y"}) == {
+        "error": "invalid_arguments",
+        "allowed": ["claimId"],
+    }
+    assert through_both_phases(handler, "Policies___find_by_national_id", {"nationalId": name}) == {
+        "error": "invalid_arguments",
+        "token_not_accepted": [{"field": "nationalId", "accepts": ["NATIONAL_ID"]}],
+    }
+
+
+def test_a_structured_error_keeps_only_parts_from_the_schema_and_the_configuration(handler):
+    forged = {
+        "error": "invalid_arguments",
+        "allowed": ["claimId", "Jane Doe"],
+        "missing": ["Jane Doe"],
+        "token_not_accepted": [{"field": "claimId", "accepts": ["NAME", "Jane Doe"]},
+                               {"field": "Jane Doe", "accepts": []}],
+        "note": "Jane Doe",
+    }  # fmt: skip
+    assert error_shown(handler, json.dumps(forged)) == {
+        "error": "invalid_arguments",
+        "allowed": ["claimId"],
+        "token_not_accepted": [{"field": "claimId", "accepts": ["NAME"]}],
+    }
+    for other in ({"error": "Jane Doe"}, {"claimantName": "Jane Doe"}):
+        assert error_shown(handler, json.dumps(other)) == {"error": "tool_failed"}

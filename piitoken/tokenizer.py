@@ -24,10 +24,17 @@ JSON_TYPES = {"string", "number", "integer", "boolean", "object", "array", "null
 PROTOCOL_ERROR = "Tool call failed."
 
 
-def describe_error(text: str, fields: set[str]) -> dict:
+def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict:
     """What an agent learns from a failed call: the category, and for arguments that do not
-    fit the schema which of the tool's fields are missing or of the wrong type, so it can
-    correct the call. fields are the names in the tool's input schema."""
+    fit which of the tool's fields are at fault, so it can correct the call. fields are the
+    names in the tool's input schema, kinds the configured kinds of token.
+
+    The text is the gateway's message, or the answer of the request interceptor, which the
+    gateway hands to the response interceptor like any other (measured). Either way nothing is
+    copied: each part is kept only if it is one of the fields, kinds or JSON type names."""
+    stated = _parse_json(text)
+    if isinstance(stated, dict):
+        return _restated(stated, fields, kinds)
     missing = [
         name for line in MISSING.findall(text) for name in QUOTED.findall(line) if name in fields
     ]
@@ -36,10 +43,33 @@ def describe_error(text: str, fields: set[str]) -> dict:
         for path, found, expected in WRONG_TYPE.findall(text)
         if set(path.split("/")) <= fields and {found, expected} <= JSON_TYPES
     ]
-    if not missing and not invalid:
+    return _invalid_arguments({"missing": missing, "invalid": invalid})
+
+
+def _restated(stated: dict, fields: set[str], kinds: set[str]) -> dict:
+    """A structured error rebuilt from its parts that are fields and kinds."""
+    if stated.get("error") != "invalid_arguments":
         return {"error": "tool_failed"}
-    found = {"missing": missing, "invalid": invalid}
-    return {"error": "invalid_arguments", **{key: value for key, value in found.items() if value}}
+    parts: dict[str, Any] = {}
+    for key in ("allowed", "missing"):
+        if isinstance(stated.get(key), list):
+            parts[key] = [name for name in stated[key] if isinstance(name, str) and name in fields]
+    refused = stated.get("token_not_accepted")
+    if isinstance(refused, list):
+        parts["token_not_accepted"] = [
+            {"field": item["field"],
+             "accepts": [kind for kind in item.get("accepts", []) if kind in kinds]}
+            for item in refused
+            if isinstance(item, dict) and item.get("field") in fields
+            and isinstance(item.get("accepts", []), list)
+        ]  # fmt: skip
+    # The fields a tool takes are worth stating even when it takes none.
+    return _invalid_arguments(parts, keep=("allowed",) if "allowed" in parts else ())
+
+
+def _invalid_arguments(parts: dict, keep: tuple[str, ...] = ()) -> dict:
+    stated = {key: value for key, value in parts.items() if value or key in keep}
+    return {"error": "invalid_arguments", **stated} if stated else {"error": "tool_failed"}
 
 
 class ArgumentsRefused(ValueError):
@@ -118,12 +148,15 @@ class Tokenizer:
         text = block["text"]
         if not isinstance(text, str):
             raise ValueError("unexpected text")
+        if failed:
+            # A failed call carries no data of the tool: the gateway wraps what the tool
+            # returns as a result that is no error.
+            kinds = self.identifiers.kinds()
+            return {"type": "text", "text": json.dumps(describe_error(text, fields, kinds))}
         data = _parse_json(text)
-        if data is not None:
-            return {"type": "text", "text": self._dump(data, None, count)}
-        if not failed:
+        if data is None:
             raise ValueError("the result is not a JSON object or list")
-        return {"type": "text", "text": json.dumps(describe_error(text, fields))}
+        return {"type": "text", "text": self._dump(data, None, count)}
 
     def tokenize_question(self, text: str) -> tuple[str, int]:
         """A user's question: valid identifiers and every fragment find_pii reports (kind, text)
