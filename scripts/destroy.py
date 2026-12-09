@@ -112,9 +112,9 @@ def runtime_log_groups(logs, env: str) -> list[str]:
 
 def retained(session, env: str) -> list[tuple[str, str]]:
     """Retained resources of the environment still in the account, found by their tags: what a
-    destroy just left behind and what an earlier destroy without PURGE left. Keys already in
-    PendingDeletion are skipped, and in the prod release stage every key (make keys-destroy)."""
-    tagging, kms = session.client("resourcegroupstaggingapi"), session.client("kms")
+    destroy just left behind and what an earlier destroy without PURGE left. The keys are left
+    out: they are the key administrator's on every account (make keys-destroy)."""
+    tagging = session.client("resourcegroupstaggingapi")
     arns = [
         r["ResourceARN"]
         for page in tagging.get_paginator("get_resources").paginate(
@@ -122,20 +122,7 @@ def retained(session, env: str) -> list[tuple[str, str]]:
         )
         for r in page["ResourceTagMappingList"]
     ]
-    found = []
-    for kind, ident in purge_targets(arns):
-        if kind == "key":
-            # The keys are the key administrator's on every account (make keys-destroy).
-            continue
-        if kind == "key":
-            try:
-                state = kms.describe_key(KeyId=ident)["KeyMetadata"]["KeyState"]
-            except kms.exceptions.NotFoundException:
-                continue
-            if state == "PendingDeletion":
-                continue
-        found.append((kind, ident))
-    return found
+    return [(kind, ident) for kind, ident in purge_targets(arns) if kind != "key"]
 
 
 GONE = ("NotFoundException", "ResourceNotFoundException", "NotFound")
