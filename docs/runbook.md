@@ -401,7 +401,9 @@ again. The backup key remains in `PendingDeletion` for seven days.
 `pii-token-account-observability`, `PiiTokenToolkit` with its assets bucket, `pii-token-account`
 and `pii-token-cdk-policies`. `verify-unbootstrapped` confirms that no resource of the project
 remains in the account, for any environment, and that the account settings equal the recorded
-original state.
+original state. A key whose policy does not let the account administrator read its state is
+printed as a warning and is not counted; its state is confirmed by the key administrator or
+from the `ScheduleKeyDeletion` event in CloudTrail.
 
 ## 10. Rebuild with retained data
 

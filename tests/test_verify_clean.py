@@ -75,3 +75,14 @@ def test_a_key_scheduled_for_deletion_is_not_left():
 
 def test_a_usable_key_is_left():
     assert tagged_left(KEY, None, Kms("Enabled"))
+
+
+def test_a_key_whose_state_cannot_be_read_is_a_warning_and_not_left():
+    class Unreadable:
+        def describe_key(self, KeyId: str) -> dict:
+            raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "m"}},
+                              "DescribeKey")  # fmt: skip
+
+    warnings: set[str] = set()
+    assert not tagged_left(KEY, None, Unreadable(), warnings)
+    assert warnings == {f"{KEY}: key state unreadable (AccessDeniedException), not counted"}

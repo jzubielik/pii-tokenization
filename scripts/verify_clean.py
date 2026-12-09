@@ -51,16 +51,26 @@ GONE = ("DELETE_COMPLETE",)
 KEY_GONE = ("PendingDeletion",)
 
 
-def tagged_left(arn: str, cognito, kms) -> bool:
+# Keys whose state the caller may not read, reported once at the end.
+WARNINGS: set[str] = set()
+
+
+def tagged_left(arn: str, cognito, kms, warnings: set[str] = WARNINGS) -> bool:
     """Whether a resource the tagging API lists still exists: it lists deleted pools for a
-    while, and keys scheduled for deletion until KMS deletes them."""
+    while, and keys scheduled for deletion until KMS deletes them. A key whose policy lets the
+    caller read nothing is a warning and does not count: the check goes on."""
+    is_key = ":key/" in arn and ":kms:" in arn
     try:
         if ":userpool/" in arn:
             cognito.describe_user_pool(UserPoolId=arn.rsplit("/", 1)[1])
-        elif ":key/" in arn and ":kms:" in arn:
+        elif is_key:
             return kms.describe_key(KeyId=arn)["KeyMetadata"]["KeyState"] not in KEY_GONE
     except ClientError as e:
-        if e.response["Error"]["Code"] in ("ResourceNotFoundException", "NotFoundException"):
+        code = e.response["Error"]["Code"]
+        if code in ("ResourceNotFoundException", "NotFoundException"):
+            return False
+        if is_key and code == "AccessDeniedException":
+            warnings.add(f"{arn}: key state unreadable ({code}), not counted")
             return False
         raise
     return True
@@ -247,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(30)
     for item in left:
         print(f"  {item}")
+    for warning in sorted(WARNINGS):
+        print(f"  warning: {warning}")
     print(f"{name}: left: {len(left)}")
     return 1 if left else 0
 
