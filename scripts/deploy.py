@@ -57,8 +57,9 @@ def need_bootstrap(session) -> str:
 
 # Resources whose replacement or removal loses or orphans data: the keys (a new HMAC key makes
 # every stored token unverifiable), the vault table, the user pool and its group (who may use the
-# agent), and Memory.
+# agent), Memory, and the backup vault (its recovery points).
 DATA_TYPES = {
+    "AWS::Backup::BackupVault",
     "AWS::KMS::Key",
     "AWS::DynamoDB::GlobalTable",
     "AWS::Cognito::UserPool",

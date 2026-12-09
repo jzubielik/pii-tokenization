@@ -210,6 +210,7 @@ class BackupStack(Stack):
         )
         CfnOutput(self, "BackupKeyArn", value=self.key.key_arn)
         CfnOutput(self, "BackupVaultName", value=vault.ref)
+        CfnOutput(self, "BackupPlanId", value=plan.attr_backup_plan_id)
 
     def _role_arn(self, name: str) -> str:
         path = ROLE_PATH.strip("/")

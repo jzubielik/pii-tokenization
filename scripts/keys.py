@@ -7,9 +7,9 @@ In the prod release stage (Names.release_stage) the pipeline leaves the Keys sta
 are denied it (infra/bootstrap). The key administrator deploys it (make keys):
 
 1. the caller must be the role pii-token-key-admin (KEY_ADMIN_PROFILE_<account>);
-2. the app is synthesized with placeholder model route and guardrail version: the Keys stack
-   uses neither, and the key administrator has no Bedrock permissions;
-3. a change set with the caller's credentials, no CloudFormation service role;
+2. the app is synthesized with placeholder model route and guardrail version (stack_template);
+3. a change set with the caller's credentials, no CloudFormation service role
+   (apply_as_caller, shared with scripts/backup.py);
 4. its changes are printed; a replacement or removal of a key is refused (scripts/deploy.py
    replaced_data); unless APPROVE=never, the change set runs only after "yes";
 5. the keys are checked: enabled, rotation on for the vault and Memory keys, and every policy
@@ -50,11 +50,16 @@ PLACEHOLDER_ROUTE = {
 }
 
 
-def require_key_admin(caller_arn: str) -> None:
-    role = caller_arn.split(":assumed-role/", 1)[-1].split("/", 1)[0]
-    if ":assumed-role/" not in caller_arn or role != KEY_ADMIN_ROLE:
-        raise SystemExit(f"make keys runs as {KEY_ADMIN_ROLE} (KEY_ADMIN_PROFILE_<account>), "
+def require_role(caller_arn: str, role: str, target: str, setting: str) -> None:
+    """Stops unless the caller is a session of the role that owns the target."""
+    assumed = caller_arn.split(":assumed-role/", 1)[-1].split("/", 1)[0]
+    if ":assumed-role/" not in caller_arn or assumed != role:
+        raise SystemExit(f"make {target} runs as {role} ({setting}_<account>), "
                          f"not {caller_arn}; nothing done")  # fmt: skip
+
+
+def require_key_admin(caller_arn: str) -> None:
+    require_role(caller_arn, KEY_ADMIN_ROLE, "keys", "KEY_ADMIN_PROFILE")
 
 
 def require_prod(n) -> None:
@@ -63,14 +68,17 @@ def require_prod(n) -> None:
                          f"deploys its Keys stack; make keys is for prod")  # fmt: skip
 
 
-def keys_template(n) -> str:
+def stack_template(n, part: str) -> str:
+    """The template of one stack, synthesized with placeholder model route and guardrail
+    version: neither the Keys nor the Backup stack uses them, and their administrators have
+    no Bedrock permissions to find the real ones."""
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",
              "-c", f"modelRoute={json.dumps(PLACEHOLDER_ROUTE)}",
              "-c", "guardrailVersion=unused"], cwd=ROOT)  # fmt: skip
-        return (Path(out) / f"{n.stack('Keys')}.template.json").read_text()
+        return (Path(out) / f"{n.stack(part)}.template.json").read_text()
 
 
 def changes_of(cfn, stack: str) -> list[dict] | None:
@@ -88,14 +96,46 @@ def changes_of(cfn, stack: str) -> list[dict] | None:
     return cfn.describe_change_set(StackName=stack, ChangeSetName=CHANGE_SET)["Changes"]
 
 
-def approved(changes: list[dict], interactive: bool, approve: str) -> bool:
+def approved(changes: list[dict], interactive: bool, approve: str, what: str = "the keys") -> bool:
     for c in changes:
         r = c["ResourceChange"]
         replacement = f" (replacement {r['Replacement']})" if r.get("Replacement") else ""
         print(f"    {r['Action']:<8} {r['ResourceType']:<22} {r['LogicalResourceId']}{replacement}")
     if approve == "never":
         return True
-    return interactive and input("Apply these changes to the keys? (yes) ").strip() == "yes"
+    return interactive and input(f"Apply these changes to {what}? (yes) ").strip() == "yes"
+
+
+def apply_as_caller(cfn, n, part: str, what: str) -> None:
+    """The stack through a change set with the caller's credentials, no CloudFormation service
+    role: the changes are printed, a replacement or removal of data (scripts/deploy.py
+    replaced_data) is refused, and the rest runs after "yes" (APPROVE=never without asking)."""
+    stack = n.stack(part)
+    cfn.create_change_set(
+        StackName=stack,
+        ChangeSetName=CHANGE_SET,
+        ChangeSetType="UPDATE" if stack_exists(cfn, stack) else "CREATE",
+        TemplateBody=stack_template(n, part),
+        Capabilities=["CAPABILITY_NAMED_IAM"],
+        Tags=[{"Key": "project", "Value": PROJECT}, {"Key": "env", "Value": n.env}],
+    )
+    changes = changes_of(cfn, stack)
+    if changes is None:
+        print(f"{stack}: no changes")
+        return
+    refused = replaced_data(changes)
+    if refused:
+        cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        raise SystemExit(f"{stack}: would replace or remove {'; '.join(refused)}. "
+                         "Nothing changed.")  # fmt: skip
+    if not approved(changes, sys.stdin.isatty(), os.environ.get("APPROVE", ""), what):
+        cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+        raise SystemExit("not approved; nothing changed")
+    new = cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"] == "REVIEW_IN_PROGRESS"
+    cfn.execute_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
+    waiter = "stack_create_complete" if new else "stack_update_complete"
+    cfn.get_waiter(waiter).wait(StackName=stack, WaiterConfig={"Delay": 10, "MaxAttempts": 180})
+    print(f"{stack}: {'created' if new else 'updated'}")
 
 
 def check_keys(session, cfn, stack: str) -> list[str]:
@@ -206,34 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     stack = n.stack("Keys")
     print(f"keys: {stack} as {KEY_ADMIN_ROLE}, no service role")
     adopt_retained_keys(cfn, n)
-    template = keys_template(n)
-    cfn.create_change_set(
-        StackName=stack,
-        ChangeSetName=CHANGE_SET,
-        ChangeSetType="UPDATE" if stack_exists(cfn, stack) else "CREATE",
-        TemplateBody=template,
-        Capabilities=["CAPABILITY_NAMED_IAM"],
-        Tags=[{"Key": "project", "Value": PROJECT}, {"Key": "env", "Value": n.env}],
-    )
-    changes = changes_of(cfn, stack)
-    if changes is None:
-        print(f"{stack}: no changes")
-    else:
-        refused = replaced_data(changes)
-        if refused:
-            cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
-            raise SystemExit(f"{stack}: would replace or remove a key: {'; '.join(refused)}. "
-                             "Nothing changed.")  # fmt: skip
-        if not approved(changes, sys.stdin.isatty(), os.environ.get("APPROVE", "")):
-            cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
-            raise SystemExit("not approved; nothing changed")
-        new = (
-            cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"] == "REVIEW_IN_PROGRESS"
-        )
-        cfn.execute_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
-        waiter = "stack_create_complete" if new else "stack_update_complete"
-        cfn.get_waiter(waiter).wait(StackName=stack, WaiterConfig={"Delay": 10, "MaxAttempts": 180})
-        print(f"{stack}: {'created' if new else 'updated'}")
+    apply_as_caller(cfn, n, "Keys", "the keys")
     problems = check_keys(session, cfn, stack)
     if problems:
         raise SystemExit("keys: " + "; ".join(problems))

@@ -18,6 +18,7 @@ endif
 # local.mk has account blocks and environment blocks (local.mk.example):
 # - account <name>: ACCOUNT_ID_<name>, REGION_<name>, ADMIN_PROFILE_<name> (account targets),
 #   PIPELINE_PROFILE_<name> (environment targets), KEY_ADMIN_PROFILE_<name> (make keys),
+#   BACKUP_ADMIN_PROFILE_<name> (make backup, prod release stage),
 #   BOOTSTRAP_RELEASE_STAGE_<name>, and the principals each account role trusts,
 #   KEY_ADMIN_PRINCIPALS_<name> and PIPELINE_PRINCIPALS_<name>, in the prod release stage also
 #   BACKUP_ADMIN_PRINCIPALS_<name> and RESTORE_PRINCIPALS_<name> (make bootstrap);
@@ -27,6 +28,7 @@ endif
 # find the account through ACCOUNT_<env>. PROFILE on the command line overrides the profile
 # (targets a person runs, e.g. make users); nothing is shared between accounts or environments.
 ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFILE \
+	BACKUP_ADMIN_PROFILE \
 	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
 	RESTORE_PRINCIPALS
 ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
@@ -50,7 +52,9 @@ ADMIN_TARGETS := $(ACCOUNT_TARGETS) verify-destroyed import-plan users login ref
 	verify-span-values probe-patterns observability whoami model-route
 ifeq ($(filter command line,$(origin PROFILE)),)
 PROFILE := $(strip $(if $(filter $(ADMIN_TARGETS),$(MAKECMDGOALS)),$(ADMIN_PROFILE),\
-	$(if $(filter keys keys-destroy,$(MAKECMDGOALS)),$(KEY_ADMIN_PROFILE),$(PIPELINE_PROFILE))))
+	$(if $(filter keys keys-destroy,$(MAKECMDGOALS)),$(KEY_ADMIN_PROFILE),\
+	$(if $(filter backup backup-now backup-destroy,$(MAKECMDGOALS)),$(BACKUP_ADMIN_PROFILE),\
+	$(PIPELINE_PROFILE)))))
 endif
 USER_NAME := $(if $(filter command line,$(origin USER)),$(USER))
 unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
@@ -93,7 +97,7 @@ RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT_ID) -e ACCOUNT_NAME=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
-	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) \
+	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) -e DAYS=$(DAYS) \
 	-e 'KEY_ADMIN_PRINCIPALS=$(KEY_ADMIN_PRINCIPALS)' -e 'PIPELINE_PRINCIPALS=$(PIPELINE_PRINCIPALS)' \
 	-e 'BACKUP_ADMIN_PRINCIPALS=$(BACKUP_ADMIN_PRINCIPALS)' -e 'RESTORE_PRINCIPALS=$(RESTORE_PRINCIPALS)' \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
@@ -113,7 +117,7 @@ CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,0000000
 	-c guardrailVersion=1
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap deploy keys keys-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -243,6 +247,27 @@ keys: build/agent/main.py
 keys-destroy:
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.keys destroy
+
+# The Backup stack of a prod release stage environment, as the backup administrator
+# (BACKUP_ADMIN_PROFILE_<account>, scripts/backup.py): backup key, backup vault with its access
+# policy, daily plan for the vault table. Changes shown, a replacement of the key or the vault
+# refused, applied after "yes" (APPROVE=never without asking), the result checked.
+backup: build/agent/main.py
+	$(require_env)
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.backup deploy
+
+# One backup of the vault table on demand, kept DAYS days (the plan's retention by default);
+# waits for the job and prints the recovery point.
+backup-now:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.backup now
+
+# Deletes the environment's backups for good, after the typed stack name (CONFIRM without a
+# terminal): the Backup stack, the vault's access policy, every recovery point, the vault, and
+# the backup key scheduled for deletion (7 days).
+backup-destroy:
+	$(require_env)
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.backup destroy
 
 # adjuster (in the group) and intern with permanent passwords shown once (scripts/users.py);
 # an existing user gets a new password.
