@@ -124,3 +124,19 @@ def test_gateway_failure_propagates(vault):
 def test_runtime_app_builds():
     app = create_app()
     assert app is not None
+
+
+def test_the_model_is_called_without_the_guardrail_trace(monkeypatch):
+    # The trace returns the detected text unmasked (Bedrock user guide, guardrails with the
+    # Converse API): the agent must not ask for it.
+    import sys
+    import types
+
+    seen = {}
+    fake = types.ModuleType("strands.models.bedrock")
+    fake.BedrockModel = lambda **kwargs: seen.update(kwargs)
+    monkeypatch.setitem(sys.modules, "strands.models.bedrock", fake)
+    for name in ("MODEL_ID", "GUARDRAIL_ID", "GUARDRAIL_VERSION"):
+        monkeypatch.setenv(name, "x")
+    make_model("model")
+    assert seen["guardrail_trace"] == "disabled"

@@ -68,6 +68,8 @@ def make_model(mode: str) -> Any:
             model_id=os.environ["MODEL_ID"],
             guardrail_id=os.environ["GUARDRAIL_ID"],
             guardrail_version=os.environ["GUARDRAIL_VERSION"],
+            # The trace carries the detected text unmasked; nothing here reads it.
+            guardrail_trace="disabled",
             streaming=False,
         )
     raise ValueError(f"unknown mode {mode!r}")
