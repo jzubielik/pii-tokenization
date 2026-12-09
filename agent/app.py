@@ -100,6 +100,21 @@ def save_events(actor_id: str, session_id: str | None, messages: list[tuple[str,
         client.create_event(**event)
 
 
+class InvocationFailed(Exception):
+    """An invocation failed. The cause is logged by its type only."""
+
+
+def without_details(call: Callable[[], dict]) -> dict:
+    """The result of call; a failure is passed on as InvocationFailed without the cause. The
+    Runtime logs the exception it receives with its traceback, and a cause's message can hold
+    a value (a KeyError names its key, a client error quotes its parameters)."""
+    try:
+        return call()
+    except Exception as exc:
+        logger.error(json.dumps({"invocation": "failed", "error": type(exc).__name__}))
+        raise InvocationFailed("invocation failed") from None
+
+
 def create_app() -> Any:
     from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
@@ -107,13 +122,15 @@ def create_app() -> Any:
 
     @app.entrypoint
     def invoke(payload: dict, context: Any) -> dict:
-        return handle(
-            payload,
-            context.request_headers or {},
-            context.session_id,
-            make_model=make_model,
-            open_tools=open_tools,
-            save_events=save_events,
+        return without_details(
+            lambda: handle(
+                payload,
+                context.request_headers or {},
+                context.session_id,
+                make_model=make_model,
+                open_tools=open_tools,
+                save_events=save_events,
+            )
         )
 
     return app

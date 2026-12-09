@@ -140,3 +140,27 @@ def test_the_model_is_called_without_the_guardrail_trace(monkeypatch):
         monkeypatch.setenv(name, "x")
     make_model("model")
     assert seen["guardrail_trace"] == "disabled"
+
+
+def test_a_failure_is_passed_on_without_its_message(caplog):
+    import traceback
+
+    from agent.app import InvocationFailed, without_details
+
+    def failing():
+        raise KeyError("Jane Doe")
+
+    with caplog.at_level(logging.INFO), pytest.raises(InvocationFailed) as raised:
+        without_details(failing)
+    shown = "".join(traceback.format_exception(raised.value))
+    assert "Jane Doe" not in shown and "Jane Doe" not in caplog.text
+    assert json.loads(caplog.records[-1].getMessage()) == {
+        "invocation": "failed",
+        "error": "KeyError",
+    }
+
+
+def test_a_result_is_passed_on_unchanged():
+    from agent.app import without_details
+
+    assert without_details(lambda: {"answer": "x"}) == {"answer": "x"}
