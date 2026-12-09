@@ -106,3 +106,9 @@ def test_separated_digits_that_are_no_valid_identifier_stay(ids, text):
 def test_identifiers_next_to_each_other_are_each_found(ids):
     text = "IDs 12345678903 12345678903 and 123 456 789 03"
     assert ids.replace(text, lambda kind, _: "<ID>") == "IDs <ID> <ID> and <ID>"
+
+
+def test_the_guardrail_types_are_the_ones_the_guardrail_is_built_with(ids):
+    from infra.stacks.masking import PII_TYPES
+
+    assert ids.guardrail_types == PII_TYPES == ["PHONE", "EMAIL", "NAME", "ADDRESS"]

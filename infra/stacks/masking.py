@@ -8,11 +8,11 @@ from aws_cdk import aws_kms as kms
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import PROBE_STREAM, cloudwatch_identifiers
+from infra.config import PROBE_STREAM, cloudwatch_identifiers, guardrail_types
 from infra.naming import PREFIX, Names
 from infra.stacks.encryption import guardrail_key, log_group_arns
 
-PII_TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+PII_TYPES = guardrail_types()
 # Set explicitly for both directions: with only Action set, the deployed guardrail returned no
 # assessment for source INPUT, not even for the regex (verify-free-text, 2026-12-05).
 # inputEnabled and inputAction are separate fields (GuardrailPiiEntityConfig, GuardrailRegexConfig).

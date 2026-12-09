@@ -7,6 +7,12 @@
   "freeTextFields": [
     "description"
   ],
+  "guardrailTypes": [
+    "PHONE",
+    "EMAIL",
+    "NAME",
+    "ADDRESS"
+  ],
   "patterns": [
     {
       "name": "NATIONAL_ID",

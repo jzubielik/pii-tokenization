@@ -65,6 +65,8 @@ class Identifiers:
     def __init__(self, config: dict):
         self.fields: dict[str, str] = config["fields"]
         self.free_text_fields: list[str] = config["freeTextFields"]
+        # The types of personal data the guardrail is configured to detect in free text.
+        self.guardrail_types: list[str] = config.get("guardrailTypes", [])
         self.patterns = [_pattern(entry) for entry in config["patterns"]]
 
     @classmethod

@@ -172,12 +172,59 @@ class FakeBedrock:
         return self.response
 
 
+TYPES = ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+
+
+def evaluated(text: str, detected: dict[str, str] | None = None, output: str | None = None):
+    """An ApplyGuardrail response with outputScope FULL: the whole text covered, an entry for
+    every configured type, and the detections among them."""
+    detected = detected or {}
+    entities = [
+        {"type": t, "match": detected.get(t, ""), "detected": t in detected,
+         "action": "ANONYMIZED" if t in detected else "NONE"}
+        for t in TYPES
+    ]  # fmt: skip
+    return {
+        "action": "GUARDRAIL_INTERVENED" if detected else "NONE",
+        "outputs": [{"text": output}] if output else [],
+        "assessments": [{"sensitiveInformationPolicy": {"piiEntities": entities}}],
+        "guardrailCoverage": {"textCharacters": {"guarded": len(text), "total": len(text)}},
+    }
+
+
 def test_guardrail_masker_handles_none_and_intervened():
-    none = FakeBedrock({"action": "NONE", "outputs": []})
-    assert guardrail_masker(none, "gid", "1")("plain text") == "plain text"
+    none = FakeBedrock(evaluated("plain text"))
+    assert guardrail_masker(none, "gid", "1", TYPES)("plain text") == "plain text"
     assert none.kwargs["content"] == [{"text": {"text": "plain text"}}]
-    masked = FakeBedrock({"action": "GUARDRAIL_INTERVENED", "outputs": [{"text": "call {PHONE}"}]})
-    assert guardrail_masker(masked, "gid", "1")("call 12025550143") == "call {PHONE}"
+    assert none.kwargs["outputScope"] == "FULL"
+    text = "call 12025550143"
+    masked = FakeBedrock(evaluated(text, {"PHONE": "12025550143"}, "call {PHONE}"))
+    assert guardrail_masker(masked, "gid", "1", TYPES)(text) == "call {PHONE}"
+
+
+def not_evaluated(text: str) -> list[dict]:
+    """Responses of a guardrail that did not assess the text, or not all of it, or not for
+    every configured type: each reads as "nothing found" without the check."""
+    partial = evaluated(text)
+    partial["guardrailCoverage"]["textCharacters"]["guarded"] = len(text) - 1
+    fewer = evaluated(text)
+    fewer["assessments"][0]["sensitiveInformationPolicy"]["piiEntities"].pop()
+    return [{"action": "NONE", "outputs": []}, {"action": "NONE", "assessments": [{}]},
+            partial, fewer]  # fmt: skip
+
+
+@pytest.mark.parametrize("make", [guardrail_masker, guardrail_detector])
+def test_a_guardrail_that_did_not_evaluate_the_text_stops(make):
+    for response in not_evaluated("plain text"):
+        with pytest.raises(ValueError, match="did not evaluate"):
+            make(FakeBedrock(response), "gid", "1", TYPES)("plain text")
+
+
+@pytest.mark.parametrize("make", [guardrail_masker, guardrail_detector])
+def test_an_empty_text_is_not_sent_to_the_guardrail(make):
+    bedrock = FakeBedrock(None)
+    assert make(bedrock, "gid", "1", TYPES)("  ") in ("  ", [])
+    assert bedrock.kwargs is None
 
 
 class BrokenStore(MemoryStore):
@@ -278,19 +325,17 @@ def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guard
 
 
 def test_guardrail_detector_returns_the_type_and_text_of_every_detection():
-    entities = [{"type": "NAME", "match": "Jane Doe", "action": "ANONYMIZED"},
-                {"type": "PHONE", "match": "12025550143", "action": "ANONYMIZED"}]  # fmt: skip
-    bedrock = FakeBedrock({
-        "action": "GUARDRAIL_INTERVENED",
-        "assessments": [{"sensitiveInformationPolicy": {"piiEntities": entities}}],
-    })  # fmt: skip
-    found = guardrail_detector(bedrock, "gid", "1")("Jane Doe, 12025550143")
-    assert found == [("NAME", "Jane Doe"), ("PHONE", "12025550143")]
+    text = "Jane Doe, 12025550143"
+    bedrock = FakeBedrock(evaluated(text, {"NAME": "Jane Doe", "PHONE": "12025550143"}))
+    found = guardrail_detector(bedrock, "gid", "1", TYPES)(text)
+    # Only the detected entries: the full scope lists every type, the others with no match.
+    assert sorted(found) == [("NAME", "Jane Doe"), ("PHONE", "12025550143")]
     assert bedrock.kwargs["source"] == "INPUT"
-    assert guardrail_detector(FakeBedrock({"action": "NONE"}), "gid", "1")("plain") == []
+    assert guardrail_detector(FakeBedrock(evaluated("plain")), "gid", "1", TYPES)("plain") == []
 
 
 def test_guardrail_detector_stops_on_an_intervention_without_a_detection():
-    bedrock = FakeBedrock({"action": "GUARDRAIL_INTERVENED", "assessments": [{}]})
+    response = evaluated("text")
+    response["action"] = "GUARDRAIL_INTERVENED"
     with pytest.raises(ValueError):
-        guardrail_detector(bedrock, "gid", "1")("text")
+        guardrail_detector(FakeBedrock(response), "gid", "1", TYPES)("text")

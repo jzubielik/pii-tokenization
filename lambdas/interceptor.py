@@ -195,14 +195,44 @@ def _log(
     logger.info(json.dumps(record))
 
 
-def guardrail_masker(client, guardrail_id: str, version: str) -> Callable[[str], str]:
+def _assess(client, guardrail_id: str, version: str, types: list[str], text: str) -> dict:
+    """ApplyGuardrail on a text, with proof that the text was assessed. A guardrail that does
+    not assess its input answers NONE, the same as "nothing found"; with the full output scope
+    the answer lists every configured type, detected or not, and the coverage counts the
+    characters assessed. Without both the text counts as not assessed and the call stops."""
+    result = client.apply_guardrail(
+        guardrailIdentifier=guardrail_id,
+        guardrailVersion=version,
+        source="INPUT",
+        outputScope="FULL",
+        content=[{"text": {"text": text}}],
+    )
+    covered = result.get("guardrailCoverage", {}).get("textCharacters", {})
+    assessed = {entity["type"] for entity in _entities(result)}
+    if (
+        not covered.get("total")
+        or covered.get("guarded") != covered["total"]
+        or not set(types) <= assessed
+    ):
+        raise ValueError("the guardrail did not evaluate the text")
+    return result
+
+
+def _entities(result: dict) -> list[dict]:
+    return [
+        entity
+        for assessment in result.get("assessments", [])
+        for entity in assessment.get("sensitiveInformationPolicy", {}).get("piiEntities", [])
+    ]
+
+
+def guardrail_masker(
+    client, guardrail_id: str, version: str, types: list[str]
+) -> Callable[[str], str]:
     def mask(text: str) -> str:
-        result = client.apply_guardrail(
-            guardrailIdentifier=guardrail_id,
-            guardrailVersion=version,
-            source="INPUT",
-            content=[{"text": {"text": text}}],
-        )
+        if not text.strip():
+            return text
+        result = _assess(client, guardrail_id, version, types, text)
         if result["action"] == "NONE":
             return text
         return result["outputs"][0]["text"]
@@ -211,23 +241,17 @@ def guardrail_masker(client, guardrail_id: str, version: str) -> Callable[[str],
 
 
 def guardrail_detector(
-    client, guardrail_id: str, version: str
+    client, guardrail_id: str, version: str, types: list[str]
 ) -> Callable[[str], list[tuple[str, str]]]:
     """The guardrail's detections in a text as (type, detected text): what a question's tokens
     are made from. An intervention that names no detection cannot be acted on and stops."""
 
     def find(text: str) -> list[tuple[str, str]]:
-        result = client.apply_guardrail(
-            guardrailIdentifier=guardrail_id,
-            guardrailVersion=version,
-            source="INPUT",
-            content=[{"text": {"text": text}}],
-        )
-        found = [
-            (entity["type"], entity["match"])
-            for assessment in result.get("assessments", [])
-            for entity in assessment.get("sensitiveInformationPolicy", {}).get("piiEntities", [])
-        ]
+        if not text.strip():
+            return []
+        result = _assess(client, guardrail_id, version, types, text)
+        # The full scope lists every type; the ones not detected carry no text.
+        found = [(e["type"], e["match"]) for e in _entities(result) if e.get("detected")]
         if result["action"] != "NONE" and not found:
             raise ValueError("the guardrail intervened without a detection")
         return found
@@ -253,10 +277,10 @@ def _build() -> Callable[[dict, Any], dict]:
         os.environ["GUARDRAIL_ID"],
         os.environ["GUARDRAIL_VERSION"],
     )
+    identifiers = Identifiers.load()
+    guardrail = (*guardrail, identifiers.guardrail_types)
     return make_handler(
-        Tokenizer(
-            Identifiers.load(), vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail)
-        )
+        Tokenizer(identifiers, vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail))
     )
 
 

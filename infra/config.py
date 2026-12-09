@@ -12,6 +12,12 @@ PROBE_STREAM = "probe"
 CALLBACK_URL = "http://localhost:8976/callback"
 
 
+def guardrail_types() -> list[str]:
+    """The personal data types of the guardrail, from identifiers.json: the interceptor checks
+    each answer of the guardrail against the same list."""
+    return json.loads(DEFAULT_CONFIG.read_text())["guardrailTypes"]
+
+
 def identifier_patterns() -> list[dict]:
     """The pattern entries from identifiers.json."""
     return json.loads(DEFAULT_CONFIG.read_text())["patterns"]
