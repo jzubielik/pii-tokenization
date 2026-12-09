@@ -7,6 +7,7 @@ from infra.naming import names
 from scripts.restore import (
     check_and_tag,
     choose_point,
+    protect,
     require_restore,
     require_table_absent,
     restore,
@@ -70,6 +71,22 @@ class Dynamo:
 
     def tag_resource(self, ResourceArn, Tags):
         self.tagged = (ResourceArn, Tags)
+
+    protected = False
+    pitr = False
+
+    def update_table(self, TableName, DeletionProtectionEnabled):
+        self.protected = DeletionProtectionEnabled
+
+    def update_continuous_backups(self, TableName, PointInTimeRecoverySpecification):
+        self.pitr = PointInTimeRecoverySpecification["PointInTimeRecoveryEnabled"]
+
+    def get_waiter(self, name):
+        class Waiter:
+            def wait(self, **kwargs):
+                return None
+
+        return Waiter()
 
 
 def test_an_existing_table_stops_the_restore():
@@ -152,6 +169,14 @@ def test_a_table_under_the_vault_key_is_tagged_for_the_import():
         {"Key": "project", "Value": "pii-tokenization"},
         {"Key": "env", "Value": "prod"},
     ])  # fmt: skip
+
+
+def test_the_restored_table_gets_its_protection_and_point_in_time_recovery():
+    """An import does not write them and the next deploy sees no change (measured), so the
+    restore sets them."""
+    dynamo = Dynamo()
+    protect(dynamo, N)
+    assert dynamo.protected is True and dynamo.pitr is True
 
 
 @pytest.mark.parametrize(

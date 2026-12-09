@@ -407,6 +407,7 @@ def test_restore_role_only_restores():
         "backup:GetRecoveryPointRestoreMetadata", "backup:ListRecoveryPointsByBackupVault",
         "backup:DescribeRestoreJob", "backup:ListRestoreJobs", "iam:PassRole",
         "cloudformation:DescribeStacks", "dynamodb:DescribeTable", "dynamodb:TagResource",
+        "dynamodb:UpdateTable", "dynamodb:UpdateContinuousBackups",
     }  # fmt: skip
     assert statements["KeysStackRead"]["Resource"].endswith(":stack/PiiToken-*-Keys/*")
     assert statements["VaultTableMetadata"]["Resource"].endswith(":table/pii-token-*-vault")

@@ -10,7 +10,8 @@ RESTORE_PROFILE_<account>), in the prod release stage only: make restore ENV=<en
    Backup is otherwise restored under a key owned by DynamoDB (AWS Backup developer guide,
    "Restore a Amazon DynamoDB table"), outside the vault key's policy;
 5. the table's key is checked, and the table gets the project and env tags by which make
-   import-plan finds retained data.
+   import-plan finds retained data;
+6. deletion protection and point-in-time recovery are turned on (protect).
 
 The table is then adopted like any retained data: make import-plan, make import, make deploy
 (scripts/adopt.py).
@@ -116,6 +117,19 @@ def check_and_tag(dynamodb, n, key: str) -> None:
     )
 
 
+def protect(dynamodb, n) -> None:
+    """Deletion protection and point-in-time recovery, as the Vault stack declares them. A
+    restored table has neither, make import does not write them and the following deploy sees
+    no change in the template, so without this the table would stay unprotected (measured)."""
+    table = n.resource("vault")
+    dynamodb.update_table(TableName=table, DeletionProtectionEnabled=True)
+    dynamodb.get_waiter("table_exists").wait(TableName=table)
+    dynamodb.update_continuous_backups(
+        TableName=table,
+        PointInTimeRecoverySpecification={"PointInTimeRecoveryEnabled": True},
+    )
+
+
 def main() -> int:
     session = boto3.Session()
     me, n = environment(session)
@@ -129,7 +143,9 @@ def main() -> int:
     print(f"restore: {point} ({created:%Y-%m-%d %H:%M} UTC) into {table}, vault key {key}")
     restore(backup, n, key, point, partition=me["Arn"].split(":")[1])
     check_and_tag(dynamodb, n, key)
-    print(f"restore: {table} restored, encrypted with the vault key, tagged")
+    protect(dynamodb, n)
+    print(f"restore: {table} restored, encrypted with the vault key, tagged, protected against "
+          "deletion, point-in-time recovery on")  # fmt: skip
     print(f"restore: adopt it with make import-plan ENV={n.env}, make import ENV={n.env}, "
           f"make deploy ENV={n.env}")  # fmt: skip
     return 0

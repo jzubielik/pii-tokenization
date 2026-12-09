@@ -598,9 +598,11 @@ Resources:
                 Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Keys/*
               - Sid: VaultTableMetadata
                 # Before the restore: the table must not exist. After it: the table's key is
-                # checked and the table is tagged for make import-plan. No item is read.
+                # checked, the table is tagged for make import-plan, and its deletion protection
+                # and point-in-time recovery are turned on. No item is read.
                 Effect: Allow
-                Action: [dynamodb:DescribeTable, dynamodb:TagResource]
+                Action: [dynamodb:DescribeTable, dynamodb:TagResource, dynamodb:UpdateTable,
+                         dynamodb:UpdateContinuousBackups]
                 Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
               - Sid: PassRestoreServiceRole
                 Effect: Allow
