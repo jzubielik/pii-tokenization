@@ -13,6 +13,7 @@ from constructs import Construct
 from infra.naming import ROLE_PATH, Names
 from infra.stacks.encryption import guardrail_key, own_log_group_key
 from infra.stacks.keys import retention
+from infra.stacks.masking import data_protection_policy
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -200,13 +201,15 @@ class VaultStack(Stack):
         role: iam.IRole | None = None,
     ) -> lambda_.Function:
         # Own role and log group: no managed policy with Resource "*", and the group is
-        # part of the stack, so it goes away with it.
+        # part of the stack, so it goes away with it. The functions log no values; the data
+        # protection policy masks an identifier that reaches the group anyway.
         group = logs.LogGroup(
             self,
             f"{construct_id}Logs",
             log_group_name=f"/aws/lambda/{name}",
             retention=logs.RetentionDays.ONE_DAY,
             encryption_key=self.project_key,
+            data_protection_policy=data_protection_policy(),
             removal_policy=RemovalPolicy.DESTROY,
         )
         role = role or iam.Role(

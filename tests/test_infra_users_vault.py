@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from aws_cdk.assertions import Template
+from aws_cdk.assertions import Match, Template
 
 from infra.app import build
 
@@ -117,7 +117,13 @@ def test_functions(app):
             },
         )
         t.has_resource_properties(
-            "AWS::Logs::LogGroup", {"LogGroupName": f"/aws/lambda/{name}", "RetentionInDays": 1}
+            "AWS::Logs::LogGroup",
+            {
+                "LogGroupName": f"/aws/lambda/{name}",
+                "RetentionInDays": 1,
+                # The functions log no values; the mask covers a value that gets in anyway.
+                "DataProtectionPolicy": Match.object_like({"Name": "pii-token"}),
+            },
         )
 
 
