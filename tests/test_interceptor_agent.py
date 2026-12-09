@@ -85,7 +85,7 @@ def test_mode_defaults_to_scripted(handler):
 
 
 def test_answer_returns_with_values(handler, vault):
-    person = vault.tokenize("PERSON", "Jane Doe")
+    person = vault.tokenize("NAME", "Jane Doe")
     national_id = vault.tokenize("NATIONAL_ID", "12345678903")
     body = encode({"answer": f"{person} ({national_id}) holds POL-77."})
     status, answer = reply(handler(response_event(200, body), CONTEXT))
@@ -129,7 +129,7 @@ def test_tokenization_failure_is_503_and_question_is_not_forwarded(caplog):
 def test_detokenization_failure_is_502():
     vault = Vault(local_mac(b"k" * 32), BrokenStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
-    body = encode({"answer": "PERSON_0a1b2c3d-4e5f6a7b holds POL-77."})
+    body = encode({"answer": "NAME_0a1b2c3d-4e5f6a7b holds POL-77."})
     assert reply(handler(response_event(200, body), CONTEXT)) == (
         502,
         {"error": "answer unavailable"},
@@ -139,7 +139,7 @@ def test_detokenization_failure_is_502():
 @pytest.mark.parametrize(
     "status, body",
     [
-        (500, encode({"answer": "PERSON_0a1b2c3d-4e5f6a7b"})),
+        (500, encode({"answer": "NAME_0a1b2c3d-4e5f6a7b"})),
         (200, None),
         (200, encode("plain text")),
         (200, encode({"result": "no answer field"})),
@@ -151,7 +151,7 @@ def test_other_responses_pass_unchanged(handler, status, body):
 
 
 def test_logs_contain_no_plain_values(handler, vault, caplog):
-    person = vault.tokenize("PERSON", "Jane Doe")
+    person = vault.tokenize("NAME", "Jane Doe")
     with caplog.at_level(logging.INFO):
         handler(request_event(encode({"prompt": QUESTION})), CONTEXT)
         handler(response_event(200, encode({"answer": f"{person} holds POL-77."})), CONTEXT)
@@ -160,3 +160,52 @@ def test_logs_contain_no_plain_values(handler, vault, caplog):
         "agent-request",
         "agent-response",
     ]
+
+
+PERSONAL = "Is Jane Doe (phone 12025550143, ID 12345678903) the holder of POL-77?"
+
+
+def detecting(found: list[tuple[str, str]]):
+    """Stands in for the guardrail's detections in a question."""
+    return lambda text: found
+
+
+def question_handler(vault, find_pii):
+    return make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text, find_pii))
+
+
+def test_personal_data_in_the_question_reaches_the_agent_as_tokens(vault):
+    handler = question_handler(vault, detecting([("NAME", "Jane Doe"), ("PHONE", "12025550143")]))
+    out = handler(request_event(encode({"prompt": PERSONAL})), CONTEXT)
+    prompt = decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
+    for plain in ("Jane Doe", "12025550143", "12345678903"):
+        assert plain not in prompt
+    # The same token a tool result carries for the same value.
+    assert vault.tokenize("NAME", "Jane Doe") in prompt
+    assert vault.tokenize("PHONE", "12025550143") in prompt
+    assert "NATIONAL_ID_" in prompt and "POL-77" in prompt
+    assert vault.detokenize(prompt) == PERSONAL
+
+
+def test_a_detection_inside_a_longer_one_is_covered_by_it(vault):
+    handler = question_handler(vault, detecting([("NAME", "Jane"), ("NAME", "Jane Doe")]))
+    out = handler(request_event(encode({"prompt": PERSONAL})), CONTEXT)
+    prompt = decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
+    assert "Jane" not in prompt and vault.tokenize("NAME", "Jane Doe") in prompt
+
+
+@pytest.mark.parametrize("found", [[("NAME", "John Roe")], [("NAME", "")]])
+def test_a_detection_that_cannot_be_replaced_is_503(vault, found):
+    out = question_handler(vault, detecting(found))(
+        request_event(encode({"prompt": PERSONAL})), CONTEXT
+    )
+    assert reply(out) == (503, {"error": "tokenization unavailable"})
+
+
+def test_a_failing_guardrail_is_503_and_the_question_is_not_forwarded(vault):
+    def failing(text):
+        raise RuntimeError("ThrottlingException")
+
+    out = question_handler(vault, failing)(request_event(encode({"prompt": PERSONAL})), CONTEXT)
+    assert set(out["http"]) == {"transformedGatewayResponse"}
+    assert reply(out) == (503, {"error": "tokenization unavailable"})

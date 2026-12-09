@@ -57,20 +57,14 @@ def _agent_request(tokenizer: Tokenizer, body: str | None, request_id: str | Non
     if request.setdefault("mode", "scripted") not in MODES:
         return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(MODES)}"})
 
-    count = [0]
-
-    def substitute(kind: str, value: str) -> str:
-        count[0] += 1
-        return tokenizer.vault.tokenize(kind, value)
-
     try:
-        request["prompt"] = tokenizer.identifiers.replace(request["prompt"], substitute)
+        request["prompt"], count = tokenizer.tokenize_question(request["prompt"])
     except Exception as exc:
-        # The question must not reach the agent with identifiers left in it.
+        # The question must not reach the agent with personal data left in it.
         return _agent_reply(
             request_id, 503, {"error": "tokenization unavailable"}, type(exc).__name__
         )
-    _log(request_id, "agent-request", count[0])
+    _log(request_id, "agent-request", count)
     return _output("http", "transformedGatewayRequest", {"body": _encode(request)})
 
 
@@ -214,6 +208,31 @@ def guardrail_masker(client, guardrail_id: str, version: str) -> Callable[[str],
     return mask
 
 
+def guardrail_detector(
+    client, guardrail_id: str, version: str
+) -> Callable[[str], list[tuple[str, str]]]:
+    """The guardrail's detections in a text as (type, detected text): what a question's tokens
+    are made from. An intervention that names no detection cannot be acted on and stops."""
+
+    def find(text: str) -> list[tuple[str, str]]:
+        result = client.apply_guardrail(
+            guardrailIdentifier=guardrail_id,
+            guardrailVersion=version,
+            source="INPUT",
+            content=[{"text": {"text": text}}],
+        )
+        found = [
+            (entity["type"], entity["match"])
+            for assessment in result.get("assessments", [])
+            for entity in assessment.get("sensitiveInformationPolicy", {}).get("piiEntities", [])
+        ]
+        if result["action"] != "NONE" and not found:
+            raise ValueError("the guardrail intervened without a detection")
+        return found
+
+    return find
+
+
 _handler: Callable[[dict, Any], dict] | None = None
 
 
@@ -227,12 +246,16 @@ def _build() -> Callable[[dict, Any], dict]:
         kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]),
         DynamoStore(boto3.resource("dynamodb"), os.environ["VAULT_TABLE"]),
     )
-    mask = guardrail_masker(
+    guardrail = (
         boto3.client("bedrock-runtime"),
         os.environ["GUARDRAIL_ID"],
         os.environ["GUARDRAIL_VERSION"],
     )
-    return make_handler(Tokenizer(Identifiers.load(), vault, mask))
+    return make_handler(
+        Tokenizer(
+            Identifiers.load(), vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail)
+        )
+    )
 
 
 def lambda_handler(event: dict, context: Any) -> dict:

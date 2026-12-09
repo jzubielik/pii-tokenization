@@ -13,14 +13,14 @@ def vault():
 
 
 def test_same_value_same_token(vault):
-    assert vault.tokenize("PERSON", "Jane Doe") == vault.tokenize("PERSON", "Jane Doe")
+    assert vault.tokenize("NAME", "Jane Doe") == vault.tokenize("NAME", "Jane Doe")
 
 
 def test_token_depends_on_value_kind_and_key(vault):
-    a = vault.tokenize("PERSON", "Jane Doe")
-    assert a != vault.tokenize("PERSON", "John Roe")
+    a = vault.tokenize("NAME", "Jane Doe")
+    assert a != vault.tokenize("NAME", "John Roe")
     assert a != vault.tokenize("ADDRESS", "Jane Doe")
-    assert a != Vault(local_mac(b"x" * 32), MemoryStore()).tokenize("PERSON", "Jane Doe")
+    assert a != Vault(local_mac(b"x" * 32), MemoryStore()).tokenize("NAME", "Jane Doe")
 
 
 def test_token_format(vault):
@@ -35,8 +35,8 @@ def test_no_token_matches_fallback_pattern(vault):
 
 
 def test_detokenize_restores_known_and_keeps_unknown(vault):
-    token = vault.tokenize("PERSON", "Jane Doe")
-    unknown = "PERSON_00000000-00000000"
+    token = vault.tokenize("NAME", "Jane Doe")
+    unknown = "NAME_00000000-00000000"
     assert vault.detokenize(f"{token} and {unknown}.") == f"Jane Doe and {unknown}."
 
 
@@ -71,7 +71,7 @@ class FakeResource:
 def test_dynamo_store_retries_unprocessed_keys():
     resource = FakeResource()
     vault = Vault(local_mac(KEY), DynamoStore(resource, "vault"))
-    a = vault.tokenize("PERSON", "Jane Doe")
+    a = vault.tokenize("NAME", "Jane Doe")
     b = vault.tokenize("ADDRESS", "12 Example Street")
     assert vault.detokenize(f"{a} / {b}") == "Jane Doe / 12 Example Street"
     assert resource.calls == 2
@@ -88,8 +88,8 @@ class FakeKms:
 
 def test_kms_mac_sends_kind_and_value_to_the_key():
     kms = FakeKms()
-    token = Vault(kms_mac(kms, "key-arn"), MemoryStore()).tokenize("PERSON", "Jane Doe")
+    token = Vault(kms_mac(kms, "key-arn"), MemoryStore()).tokenize("NAME", "Jane Doe")
     assert kms.calls == [
-        {"KeyId": "key-arn", "Message": b"PERSON:Jane Doe", "MacAlgorithm": "HMAC_SHA_256"}
+        {"KeyId": "key-arn", "Message": b"NAME:Jane Doe", "MacAlgorithm": "HMAC_SHA_256"}
     ]
-    assert token == Vault(local_mac(KEY), MemoryStore()).tokenize("PERSON", "Jane Doe")
+    assert token == Vault(local_mac(KEY), MemoryStore()).tokenize("NAME", "Jane Doe")

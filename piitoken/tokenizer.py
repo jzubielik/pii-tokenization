@@ -1,9 +1,12 @@
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
 from piitoken.identifiers import Identifiers
 from piitoken.vault import TOKEN, Vault
+
+TOKEN_SPLIT = re.compile(f"({TOKEN.pattern})")
 
 
 class Tokenizer:
@@ -18,14 +21,39 @@ class Tokenizer:
         identifiers: Identifiers,
         vault: Vault,
         mask_free_text: Callable[[str], str],
+        find_pii: Callable[[str], list[tuple[str, str]]] = lambda text: [],
     ) -> None:
         self.identifiers = identifiers
         self.vault = vault
         self.mask_free_text = mask_free_text
+        self.find_pii = find_pii
 
     def tokenize(self, node: Any) -> tuple[Any, int]:
         count = [0]
         return self._tokenize(node, None, count, False), count[0]
+
+    def tokenize_question(self, text: str) -> tuple[str, int]:
+        """A user's question: valid identifiers and every fragment find_pii reports (kind, text)
+        become tokens, so the answer can carry the values back. A reported fragment that is not
+        in the question cannot be replaced: that stops the question."""
+        count = [0]
+
+        def substitute(kind: str, value: str) -> str:
+            count[0] += 1
+            return self.vault.tokenize(kind, value)
+
+        text = source = self.identifiers.replace(text, substitute, mask_invalid=False)
+        # Longest first: a fragment inside a longer one is covered by the longer one's token.
+        for kind, match in sorted(set(self.find_pii(source)), key=lambda found: -len(found[1])):
+            if not match or match not in source:
+                raise ValueError("a detected fragment is not in the question")
+            # Text between tokens only: a token is never rewritten.
+            parts = TOKEN_SPLIT.split(text)
+            for i in range(0, len(parts), 2):
+                if match in parts[i]:
+                    parts[i] = parts[i].replace(match, substitute(kind, match))
+            text = "".join(parts)
+        return self.identifiers.replace(text, substitute), count[0]
 
     def detokenize(self, node: Any) -> tuple[Any, int]:
         count = [0]

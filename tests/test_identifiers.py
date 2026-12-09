@@ -59,7 +59,7 @@ def test_replace_touches_exactly_eleven_digit_runs(ids, text, expected):
 
 
 def test_field_kinds(ids):
-    assert ids.field_kind("claimantName") == "PERSON"
+    assert ids.field_kind("claimantName") == "NAME"
     assert ids.field_kind("claimantAddress") == "ADDRESS"
     assert ids.field_kind("deductible") is None
 

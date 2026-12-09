@@ -68,7 +68,7 @@ def test_answers_with_tokens_and_records_the_exchange(vault, tools):
         save_events=lambda *args: saved.append(args),
     )
     assert out["sessionId"] == "session-1"
-    assert out["answer"].startswith("PERSON_") and "Jane Doe" not in out["answer"]
+    assert out["answer"].startswith("NAME_") and "Jane Doe" not in out["answer"]
     assert tools.tokens == [TOKEN]
     [(actor, session, messages)] = saved
     assert (actor, session) == ("user-123", "session-1")

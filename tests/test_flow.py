@@ -45,20 +45,20 @@ def test_script_order():
         "Claims___get_claim",
         {"claimId": "CLM-1001"},
     )
-    claim = result({"claimId": "CLM-1001", "claimantName": "PERSON_a"})
+    claim = result({"claimId": "CLM-1001", "claimantName": "NAME_a"})
     assert tool_use(model.next_events([question, claim], SPECS)) == (
         "Policies___find_by_national_id",
         {"nationalId": TOKEN},
     )
-    policies = result({"policies": [{"policyId": "POL-77", "holderName": "PERSON_b"}]})
+    policies = result({"policies": [{"policyId": "POL-77", "holderName": "NAME_b"}]})
     answer = text(model.next_events([question, claim, policies], SPECS))
-    assert answer == "PERSON_b holds POL-77. Claim CLM-1001 is not theirs."
+    assert answer == "NAME_b holds POL-77. Claim CLM-1001 is not theirs."
 
 
 def test_question_without_claim_or_id():
     model = ScriptedModel()
     assert "no claim" in text(model.next_events([user("Hello")], SPECS))
-    claim = result({"claimId": "CLM-1001", "claimantName": "PERSON_a"})
+    claim = result({"claimId": "CLM-1001", "claimantName": "NAME_a"})
     assert "no national ID" in text(model.next_events([user("CLM-1001"), claim], SPECS))
 
 
@@ -69,7 +69,7 @@ def test_tool_errors_are_reported():
     policies = result({"policies": []})
     assert "Claim lookup failed" in text(model.next_events([question, missing, policies], SPECS))
     rejected = result("Tool call rejected", status="error")
-    claim = result({"claimId": "CLM-1001", "claimantName": "PERSON_a"})
+    claim = result({"claimId": "CLM-1001", "claimantName": "NAME_a"})
     assert "Policy lookup failed" in text(model.next_events([question, claim, rejected], SPECS))
 
 

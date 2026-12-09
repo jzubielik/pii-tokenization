@@ -1,6 +1,6 @@
 from scripts.verify_free_text import detected, problems, run_sample
 
-TOKEN = "PERSON_b28b0bc7-85dc0143"
+TOKEN = "NAME_b28b0bc7-85dc0143"
 
 
 def test_detected_lists_types_and_regexes():

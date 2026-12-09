@@ -8,6 +8,6 @@
   {"id": "address_postal", "text": "Send the report to: 12 Example Street\nSpringfield, IL 62701"},
   {"id": "email", "text": "Claimant asked for updates at jane.doe@example.com."},
   {"id": "no_pii", "text": "Warehouse flooding after heavy rain; stock on the lower shelves was lost."},
-  {"id": "tokens_only", "text": "Reported by PERSON_b28b0bc7-85dc0143 with ID NATIONAL_ID_2173183e-8b6ffce8."},
+  {"id": "tokens_only", "text": "Reported by NAME_b28b0bc7-85dc0143 with ID NATIONAL_ID_2173183e-8b6ffce8."},
   {"id": "claim_description", "text": "Warehouse flooding. Claimant gave ID NATIONAL_ID_2173183e-8b6ffce8 and phone 12025550143."}
 ]

@@ -5,7 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from lambdas.interceptor import REJECTED, WITHHELD, guardrail_masker, make_handler
+from lambdas.interceptor import (
+    REJECTED,
+    WITHHELD,
+    guardrail_detector,
+    guardrail_masker,
+    make_handler,
+)
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
@@ -96,7 +102,7 @@ def returned_claim(output):
 
 def test_response_tokenizes_claim(handler, guardrail):
     out = returned_claim(handler(claim_response(), CONTEXT))
-    assert out["claimantName"].startswith("PERSON_")
+    assert out["claimantName"].startswith("NAME_")
     assert out["claimantAddress"].startswith("ADDRESS_")
     assert out["deductible"] == 500
     assert out["claimId"] == "CLM-1001"
@@ -252,7 +258,7 @@ def test_free_text_holding_json_is_masked_inside(vault, guardrail):
     out, _ = tokenizer.tokenize({"description": json.dumps(inner)})
     parsed = json.loads(out["description"])
     assert parsed["note"] == "Call {PHONE}"
-    assert parsed["claimantName"].startswith("PERSON_")
+    assert parsed["claimantName"].startswith("NAME_")
 
 
 def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
@@ -261,7 +267,7 @@ def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
     out, _ = tokenizer.tokenize({"description": nested})
     assert out["description"]["note"] == "Call {PHONE}"
     assert out["description"]["lines"] == ["Call {PHONE}"]
-    assert out["description"]["claimantName"].startswith("PERSON_")
+    assert out["description"]["claimantName"].startswith("NAME_")
 
 
 def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guardrail):
@@ -269,3 +275,22 @@ def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guard
     out, _ = tokenizer.tokenize({"note": "Call 12025550143"})
     assert out["note"] == "Call {NATIONAL_ID}"
     assert guardrail.seen == []
+
+
+def test_guardrail_detector_returns_the_type_and_text_of_every_detection():
+    entities = [{"type": "NAME", "match": "Jane Doe", "action": "ANONYMIZED"},
+                {"type": "PHONE", "match": "12025550143", "action": "ANONYMIZED"}]  # fmt: skip
+    bedrock = FakeBedrock({
+        "action": "GUARDRAIL_INTERVENED",
+        "assessments": [{"sensitiveInformationPolicy": {"piiEntities": entities}}],
+    })  # fmt: skip
+    found = guardrail_detector(bedrock, "gid", "1")("Jane Doe, 12025550143")
+    assert found == [("NAME", "Jane Doe"), ("PHONE", "12025550143")]
+    assert bedrock.kwargs["source"] == "INPUT"
+    assert guardrail_detector(FakeBedrock({"action": "NONE"}), "gid", "1")("plain") == []
+
+
+def test_guardrail_detector_stops_on_an_intervention_without_a_detection():
+    bedrock = FakeBedrock({"action": "GUARDRAIL_INTERVENED", "assessments": [{}]})
+    with pytest.raises(ValueError):
+        guardrail_detector(bedrock, "gid", "1")("text")

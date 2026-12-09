@@ -37,7 +37,7 @@ WAIT = 300
 SETTLE = 90
 USER = "adjuster"
 PLAIN = ("12345678903", "Jane Doe", "12 Example Street")
-TOKENS_MARKS = ("NATIONAL_ID_", "PERSON_", "ADDRESS_")
+TOKENS_MARKS = ("NATIONAL_ID_", "NAME_", "ADDRESS_")
 TOOLS = ("Claims___get_claim", "Policies___find_by_national_id")
 TARGETS = ("Agent", *TOOLS)
 

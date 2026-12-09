@@ -1,7 +1,7 @@
 {
   "fields": {
-    "claimantName": "PERSON",
-    "holderName": "PERSON",
+    "claimantName": "NAME",
+    "holderName": "NAME",
     "claimantAddress": "ADDRESS"
   },
   "freeTextFields": [

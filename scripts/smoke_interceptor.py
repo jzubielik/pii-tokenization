@@ -2,7 +2,7 @@
 step 16), before the gateway exists; run by make smoke-interceptor:
 
 1. a tools/call response of Claims___get_claim with the plain claim: the function must return
-   it with tokens (PERSON_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
+   it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
 2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1:
    the function must restore 12345678903 from the vault;
 3. a tools/call response whose text has two IDs with a wrong check digit separated by a comma
