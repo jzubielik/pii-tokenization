@@ -62,6 +62,8 @@ BACKUP_ROLES = (BACKUP_ADMIN_ROLE, RESTORE_ROLE, BACKUP_SERVICE_ROLE, RESTORE_SE
 BACKUP_STACK_PART = "Backup"
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
+# AgentCore's, for the workload identities of Runtimes and gateways: also one per account.
+AGENTCORE_LINKED_ROLE = "AWSServiceRoleForBedrockAgentCoreRuntimeIdentity"
 # The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
 PIPELINE_POLICY = "PiiTokenPipeline"
 # An account's release stage (BOOTSTRAP_RELEASE_STAGE_<account>): its bootstrap's IAM and its

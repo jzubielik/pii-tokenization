@@ -31,7 +31,7 @@ from infra.naming import (
     RESTORE_SERVICE_ROLE,
     ROLE_PATH,
 )
-from scripts.bootstrap import account_role_principals, creates_backup_linked_role
+from scripts.bootstrap import account_role_principals, linked_role_parameters
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "infra/bootstrap"
@@ -456,18 +456,112 @@ def test_backup_principals_are_required_in_the_prod_release_stage_only(monkeypat
     assert set(account_role_principals("123456789012", "prod")) == set(ROLE_PRINCIPALS)
 
 
-def test_linked_role_decision_comes_from_the_recorded_state(tmp_path):
+def test_linked_role_decisions_come_from_the_recorded_state(tmp_path):
     record = tmp_path / "preflight.json"
-    assert creates_backup_linked_role("test", record) is False
     with pytest.raises(SystemExit, match="make preflight"):
-        creates_backup_linked_role("prod", record)
+        linked_role_parameters("test", record)
     record.write_text(json.dumps({"region": "us-east-2"}))
     with pytest.raises(SystemExit, match="does not record"):
-        creates_backup_linked_role("prod", record)
-    record.write_text(json.dumps({"backupServiceLinkedRole": False}))
-    assert creates_backup_linked_role("prod", record) is True
-    record.write_text(json.dumps({"backupServiceLinkedRole": True}))
-    assert creates_backup_linked_role("prod", record) is False
+        linked_role_parameters("test", record)
+    record.write_text(json.dumps({"agentCoreServiceLinkedRole": False}))
+    assert linked_role_parameters("test", record) == {
+        "CreateAgentCoreLinkedRole": True,
+        "CreateBackupLinkedRole": False,
+    }
+    with pytest.raises(SystemExit, match="AWSServiceRoleForBackup"):
+        linked_role_parameters("prod", record)
+    record.write_text(
+        json.dumps({"agentCoreServiceLinkedRole": True, "backupServiceLinkedRole": False})
+    )
+    assert linked_role_parameters("prod", record) == {
+        "CreateAgentCoreLinkedRole": False,
+        "CreateBackupLinkedRole": True,
+    }
+
+
+def test_agentcore_linked_role_is_created_only_on_an_account_that_had_none():
+    template = load("account.yaml")
+    role = template["Resources"]["AgentCoreLinkedRole"]
+    assert role["Type"] == "AWS::IAM::ServiceLinkedRole"
+    assert role["Properties"] == {
+        "AWSServiceName": "runtime-identity.bedrock-agentcore.amazonaws.com"
+    }
+    assert role["Condition"] == "AgentCoreLinkedRole"
+    assert template["Conditions"]["AgentCoreLinkedRole"] == ["CreateAgentCoreLinkedRole", "true"]
+    assert template["Parameters"]["CreateAgentCoreLinkedRole"]["Default"] == "false"
+
+
+def execution_statements() -> dict[str, dict]:
+    return {
+        st["Sid"]: st
+        for doc in policies("execution-policies.yaml").values()
+        for st in doc["Statement"]
+    }
+
+
+OURS = {"aws:ResourceTag/project": "pii-tokenization"}
+TAGGED_REQUEST = {"aws:RequestTag/project": "pii-tokenization"}
+
+
+def test_execution_role_creates_no_service_linked_role():
+    assert "iam:CreateServiceLinkedRole" not in actions_of(list(execution_statements().values()))
+
+
+def test_execution_role_changes_only_this_projects_guardrails():
+    found = execution_statements()
+    assert found["GuardrailCreate"]["Condition"] == {"StringEquals": TAGGED_REQUEST}
+    assert found["Guardrail"]["Condition"] == {"StringEquals": OURS}
+    assert {"bedrock:UpdateGuardrail", "bedrock:DeleteGuardrail",
+            "bedrock:CreateGuardrailVersion"} <= set(found["Guardrail"]["Action"])  # fmt: skip
+    # Read without a condition: CloudFormation polls a deleted guardrail until it is not found.
+    assert set(found["GuardrailRead"]["Action"]) == {
+        "bedrock:GetGuardrail", "bedrock:ListTagsForResource"
+    }  # fmt: skip
+    assert "Condition" not in found["GuardrailRead"]
+
+
+def test_execution_role_changes_only_this_projects_log_deliveries():
+    found = execution_statements()
+    create = found["LogDeliveryCreateTagged"]
+    assert create["Resource"].endswith(":delivery:*")
+    assert create["Condition"] == {"StringEquals": TAGGED_REQUEST}
+    change = found["LogDeliveryChange"]
+    assert change["Resource"].endswith(":delivery:*")
+    assert change["Condition"] == {"StringEquals": OURS}
+    assert {"logs:DeleteDelivery", "logs:UpdateDeliveryConfiguration"} <= set(change["Action"])
+    unconditioned = [
+        st for st in found.values()
+        if st["Effect"] == "Allow" and "Condition" not in st
+        and ":delivery:*" in json.dumps(st["Resource"])
+    ]  # fmt: skip
+    assert [st["Sid"] for st in unconditioned] == ["LogDeliveryRead"]
+    assert set(found["LogDeliveryRead"]["Action"]) == {
+        "logs:GetDelivery", "logs:ListTagsForResource"
+    }  # fmt: skip
+
+
+def test_execution_role_touches_scalable_targets_of_dynamodb_only():
+    st = execution_statements()["VaultScaling"]
+    assert st["Condition"] == {
+        "StringEquals": {"application-autoscaling:service-namespace": "dynamodb"}
+    }
+    assert not [a for a in st["Action"] if "Describe" in a]
+
+
+def test_execution_role_cannot_remove_or_change_the_project_tag():
+    found = execution_statements()
+    removal = found["DenyProjectTagRemoval"]
+    assert removal["Effect"] == "Deny" and removal["Resource"] == "*"
+    assert removal["Condition"] == {"ForAnyValue:StringEquals": {"aws:TagKeys": "project"}}
+    allowed = actions_of([st for st in found.values() if st["Effect"] == "Allow"])
+    untag = {a for a in allowed if a.endswith((":UntagResource", ":UntagRole"))}
+    assert untag and untag == set(removal["Action"])
+    change = found["DenyOtherProjectTagValue"]
+    assert change["Effect"] == "Deny" and change["Action"] == "*" and change["Resource"] == "*"
+    assert change["Condition"] == {
+        "Null": {"aws:RequestTag/project": "false"},
+        "StringNotEquals": TAGGED_REQUEST,
+    }
 
 
 SSO = (

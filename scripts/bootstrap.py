@@ -37,6 +37,7 @@ from botocore.exceptions import ClientError
 from infra.bootstrap_template import derive_patterns, role_principals, trusted_patterns
 from infra.naming import (
     ACCOUNT_ROLES_STACK,
+    AGENTCORE_LINKED_ROLE,
     BACKUP_ADMIN_ROLE,
     BACKUP_LINKED_ROLE,
     BOOTSTRAP_PARAMETER,
@@ -96,7 +97,10 @@ def preflight(session, region: str) -> dict:
             for p in logs.describe_resource_policies()["resourcePolicies"]
         ],
         "logGroups": groups,
-        "backupServiceLinkedRole": role_exists(session.client("iam"), BACKUP_LINKED_ROLE),
+        **{
+            record: role_exists(session.client("iam"), role)
+            for record, (role, _, _) in LINKED_ROLES.items()
+        },
     }
 
 
@@ -138,23 +142,36 @@ def account_role_principals(account: str, stage: str) -> dict[str, tuple[str, li
         raise SystemExit(f"{e} ({os.environ['ACCOUNT_NAME']} in local.mk); nothing done") from None
 
 
-def creates_backup_linked_role(stage: str, preflight_file: Path = PREFLIGHT) -> bool:
-    """Whether pii-token-account creates AWS Backup's service-linked role: on a prod account
-    that had none before the project. The answer must not change once the stack has created
-    the role, so it comes from the recorded state, not from the account."""
-    if stage != "prod":
-        return False
+# Service-linked roles of the account that the project needs: record in the preflight file ->
+# (role, parameter of account.yaml, needed in the prod release stage only).
+LINKED_ROLES = {
+    "agentCoreServiceLinkedRole": (AGENTCORE_LINKED_ROLE, "CreateAgentCoreLinkedRole", False),
+    "backupServiceLinkedRole": (BACKUP_LINKED_ROLE, "CreateBackupLinkedRole", True),
+}
+
+
+def linked_role_parameters(stage: str, preflight_file: Path = PREFLIGHT) -> dict[str, bool]:
+    """{parameter: whether pii-token-account creates the service-linked role}: true for a
+    role the account needs and did not have before the project. The answer must not change
+    once the stack has created the role, so it comes from the recorded state, not from the
+    account."""
     name = "state/account/preflight.json"
     if not preflight_file.exists():
         raise SystemExit(f"{name} is missing: run make preflight ACCOUNT=<name> first")
     recorded = json.loads(preflight_file.read_text())
-    if "backupServiceLinkedRole" not in recorded:
-        raise SystemExit(
-            f"{name} does not record whether {BACKUP_LINKED_ROLE} existed. While the account "
-            "holds nothing of the project (make verify-unbootstrapped), delete the file and "
-            "run make preflight ACCOUNT=<name> again; nothing done"
-        )
-    return not recorded["backupServiceLinkedRole"]
+    found = {}
+    for record, (role, parameter, prod_only) in LINKED_ROLES.items():
+        if prod_only and stage != "prod":
+            found[parameter] = False
+            continue
+        if record not in recorded:
+            raise SystemExit(
+                f"{name} does not record whether {role} existed. While the account holds "
+                "nothing of the project (make verify-unbootstrapped), delete the file and run "
+                "make preflight ACCOUNT=<name> again; nothing done"
+            )
+        found[parameter] = not recorded[record]
+    return found
 
 
 def bootstrap(session, me: dict, region: str) -> None:
@@ -172,10 +189,11 @@ def bootstrap(session, me: dict, region: str) -> None:
     trusted = account_role_principals(me["Account"], stage)
     for role, (_, patterns) in trusted.items():
         print(f"    {role} trusts only: {', '.join(patterns)}")
-    linked_role = creates_backup_linked_role(stage)
-    if stage == "prod":
-        origin = "created by this stack" if linked_role else "existed before the project, kept"
-        print(f"    {BACKUP_LINKED_ROLE}: {origin}")
+    linked_roles = linked_role_parameters(stage)
+    for role, parameter, prod_only in LINKED_ROLES.values():
+        if stage == "prod" or not prod_only:
+            origin = "created by this stack" if linked_roles[parameter] else "existed, kept"
+            print(f"    {role}: {origin}")
     keys = "deployed by make keys only" if stage == "prod" else "deployed by the pipeline"
     print(f"    release stage {stage}: key stacks {keys}")
     with tempfile.TemporaryDirectory() as tmp:
@@ -190,7 +208,7 @@ def bootstrap(session, me: dict, region: str) -> None:
              "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
              "--parameter-overrides", f"ReleaseStage={stage}",
-             f"CreateBackupLinkedRole={str(linked_role).lower()}",
+             *(f"{name}={str(create).lower()}" for name, create in linked_roles.items()),
              *(f"{name}={','.join(found)}" for name, found in trusted.values())])  # fmt: skip
         run(["cdk", "bootstrap", f"aws://{me['Account']}/{region}", "--no-notices",
              "--qualifier", BOOTSTRAP_QUALIFIER, "--toolkit-stack-name", TOOLKIT_STACK,

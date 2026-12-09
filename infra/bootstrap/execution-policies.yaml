@@ -34,12 +34,29 @@ Resources:
             Effect: Allow
             Action: [s3:GetObject, s3:GetObjectVersion]
             Resource: !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*/*
-          - Sid: Guardrail
-            # A guardrail ARN ends in a generated id: guardrail/* of this account.
+          - Sid: GuardrailCreate
+            # A guardrail ARN ends in a generated id: the request must carry the project tag.
             Effect: Allow
-            Action: [bedrock:CreateGuardrail, bedrock:CreateGuardrailVersion, bedrock:GetGuardrail,
-                     bedrock:UpdateGuardrail, bedrock:DeleteGuardrail,
-                     bedrock:TagResource, bedrock:UntagResource, bedrock:ListTagsForResource]
+            Action: [bedrock:CreateGuardrail, bedrock:TagResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: Guardrail
+            # Only this project's guardrails are changed: another application's guardrail
+            # imported into a stack could otherwise be updated or deleted.
+            Effect: Allow
+            Action: [bedrock:CreateGuardrailVersion, bedrock:UpdateGuardrail, bedrock:DeleteGuardrail,
+                     bedrock:TagResource, bedrock:UntagResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: GuardrailRead
+            # No tag condition: the AWS::Bedrock::Guardrail handler reads a deleted guardrail
+            # until it is not found, and a guardrail that no longer exists has no tags.
+            Effect: Allow
+            Action: [bedrock:GetGuardrail, bedrock:ListTagsForResource]
             Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
           - Sid: UserPoolCreate
             # CreateUserPool has no resource to name; the request must carry the project tag.
@@ -97,13 +114,17 @@ Resources:
           - Sid: VaultScaling
             # The AWS::DynamoDB::GlobalTable handlers call these on create, update and delete
             # even without autoscaling (DeregisterScalableTarget denied on delete, 2026-12-05).
-            # Scalable target ids are generated: scalable-target/* of this account.
+            # Scalable target ids are generated, and the table has no scalable target whose
+            # tag could be required: scalable-target/* of this account, DynamoDB's only.
             Effect: Allow
             Action: [application-autoscaling:DeleteScalingPolicy, application-autoscaling:DeleteScheduledAction,
-                     application-autoscaling:DeregisterScalableTarget, application-autoscaling:Describe*,
+                     application-autoscaling:DeregisterScalableTarget,
                      application-autoscaling:PutScalingPolicy, application-autoscaling:PutScheduledAction,
                      application-autoscaling:RegisterScalableTarget]
             Resource: !Sub arn:${AWS::Partition}:application-autoscaling:*:${AWS::AccountId}:scalable-target/*
+            Condition:
+              StringEquals:
+                application-autoscaling:service-namespace: dynamodb
           - Sid: VaultScalingRead
             # Describe calls of Application Auto Scaling support no resource (IAM service reference).
             Effect: Allow
@@ -209,15 +230,30 @@ Resources:
               StringEquals:
                 iam:PassedToService: [lambda.amazonaws.com, bedrock-agentcore.amazonaws.com,
                                       codedeploy.amazonaws.com]
-          - Sid: AgentCoreServiceRoles
-            # Service-linked roles that AgentCore creates with the account's first Runtime or
-            # gateway (handlers of AWS::BedrockAgentCore::Runtime and ::Gateway).
-            Effect: Allow
-            Action: iam:CreateServiceLinkedRole
-            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*.bedrock-agentcore.amazonaws.com/*
+          # No iam:CreateServiceLinkedRole: AgentCore's service-linked role is the account's, and
+          # make bootstrap creates it when the account has none (account.yaml).
+          - Sid: DenyProjectTagRemoval
+            # Statements above find this project's resources by the project tag: a resource
+            # must not leave them by losing it.
+            Effect: Deny
+            Action: [bedrock:UntagResource, bedrock-agentcore:UntagResource, cognito-idp:UntagResource,
+                     secretsmanager:UntagResource, dynamodb:UntagResource, lambda:UntagResource,
+                     logs:UntagResource, cloudwatch:UntagResource, codedeploy:UntagResource,
+                     kms:UntagResource, iam:UntagRole]
+            Resource: "*"
             Condition:
-              StringLike:
-                iam:AWSServiceName: "*.bedrock-agentcore.amazonaws.com"
+              ForAnyValue:StringEquals:
+                aws:TagKeys: project
+          - Sid: DenyOtherProjectTagValue
+            # Nor by a project tag of another value, on a create or on a tag change.
+            Effect: Deny
+            Action: "*"
+            Resource: "*"
+            Condition:
+              "Null":
+                aws:RequestTag/project: "false"
+              StringNotEquals:
+                aws:RequestTag/project: pii-tokenization
           - Sid: DenyRolesWithoutBoundary
             Effect: Deny
             Action: [iam:CreateRole, iam:PutRolePolicy, iam:AttachRolePolicy, iam:PutRolePermissionsBoundary]
@@ -360,13 +396,36 @@ Resources:
                      logs:PutDeliveryDestination, logs:GetDeliveryDestination, logs:DeleteDeliveryDestination,
                      logs:PutDeliveryDestinationPolicy, logs:GetDeliveryDestinationPolicy,
                      logs:DeleteDeliveryDestinationPolicy,
-                     logs:CreateDelivery, logs:GetDelivery, logs:DeleteDelivery,
-                     logs:UpdateDeliveryConfiguration,
+                     logs:CreateDelivery, logs:UpdateDeliveryConfiguration,
                      logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
+            # CreateDelivery and UpdateDeliveryConfiguration are authorized on the source, the
+            # destination and the delivery: here the first two, by name.
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery-source:pii-token-*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery-destination:pii-token-*
-              - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery:*
+          - Sid: LogDeliveryCreateTagged
+            # A delivery's id is generated: the request must carry the project tag.
+            Effect: Allow
+            Action: [logs:CreateDelivery, logs:TagResource]
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery:*
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: LogDeliveryChange
+            # Only this project's deliveries are changed or deleted.
+            Effect: Allow
+            Action: [logs:DeleteDelivery, logs:UpdateDeliveryConfiguration,
+                     logs:TagResource, logs:UntagResource]
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery:*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
+          - Sid: LogDeliveryRead
+            # No tag condition: a delivery that no longer exists has no tags, and the handler
+            # reads it after deleting it.
+            Effect: Allow
+            Action: [logs:GetDelivery, logs:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:delivery:*
           - Sid: LogDeliveryCreate
             # With the destination group's resource policy in the template, creating a delivery
             # to CloudWatch Logs needs CreateLogDelivery only (CloudWatch Logs guide, "Logs sent

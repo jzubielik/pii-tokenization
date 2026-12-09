@@ -52,8 +52,15 @@ Parameters:
     Default: "false"
     Description: Whether AWSServiceRoleForBackup was absent before the project (make preflight), so this stack creates it
 
+  CreateAgentCoreLinkedRole:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Whether AWSServiceRoleForBedrockAgentCoreRuntimeIdentity was absent before the project (make preflight), so this stack creates it
+
 Conditions:
   Prod: !Equals [!Ref ReleaseStage, prod]
+  AgentCoreLinkedRole: !Equals [!Ref CreateAgentCoreLinkedRole, "true"]
   BackupLinkedRole: !And [!Condition Prod, !Equals [!Ref CreateBackupLinkedRole, "true"]]
 
 Resources:
@@ -690,9 +697,17 @@ Resources:
                   Bool:
                     kms:GrantIsForAWSResource: "true"
 
+  AgentCoreLinkedRole:
+    # The role AgentCore needs for the workload identity of a Runtime or gateway. One per
+    # account and shared with other applications, like AWS Backup's below: created here only
+    # when it was absent before the project (make preflight), so no template creates IAM of
+    # the account and make unbootstrap removes no one else's.
+    Type: AWS::IAM::ServiceLinkedRole
+    Condition: AgentCoreLinkedRole
+    Properties:
+      AWSServiceName: runtime-identity.bedrock-agentcore.amazonaws.com
+
   BackupLinkedRole:
-    # One per account and shared with other applications: created here only when it was absent
-    # before the project (make preflight), so make unbootstrap removes no one else's.
     Type: AWS::IAM::ServiceLinkedRole
     Condition: BackupLinkedRole
     Properties:

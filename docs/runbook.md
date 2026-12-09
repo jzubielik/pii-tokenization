@@ -170,7 +170,8 @@ Step details:
 
 1. `preflight` does not modify the account. It reads the account-wide settings that the project
    will change (model invocation logging, X-Ray segment destination, CloudWatch Logs resource
-   policies, Transaction Search log groups, presence of the AWS Backup service-linked role) and
+   policies, Transaction Search log groups, presence of the AgentCore and AWS Backup
+   service-linked roles) and
    stores them in a local file. `make unbootstrap`
    restores the account from this file. The file is written only once, because a later run
    would record the project's own settings as the original state. The target also prints the
@@ -186,9 +187,12 @@ Step details:
    `pii-token-backup-admin` (owns the backup vault, plan and key; an explicit denial prevents
    it from restoring or copying backups), `pii-token-restore` (starts restore jobs; manages
    nothing), and the two roles assumed by AWS Backup, `pii-token-backup-service` and
-   `pii-token-restore-service`. The service-linked role `AWSServiceRoleForBackup` is created
-   only if `preflight` recorded that the account had none; a preflight file without this
-   record stops the target, with instructions, before any change.
+   `pii-token-restore-service`.
+   Service-linked roles belong to the account and are shared with other applications, so no
+   deployment creates them: the target creates `AWSServiceRoleForBedrockAgentCoreRuntimeIdentity`
+   and, on an account in the `prod` release stage, `AWSServiceRoleForBackup`, each only if
+   `preflight` recorded that the account had none. A preflight file without these records
+   stops the target, with instructions, before any change.
 3. `account-observability` configures settings shared by all environments of the account.
 
 Repeat step 2 after every change in `infra/bootstrap/` and to change the account release stage.
@@ -436,7 +440,10 @@ On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 | Limitation | Consequence | Mitigation |
 | --- | --- | --- |
 | Environments of one account are not isolated from each other. They share the execution role, the permissions boundary, the assets bucket and the image repository. | A template of one environment can affect another environment of the same account (pass its roles, read its secrets, change its keys, user pool or guardrail). | Isolation between environments is provided by separate accounts; `prod` is deployed in a dedicated account. |
-| Applications in one account are separated by resource name and tag only. | Service quotas and model costs are shared with all applications of the account. | The CDK deploy role writes only `PiiToken-*` stacks; the execution role creates and changes only resources named `pii-token-*` or tagged `project=pii-tokenization`. |
+| Applications in one account are separated by resource name and tag only. | Service quotas and model costs are shared with all applications of the account. | The CDK deploy role writes only `PiiToken-*` stacks; the execution role creates and changes only resources named `pii-token-*` or tagged `project=pii-tokenization`, cannot remove the `project` tag or set it to another value, and creates no service-linked role. |
+| The execution role can read the definition of any guardrail and the configuration of any log delivery of the account. | CloudFormation reads a resource after deleting it until the resource is not found; a resource that no longer exists has no tags, so a tag condition on these read actions would turn the expected "not found" into a denial and fail the stack deletion. | Read access only: the execution role changes and deletes only guardrails and log deliveries tagged `project=pii-tokenization`. |
+| The execution role can register and deregister Application Auto Scaling targets of any DynamoDB table of the account. | The table resource handler calls Application Auto Scaling on create, update and delete although the vault table has no scalable target; scalable target identifiers are generated and a target that does not exist has no tags. | The permission is limited to the `dynamodb` service namespace. |
+| The execution role can list resource names account-wide (user pool domains, log groups, log deliveries, scalable targets). | These list and describe actions support no resource restriction in IAM. | Names and configuration only; no data and no change. |
 | The pipeline can invoke the interceptor of pull request environments directly, bypassing the gateway's authorization. | Vault values of pull request environments can be restored by the pipeline. | Pull request environments contain synthetic data only and are deleted with the pull request. The interceptor of any other environment cannot be invoked by the pipeline. Post-deployment checks of `prod` are performed through the gateway by an operator. |
 | The HMAC key cannot be rotated. | KMS provides no rotation for HMAC keys; a new key produces different tokens for the same values. | Replacement of the HMAC key is a migration of all tokens. |
 | The account administrator can bypass the separation of duties by modifying IAM. | For example, the administrator can add itself to the trust policy of `pii-token-key-admin`. | On production accounts in an AWS Organization, service control policies and IAM Identity Center assignments restrict the account administrator. This is outside the scope of the project. |

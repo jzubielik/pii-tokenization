@@ -32,7 +32,6 @@ from botocore.exceptions import ClientError
 from infra.naming import (
     ACCOUNT_ROLES_STACK,
     ACCOUNT_STACK,
-    BACKUP_LINKED_ROLE,
     INVOCATION_LOG_GROUP,
     POLICIES_STACK,
     PREFIX,
@@ -42,7 +41,7 @@ from infra.naming import (
     validate_env,
 )
 from scripts.account_observability import invocation_log, traces
-from scripts.bootstrap import project_stacks, role_exists
+from scripts.bootstrap import LINKED_ROLES, project_stacks, role_exists
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
@@ -191,11 +190,11 @@ def account_checks(session) -> dict[str, Callable[[], list[str]]]:
         if traces(session) != before["traceSegmentDestination"]["Destination"]:
             left.append("trace segment destination differs from preflight")
         # Created by pii-token-account only when the account had none (an older preflight
-        # file does not record it).
-        if before.get("backupServiceLinkedRole") is False and role_exists(
-            session.client("iam"), BACKUP_LINKED_ROLE
-        ):
-            left.append(f"{BACKUP_LINKED_ROLE} remains")
+        # file does not record them).
+        iam = session.client("iam")
+        for record, (role, _, _) in LINKED_ROLES.items():
+            if before.get(record) is False and role_exists(iam, role):
+                left.append(f"{role} remains")
         return left
 
     return {"stack": stacks, "tagged": tagged, "project role": project_roles,
