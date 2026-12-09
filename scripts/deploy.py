@@ -242,6 +242,8 @@ def deploy(
     VARIANTS)."""
     _, n = environment(session)
     cfn = session.client("cloudformation")
+    # Asked before the prod release stage leaves Keys out: the environment is whole either way.
+    whole = parts == list(STACK_PARTS)
     parts = pipeline_parts(cfn, n, parts)
     stacks = [n.stack(p) for p in parts]
     print(f"deploy: {', '.join(stacks)} in {n.region}; CDK bootstrap version "
@@ -272,7 +274,7 @@ def deploy(
     if "Agent" in parts:
         print("--- agent log group")
         protect_agent_logs(session, n.env)
-    if parts == list(STACK_PARTS):
+    if whole:
         delete_old_guardrail_versions(session, cfn, n)
     print(f"deploy: done ({', '.join(stacks)})")
 

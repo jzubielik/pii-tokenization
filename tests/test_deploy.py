@@ -112,3 +112,29 @@ def test_other_changes_pass():
 def test_replacing_the_group_is_refused():
     changes = [change("Adjusters", "AWS::Cognito::UserPoolGroup", "Modify", "True")]
     assert replaced_data(changes) == ["Adjusters (AWS::Cognito::UserPoolGroup, Replacement True)"]
+
+
+def deploy_recording_cleanup(monkeypatch, stage: str, parts: list[str]) -> list[bool]:
+    import scripts.deploy as d
+
+    class Session:
+        def client(self, name):
+            return Stacks({"PiiToken-prod-Keys"})
+
+    cleaned = []
+    monkeypatch.setattr(d, "environment", lambda session: ({}, env("prod", stage)))
+    for name in ("need_bootstrap", "require_account_settings", "synth", "deploy_stack",
+                 "protect_agent_logs", "guardrail_version"):  # fmt: skip
+        monkeypatch.setattr(d, name, lambda *args, **kwargs: "1")
+    monkeypatch.setattr(d, "delete_old_guardrail_versions", lambda *args: cleaned.append(True))
+    d.deploy(Session(), parts)
+    return cleaned
+
+
+@pytest.mark.parametrize("stage", ["test", "prod"])
+def test_a_full_deploy_deletes_old_guardrail_versions_in_every_release_stage(monkeypatch, stage):
+    assert deploy_recording_cleanup(monkeypatch, stage, list(STACK_PARTS)) == [True]
+
+
+def test_a_single_stack_deploy_keeps_old_guardrail_versions(monkeypatch):
+    assert deploy_recording_cleanup(monkeypatch, "prod", ["Gateway"]) == []
