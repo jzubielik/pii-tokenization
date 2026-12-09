@@ -45,8 +45,10 @@ DELIMITER = "___"
 
 
 def get_claim(args: dict) -> dict:
-    # A missing claim is an answer the model can act on, so it is a result, not a failure.
-    return CLAIMS.get(args["claimId"]) or {"error": "claim not found", "claimId": args["claimId"]}
+    # A missing claim is an answer the model can act on, so it is a result, not a failure. The
+    # argument is not returned: the interceptor restored the tokens in it, and the result's
+    # fields are tokenized by name, so an echo would hand a value back in plain form.
+    return CLAIMS.get(args["claimId"]) or {"error": "claim not found"}
 
 
 def find_by_national_id(args: dict) -> dict:

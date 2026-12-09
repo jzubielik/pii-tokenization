@@ -35,7 +35,13 @@ def test_unknown_tool_fails(name):
 
 def test_unknown_claim_is_a_result():
     out = lambda_handler({"claimId": "CLM-9999"}, context("Claims___get_claim"))
-    assert out == {"error": "claim not found", "claimId": "CLM-9999"}
+    assert out == {"error": "claim not found"}
+
+
+def test_an_unknown_claim_does_not_return_the_argument():
+    # The interceptor restores tokens in the arguments: an echo would hand the value back.
+    out = lambda_handler({"claimId": "Jane Doe"}, context("Claims___get_claim"))
+    assert "Jane Doe" not in str(out)
 
 
 def test_every_schema_has_a_handler():

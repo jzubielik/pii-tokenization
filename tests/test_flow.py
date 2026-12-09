@@ -65,7 +65,7 @@ def test_question_without_claim_or_id():
 def test_tool_errors_are_reported():
     model = ScriptedModel()
     question = user(f"{TOKEN} CLM-9999")
-    missing = result({"error": "claim not found", "claimId": "CLM-9999"})
+    missing = result({"error": "claim not found"})
     policies = result({"policies": []})
     assert "Claim lookup failed" in text(model.next_events([question, missing, policies], SPECS))
     rejected = result("Tool call rejected", status="error")
