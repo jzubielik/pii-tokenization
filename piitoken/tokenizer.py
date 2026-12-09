@@ -14,6 +14,32 @@ ANSWER = {"jsonrpc", "id", "result", "error"}
 RESULT = {"content", "isError", "structuredContent"}
 BLOCK = {"type", "text"}
 ERROR = {"code", "message"}
+# The gateway's messages for arguments that do not fit a tool's input schema (measured). An
+# error text is never passed on: what these find is checked against the tool's own fields and
+# the JSON type names, and the answer is built from those.
+MISSING = re.compile(r"Missing required field\(s\): (.+)")
+QUOTED = re.compile(r"'([^']*)'")
+WRONG_TYPE = re.compile(r"Field '/([^']*)' has invalid type: (\w+) found, (\w+) expected")
+JSON_TYPES = {"string", "number", "integer", "boolean", "object", "array", "null"}
+PROTOCOL_ERROR = "Tool call failed."
+
+
+def describe_error(text: str, fields: set[str]) -> dict:
+    """What an agent learns from a failed call: the category, and for arguments that do not
+    fit the schema which of the tool's fields are missing or of the wrong type, so it can
+    correct the call. fields are the names in the tool's input schema."""
+    missing = [
+        name for line in MISSING.findall(text) for name in QUOTED.findall(line) if name in fields
+    ]
+    invalid = [
+        {"field": path, "expected": expected, "found": found}
+        for path, found, expected in WRONG_TYPE.findall(text)
+        if set(path.split("/")) <= fields and {found, expected} <= JSON_TYPES
+    ]
+    if not missing and not invalid:
+        return {"error": "tool_failed"}
+    found = {"missing": missing, "invalid": invalid}
+    return {"error": "invalid_arguments", **{key: value for key, value in found.items() if value}}
 
 
 class Tokenizer:
@@ -44,11 +70,13 @@ class Tokenizer:
         count = [0]
         return self._data(node, None, count), count[0]
 
-    def tokenize_tool_result(self, answer: Any) -> tuple[dict, int]:
+    def tokenize_tool_result(self, answer: Any, fields: set[str]) -> tuple[dict, int]:
         """A tools/call answer of the gateway. A result's text must be a JSON object or list
-        and is tokenized as the tool's data; the text of a failed call (isError, or a JSON-RPC
-        error) is no data with fields, so it is masked as free text. Any part that is not one
-        of the expected ones raises: the caller withholds the answer."""
+        and is tokenized as the tool's data. The text of a failed call (isError, or a JSON-RPC
+        error) is no data with fields and can quote an argument, which the request interceptor
+        restored to its value: it is replaced by describe_error, fields being the names in the
+        tool's input schema. Any part that is not one of the expected ones raises: the caller
+        withholds the answer."""
         count = [0]
         if not isinstance(answer, dict) or not set(answer) <= ANSWER:
             raise ValueError("unexpected answer")
@@ -57,13 +85,12 @@ class Tokenizer:
             error = answer["error"]
             if not isinstance(error, dict) or not set(error) <= ERROR:
                 raise ValueError("unexpected error")
-            if isinstance(error.get("message"), str):
-                new["error"] = {**error, "message": self._free(error["message"], count)}
+            new["error"] = {**error, "message": PROTOCOL_ERROR}
         if "result" in answer:
-            new["result"] = self._result(answer["result"], count)
+            new["result"] = self._result(answer["result"], fields, count)
         return new, count[0]
 
-    def _result(self, result: Any, count: list[int]) -> dict:
+    def _result(self, result: Any, fields: set[str], count: list[int]) -> dict:
         if not isinstance(result, dict) or not set(result) <= RESULT:
             raise ValueError("unexpected result")
         failed = result.get("isError") is True
@@ -71,12 +98,12 @@ class Tokenizer:
         if not isinstance(blocks, list):
             raise ValueError("unexpected content")
         new = dict(result)
-        new["content"] = [self._block(block, failed, count) for block in blocks]
+        new["content"] = [self._block(block, failed, fields, count) for block in blocks]
         if "structuredContent" in result:
             new["structuredContent"] = self._data(result["structuredContent"], None, count)
         return new
 
-    def _block(self, block: Any, failed: bool, count: list[int]) -> dict:
+    def _block(self, block: Any, failed: bool, fields: set[str], count: list[int]) -> dict:
         if not isinstance(block, dict) or set(block) != BLOCK or block["type"] != "text":
             raise ValueError("unexpected content block")
         text = block["text"]
@@ -87,7 +114,7 @@ class Tokenizer:
             return {"type": "text", "text": self._dump(data, None, count)}
         if not failed:
             raise ValueError("the result is not a JSON object or list")
-        return {"type": "text", "text": self._free(text, count)}
+        return {"type": "text", "text": json.dumps(describe_error(text, fields))}
 
     def tokenize_question(self, text: str) -> tuple[str, int]:
         """A user's question: valid identifiers and every fragment find_pii reports (kind, text)

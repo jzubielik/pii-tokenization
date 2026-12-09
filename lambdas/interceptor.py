@@ -132,7 +132,9 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
         new_body, count = response["body"], 0
         if is_call:
             try:
-                new_body, count = tokenizer.tokenize_tool_result(response["body"])
+                new_body, count = tokenizer.tokenize_tool_result(
+                    response["body"], argument_fields(body.get("params", {}).get("name"))
+                )
             except Exception as exc:
                 new_body = _tool_error(body.get("id"), WITHHELD)
                 _log(request_id, "tool-response", 0, error=type(exc).__name__)
@@ -159,6 +161,25 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
         )
     _log(request_id, "tool-request", count)
     return _output("mcp", "transformedGatewayRequest", {"body": new_body})
+
+
+def argument_fields(tool: Any) -> set[str]:
+    """The names in the input schema of a gateway tool (<target>___<tool>): the only names an
+    error about its arguments may carry. None for a tool this package does not define."""
+    from lambdas.tools import DELIMITER, TOOL_SCHEMAS
+
+    target, _, name = tool.partition(DELIMITER) if isinstance(tool, str) else ("", "", "")
+    for spec in TOOL_SCHEMAS.get(target, []):
+        if spec["name"] == name:
+            return _schema_fields(spec["inputSchema"])
+    return set()
+
+
+def _schema_fields(schema: dict) -> set[str]:
+    found = set()
+    for name, nested in schema.get("properties", {}).items():
+        found |= {name} | _schema_fields(nested)
+    return found | (_schema_fields(schema["items"]) if "items" in schema else set())
 
 
 def _output(kind: str, key: str, value: dict) -> dict:

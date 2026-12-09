@@ -399,19 +399,53 @@ def test_structured_content_is_tokenized_like_the_text(handler):
     assert not [v for v in PLAIN if v in json.dumps(out)]
 
 
-def test_an_error_text_reaches_the_agent_masked(handler, guardrail):
-    text = ("ValidationException - Parameter validation failed: Invalid request parameters:\n"
-            "- Field '/claimId' has invalid value 12345678903, phone 12025550143")  # fmt: skip
+HEADER = "ValidationException - Parameter validation failed: Invalid request parameters:\n"
+
+
+def error_shown(handler, text: str) -> dict:
     out = returned_result(handler(result_response(text_result(text, isError=True)), CONTEXT))
-    shown = out["content"][0]["text"]
     assert out["isError"] is True
-    assert shown.startswith("ValidationException - Parameter validation failed")
-    assert "NATIONAL_ID_" in shown and "{PHONE}" in shown
-    assert not [v for v in PLAIN if v in shown]
-    assert len(guardrail.seen) == 1
+    return json.loads(out["content"][0]["text"])
 
 
-def test_a_protocol_error_reaches_the_agent_masked(handler):
+def test_a_missing_argument_is_named_to_the_agent(handler, guardrail):
+    shown = error_shown(handler, HEADER + "- Missing required field(s): 'claimId'")
+    assert shown == {"error": "invalid_arguments", "missing": ["claimId"]}
+    # Built from the tool's schema, not from the text: no detector is involved.
+    assert guardrail.seen == []
+
+
+def test_an_argument_of_the_wrong_type_is_named_to_the_agent(handler):
+    text = HEADER + "- Field '/claimId' has invalid type: object found, string expected"
+    assert error_shown(handler, text) == {
+        "error": "invalid_arguments",
+        "invalid": [{"field": "claimId", "expected": "string", "found": "object"}],
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "KeyError: 'Jane Doe'",
+        "An internal error occurred. Please retry later.",
+        HEADER + "- Field '/claimId' has invalid value 12345678903, phone 12025550143",
+        # A field the tool does not declare, a type that is no JSON type: neither is passed on.
+        HEADER + "- Missing required field(s): 'Jane Doe'",
+        HEADER + "- Field '/Jane Doe' has invalid type: object found, string expected",
+        HEADER + "- Field '/claimId' has invalid type: Jane found, string expected",
+    ],
+)
+def test_any_other_error_text_reaches_the_agent_as_its_category_only(handler, text):
+    assert error_shown(handler, text) == {"error": "tool_failed"}
+
+
+def test_what_is_recognized_in_an_error_is_kept_and_the_rest_dropped(handler):
+    text = (HEADER + "- Missing required field(s): 'claimId', 'Jane Doe'\n"
+            "- Value 12345678903 is not allowed")  # fmt: skip
+    assert error_shown(handler, text) == {"error": "invalid_arguments", "missing": ["claimId"]}
+
+
+def test_a_protocol_error_reaches_the_agent_without_its_message(handler):
     event = result_response({})
     del event["mcp"]["gatewayResponse"]["body"]["result"]
     event["mcp"]["gatewayResponse"]["body"]["error"] = {
@@ -419,8 +453,7 @@ def test_a_protocol_error_reaches_the_agent_masked(handler):
         "message": "Unknown argument 12345678903, phone 12025550143",
     }
     error = handler(event, CONTEXT)["mcp"]["transformedGatewayResponse"]["body"]["error"]
-    assert error["code"] == -32602
-    assert "NATIONAL_ID_" in error["message"] and "{PHONE}" in error["message"]
+    assert error == {"code": -32602, "message": "Tool call failed."}
 
 
 def test_a_tokenized_field_covers_everything_below_it(vault, guardrail):
