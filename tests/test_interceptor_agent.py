@@ -209,3 +209,10 @@ def test_a_failing_guardrail_is_503_and_the_question_is_not_forwarded(vault):
     out = question_handler(vault, failing)(request_event(encode({"prompt": PERSONAL})), CONTEXT)
     assert set(out["http"]) == {"transformedGatewayResponse"}
     assert reply(out) == (503, {"error": "tokenization unavailable"})
+
+
+def test_only_the_prompt_and_the_mode_reach_the_agent(handler):
+    body = encode({"prompt": QUESTION, "mode": "model", "note": "Jane Doe", "sessionId": "x"})
+    out = handler(request_event(body), CONTEXT)
+    request = decode(out["http"]["transformedGatewayRequest"]["body"])
+    assert set(request) == {"prompt", "mode"}

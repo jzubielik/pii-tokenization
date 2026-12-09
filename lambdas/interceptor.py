@@ -57,6 +57,8 @@ def _agent_request(tokenizer: Tokenizer, body: str | None, request_id: str | Non
     if request.setdefault("mode", "scripted") not in MODES:
         return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(MODES)}"})
 
+    # Only the two fields the agent reads go on: any other would pass without tokenization.
+    request = {"prompt": request["prompt"], "mode": request["mode"]}
     try:
         request["prompt"], count = tokenizer.tokenize_question(request["prompt"])
     except Exception as exc:
