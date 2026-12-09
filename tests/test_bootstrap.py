@@ -13,6 +13,7 @@ from infra.bootstrap_template import (
     derive_patterns,
     narrow_policies,
     restrict_template,
+    role_principals,
     trusted_patterns,
 )
 from infra.naming import (
@@ -308,10 +309,51 @@ def test_pipeline_policy_creates_no_iam_and_administers_no_key():
     assert statements["EnvironmentStacks"]["Resource"].endswith(":stack/PiiToken-*/*")
 
 
-@pytest.mark.parametrize("name", [KEY_ADMIN_ROLE, PIPELINE_ROLES[1]])
-def test_account_roles_are_trusted_by_the_bootstrap_principals_only(name):
+ROLE_PRINCIPALS = {KEY_ADMIN_ROLE: "KeyAdminPrincipals", PIPELINE_ROLES[1]: "PipelinePrincipals"}
+
+
+@pytest.mark.parametrize("name", ROLE_PRINCIPALS)
+def test_each_account_role_is_trusted_by_its_own_principals_only(name):
     (st,) = roles()[name]["Properties"]["AssumeRolePolicyDocument"]["Statement"]
-    assert st["Condition"] == {"ArnLike": {"aws:PrincipalArn": "BootstrapPrincipals"}}
+    assert st["Condition"] == {"ArnLike": {"aws:PrincipalArn": ROLE_PRINCIPALS[name]}}
+    assert load("account.yaml")["Parameters"][ROLE_PRINCIPALS[name]]["Type"] == "CommaDelimitedList"
+
+
+def test_no_account_role_shares_its_principals_parameter():
+    assert set(ROLE_PRINCIPALS) == set(roles())
+    assert len(set(ROLE_PRINCIPALS.values())) == len(ROLE_PRINCIPALS)
+
+
+SSO = (
+    "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/*/"
+    "AWSReservedSSO_Keys_????????????????"
+)
+
+
+def test_role_principals_are_patterns_of_roles_or_users_of_the_account():
+    given = f" {SSO}, arn:aws:iam::123456789012:user/ops/alice "
+    assert role_principals("KEY_ADMIN_PRINCIPALS", given, "123456789012") == [
+        SSO,
+        "arn:aws:iam::123456789012:user/ops/alice",
+    ]
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "",
+        " , ",
+        "arn:aws:iam::123456789012:root",
+        "arn:aws:iam::999999999999:role/other-account",
+        "arn:aws:iam::123456789012:role/*",
+        "arn:aws:iam::123456789012:role/aws-reserved/*",
+        "arn:aws:sts::123456789012:assumed-role/Admin/session",
+        "*",
+    ],
+)
+def test_role_principals_refuse_missing_foreign_and_catch_all_values(given):
+    with pytest.raises(ValueError, match="KEY_ADMIN_PRINCIPALS"):
+        role_principals("KEY_ADMIN_PRINCIPALS", given, "123456789012")
 
 
 def test_key_admin_deploys_key_stacks_and_reads_no_data():

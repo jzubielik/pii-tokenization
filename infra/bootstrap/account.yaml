@@ -6,22 +6,27 @@ AWSTemplateFormatVersion: "2010-09-09"
 #   so the boundary exists before them. It scopes to this project's names, not to one
 #   environment: environments of one account are separated by their roles' own policies;
 #   production is separated by its own account.
-# - pii-token-key-admin, the administrator named in the key policies. Trusted only by the
-#   principals of make bootstrap; it needs no identity policy for the keys (their key policies
-#   name it), only the account-wide listings.
+# - pii-token-key-admin, the administrator named in the key policies. It needs no identity
+#   policy for the keys (their key policies name it), only the account-wide listings.
 # - PiiTokenPipeline and pii-token-pipeline-sso: the pipeline's permissions (assume the CDK
 #   roles, whose trust names only the pipeline roles, infra/bootstrap_template.py; the
-#   environments' stacks); no IAM, no key administration. -sso is for the principals of make
-#   bootstrap, so a laptop deploys exactly as the pipeline. pii-token-pipeline-github (GitHub
-#   OIDC, same policy) is added when the repository is connected.
+#   environments' stacks); no IAM, no key administration. -sso gives an operator exactly the
+#   pipeline's permissions. pii-token-pipeline-github (GitHub OIDC, same policy) is added when
+#   the repository is connected.
+# Each role trusts its own list of principals (parameters KeyAdminPrincipals,
+# PipelinePrincipals; local.mk): who may administer keys and who may deploy are separate
+# settings of the account, and the same principal holds both only where both lists name it.
 # Ids of AgentCore resources are <name>-<10 characters>. Region parts are wildcards: a managed
 # policy is account-wide (IAM is global). Names: infra/naming.py.
 Description: pii-tokenization account roles and permissions boundary
 
 Parameters:
-  BootstrapPrincipals:
+  KeyAdminPrincipals:
     Type: CommaDelimitedList
-    Description: ARN patterns of the principals of make bootstrap (bootstrap_template.derive_patterns)
+    Description: ARN patterns of the principals that may assume pii-token-key-admin (KEY_ADMIN_PRINCIPALS_<account>)
+  PipelinePrincipals:
+    Type: CommaDelimitedList
+    Description: ARN patterns of the principals that may assume pii-token-pipeline-sso (PIPELINE_PRINCIPALS_<account>)
   ReleaseStage:
     Type: String
     AllowedValues: [test, prod]
@@ -187,7 +192,7 @@ Resources:
             Action: [sts:AssumeRole, sts:TagSession]
             Condition:
               ArnLike:
-                aws:PrincipalArn: !Ref BootstrapPrincipals
+                aws:PrincipalArn: !Ref KeyAdminPrincipals
       Policies:
         - PolicyName: key-stacks
           # make keys (scripts/keys.py): deploys PiiToken-<env>-Keys with these credentials, no
@@ -369,7 +374,7 @@ Resources:
     Properties:
       RoleName: pii-token-pipeline-sso
       Path: /pii-token/
-      Description: The pipeline's permissions for a person (principals of make bootstrap)
+      Description: The pipeline's permissions for the operators in PipelinePrincipals
       MaxSessionDuration: 3600
       ManagedPolicyArns: [!Ref PipelinePolicy]
       AssumeRolePolicyDocument:
@@ -381,7 +386,7 @@ Resources:
             Action: [sts:AssumeRole, sts:TagSession]
             Condition:
               ArnLike:
-                aws:PrincipalArn: !Ref BootstrapPrincipals
+                aws:PrincipalArn: !Ref PipelinePrincipals
 
 Outputs:
   PermissionsBoundaryArn:

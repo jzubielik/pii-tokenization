@@ -2,9 +2,11 @@
 
   preflight    read-only: the account settings that make account-observability changes and
                make unbootstrap restores, written once to state/account/preflight.json (a later
-               run would record this project's own settings as the previous state)
+               run would record this project's own settings as the previous state); prints the
+               caller's identity in the form of the *_PRINCIPALS settings
   bootstrap    stack pii-token-cdk-policies (execution policies), stack pii-token-account
-               (boundary, pii-token-key-admin, pii-token-pipeline-sso), then cdk
+               (boundary, pii-token-key-admin, pii-token-pipeline-sso, each trusting its own
+               principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS), then cdk
                bootstrap with the qualifier piitoken, stack PiiTokenToolkit, the narrowed
                template (infra/bootstrap_template.py) and those policies instead of
                AdministratorAccess
@@ -30,7 +32,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.bootstrap_template import derive_patterns, trusted_patterns
+from infra.bootstrap_template import derive_patterns, role_principals, trusted_patterns
 from infra.naming import (
     ACCOUNT_ROLES_STACK,
     BOOTSTRAP_PARAMETER,
@@ -96,6 +98,25 @@ def run(cmd: list[str], cwd: str | None = None) -> None:
     subprocess.run(cmd, check=True, cwd=cwd)
 
 
+# Account role -> (setting in local.mk and the environment, parameter of account.yaml).
+ROLE_PRINCIPALS = {
+    KEY_ADMIN_ROLE: ("KEY_ADMIN_PRINCIPALS", "KeyAdminPrincipals"),
+    PIPELINE_ROLES[1]: ("PIPELINE_PRINCIPALS", "PipelinePrincipals"),
+}
+
+
+def account_role_principals(account: str) -> dict[str, tuple[str, list[str]]]:
+    """Each account role's template parameter and the principals it trusts; stops on a missing
+    or invalid setting before anything is deployed."""
+    try:
+        return {
+            role: (parameter, role_principals(setting, os.environ.get(setting, ""), account))
+            for role, (setting, parameter) in ROLE_PRINCIPALS.items()
+        }
+    except ValueError as e:
+        raise SystemExit(f"{e} ({os.environ['ACCOUNT_NAME']} in local.mk); nothing done") from None
+
+
 def bootstrap(session, me: dict, region: str) -> None:
     from infra.bootstrap_template import main as write_template
 
@@ -107,8 +128,9 @@ def bootstrap(session, me: dict, region: str) -> None:
           f"{ACCOUNT_ROLES_STACK}, then {TOOLKIT_STACK}")  # fmt: skip
     print(f"    qualifier {BOOTSTRAP_QUALIFIER}, Region {region}, no AdministratorAccess")
     print(f"    CDK roles trust only: {', '.join(trusted_patterns(me['Arn']))}")
-    callers = ",".join(derive_patterns(me["Arn"]))
-    print(f"    {KEY_ADMIN_ROLE} and {PIPELINE_ROLES[1]} trust only: {callers}")
+    trusted = account_role_principals(me["Account"])
+    for role, (_, patterns) in trusted.items():
+        print(f"    {role} trusts only: {', '.join(patterns)}")
     stage = os.environ["BOOTSTRAP_RELEASE_STAGE"]
     keys = "deployed by make keys only" if stage == "prod" else "deployed by the pipeline"
     print(f"    release stage {stage}: key stacks {keys}")
@@ -123,8 +145,8 @@ def bootstrap(session, me: dict, region: str) -> None:
         run(["aws", "cloudformation", "deploy", "--stack-name", ACCOUNT_ROLES_STACK,
              "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
-             "--parameter-overrides", f"BootstrapPrincipals={callers}",
-             f"ReleaseStage={stage}"])  # fmt: skip
+             "--parameter-overrides", f"ReleaseStage={stage}",
+             *(f"{name}={','.join(found)}" for name, found in trusted.values())])  # fmt: skip
         run(["cdk", "bootstrap", f"aws://{me['Account']}/{region}", "--no-notices",
              "--qualifier", BOOTSTRAP_QUALIFIER, "--toolkit-stack-name", TOOLKIT_STACK,
              "--template", str(template), "--bootstrap-kms-key-id", "AWS_MANAGED_KEY",
@@ -211,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     me = caller(session, os.environ["ACCOUNT"])
     print(f"account check: the profile is in account {os.environ['ACCOUNT_NAME']}; Region {region}")
     if args.command == "preflight":
+        print("preflight: this identity as a pattern for the *_PRINCIPALS settings in local.mk: "
+              + ",".join(derive_patterns(me["Arn"])))  # fmt: skip
         out = ROOT / "state" / "account" / "preflight.json"
         if out.exists():
             print(f"preflight: {out.relative_to(ROOT)} exists, kept (the state before the project)")

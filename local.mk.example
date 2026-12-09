@@ -20,6 +20,11 @@ PIPELINE_PROFILE_sandbox = pii-token-pipeline-sso-sandbox
 KEY_ADMIN_PROFILE_sandbox = pii-token-key-admin-sandbox
 # The release stage the account serves, read by make bootstrap: test or prod. No default.
 BOOTSTRAP_RELEASE_STAGE_sandbox = test
+# Who may assume each account role, read by make bootstrap: comma-separated ARN patterns of IAM
+# roles or users of this account. No default. make preflight prints the caller's own identity
+# in this form. The separation of duties holds only where the lists name different principals.
+KEY_ADMIN_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<KeyAdminPermissionSet>_????????????????
+PIPELINE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeployPermissionSet>_????????????????
 
 # Environment "pr-1" in account "sandbox".
 ACCOUNT_pr-1 = sandbox

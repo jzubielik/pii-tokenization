@@ -76,6 +76,15 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `PIPELINE_PROFILE_<name>` | Profile of `pii-token-pipeline-sso` in this account. |
 | `KEY_ADMIN_PROFILE_<name>` | Profile of `pii-token-key-admin` in this account. |
 | `BOOTSTRAP_RELEASE_STAGE_<name>` | Account release stage, `test` or `prod`. Mandatory; there is no default value. |
+| `KEY_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-key-admin`: comma-separated ARN patterns of IAM roles or users of the account. Mandatory; there is no default value. |
+| `PIPELINE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |
+
+The two principal lists implement the separation of duties between key administration and
+deployment. The separation is effective only if the lists name different principals; an account
+on which both lists name the same principal (for example a single-operator test account) has no
+such separation. A pattern for another account, for the account root, or ending in a segment
+that consists only of wildcards is rejected. `make preflight` prints the identity of the caller
+in the required form.
 
 Environment block (`<env>`: lowercase letters, digits and single hyphens, maximum 15
 characters):
@@ -157,13 +166,15 @@ Step details:
    will change (model invocation logging, X-Ray segment destination, CloudWatch Logs resource
    policies, Transaction Search log groups) and stores them in a local file. `make unbootstrap`
    restores the account from this file. The file is written only once, because a later run
-   would record the project's own settings as the original state.
+   would record the project's own settings as the original state. The target also prints the
+   identity of the caller as an ARN pattern for the principal lists in `local.mk`.
 2. `bootstrap` creates the execution policies, the permissions boundary, the roles
    `pii-token-key-admin` and `pii-token-pipeline-sso` with the policy `PiiTokenPipeline`, and
    the CDK bootstrap with the qualifier `piitoken`. The CDK roles trust only the pipeline roles.
-   `pii-token-key-admin` and `pii-token-pipeline-sso` trust only the principals that executed
-   the bootstrap; for an IAM Identity Center role, this is every role of its permission set.
-   The trusted principals are printed.
+   `pii-token-key-admin` trusts only the principals of `KEY_ADMIN_PRINCIPALS_<name>` and
+   `pii-token-pipeline-sso` only those of `PIPELINE_PRINCIPALS_<name>`; the identity that
+   executes the bootstrap is not trusted unless a list names it. The trusted principals of
+   each role are printed. A missing or rejected list stops the target before any change.
 3. `account-observability` configures settings shared by all environments of the account.
 
 Repeat step 2 after every change in `infra/bootstrap/` and to change the account release stage.
