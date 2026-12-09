@@ -48,6 +48,17 @@ ROLE_PATH = f"/{PREFIX}/"
 ACCOUNT_ROLES_STACK = f"{PREFIX}-account"
 BOUNDARY_POLICY = "PiiTokenCdkPermissionsBoundary"
 KEY_ADMIN_ROLE = f"{PREFIX}-key-admin"
+# Backups, on an account in the prod release stage only. The administrator owns the backup
+# vault, its plan and its key and can restore nothing; the restore operator can only restore.
+# AWS Backup assumes one service role to back up and another to restore, so each person can
+# pass only the role of their own duty.
+BACKUP_ADMIN_ROLE = f"{PREFIX}-backup-admin"
+RESTORE_ROLE = f"{PREFIX}-restore"
+BACKUP_SERVICE_ROLE = f"{PREFIX}-backup-service"
+RESTORE_SERVICE_ROLE = f"{PREFIX}-restore-service"
+BACKUP_ROLES = (BACKUP_ADMIN_ROLE, RESTORE_ROLE, BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE)
+# AWS Backup's service-linked role: one per account, shared with other applications.
+BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
 PIPELINE_POLICY = "PiiTokenPipeline"
 # An account's release stage (BOOTSTRAP_RELEASE_STAGE_<account>): its bootstrap's IAM and its

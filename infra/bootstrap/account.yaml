@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 # pii-token-account. Deployed by make bootstrap with the caller's own credentials, once per
-# account; deleted by make unbootstrap. Three things that no pipeline may create for itself:
+# account; deleted by make unbootstrap. What no pipeline may create for itself:
 # - PiiTokenCdkPermissionsBoundary, the permissions boundary of every IAM role of every
 #   environment. One per account: a pipeline creates environments (pr-<n>) without touching IAM,
 #   so the boundary exists before them. It scopes to this project's names, not to one
@@ -13,9 +13,15 @@ AWSTemplateFormatVersion: "2010-09-09"
 #   environments' stacks); no IAM, no key administration. -sso gives an operator exactly the
 #   pipeline's permissions. pii-token-pipeline-github (GitHub OIDC, same policy) is added when
 #   the repository is connected.
-# Each role trusts its own list of principals (parameters KeyAdminPrincipals,
-# PipelinePrincipals; local.mk): who may administer keys and who may deploy are separate
-# settings of the account, and the same principal holds both only where both lists name it.
+# - On an account in the prod release stage, the backup roles: pii-token-backup-admin (vault,
+#   plan and key of the backups; restores nothing), pii-token-restore (restores; manages
+#   nothing), the two roles AWS Backup assumes (pii-token-backup-service,
+#   pii-token-restore-service), and AWS Backup's service-linked role when the account had none.
+#   The key administrator holds the data keys and the backup administrator the backup key, so
+#   neither alone can make both the table and its backups unreadable.
+# Each role a person assumes trusts its own list of principals (parameters KeyAdminPrincipals,
+# PipelinePrincipals, BackupAdminPrincipals, RestorePrincipals; local.mk): the duties are
+# separate settings of the account, and one principal holds two only where both lists name it.
 # Ids of AgentCore resources are <name>-<10 characters>. Region parts are wildcards: a managed
 # policy is account-wide (IAM is global). Names: infra/naming.py.
 Description: pii-tokenization account roles and permissions boundary
@@ -32,8 +38,23 @@ Parameters:
     AllowedValues: [test, prod]
     Description: The release stage the account serves (BOOTSTRAP_RELEASE_STAGE_<account>)
 
+  BackupAdminPrincipals:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: ARN patterns of the principals that may assume pii-token-backup-admin (BACKUP_ADMIN_PRINCIPALS_<account>; prod only)
+  RestorePrincipals:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: ARN patterns of the principals that may assume pii-token-restore (RESTORE_PRINCIPALS_<account>; prod only)
+  CreateBackupLinkedRole:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Whether AWSServiceRoleForBackup was absent before the project (make preflight), so this stack creates it
+
 Conditions:
   Prod: !Equals [!Ref ReleaseStage, prod]
+  BackupLinkedRole: !And [!Condition Prod, !Equals [!Ref CreateBackupLinkedRole, "true"]]
 
 Resources:
   PermissionsBoundaryPolicy:
@@ -387,6 +408,272 @@ Resources:
             Condition:
               ArnLike:
                 aws:PrincipalArn: !Ref PipelinePrincipals
+
+  # Backups exist only for production data: the four roles below and AWS Backup's
+  # service-linked role are created on an account in the prod release stage only.
+  BackupAdminRole:
+    Type: AWS::IAM::Role
+    Condition: Prod
+    Properties:
+      RoleName: pii-token-backup-admin
+      Path: /pii-token/
+      Description: Owns the backup vault, plan and key of pii-tokenization; restores and copies nothing
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Ref BackupAdminPrincipals
+      Policies:
+        - PolicyName: backup-stacks
+          # make backup deploys PiiToken-<env>-Backup with these credentials, no CloudFormation
+          # service role. The backup key's own policy names this role (administration, and the
+          # KMS calls AWS Backup makes for the vault), so no identity policy is needed for it.
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: BackupStacks
+                Effect: Allow
+                Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet,
+                         cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet,
+                         cloudformation:DescribeStacks, cloudformation:DescribeStackEvents,
+                         cloudformation:GetTemplate, cloudformation:DeleteStack]
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Backup/*
+              - Sid: BootstrapVersion
+                # The CDK template's BootstrapVersion parameter, resolved with the caller.
+                Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/piitoken/version
+              - Sid: CreateKeys
+                # CreateKey has no resource to name: the request must carry the project tag.
+                Effect: Allow
+                Action: [kms:CreateKey, kms:TagResource]
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/project: pii-tokenization
+              - Sid: KeyListings
+                Effect: Allow
+                Action: [kms:ListKeys, kms:ListAliases]
+                Resource: "*"
+              - Sid: BackupVaults
+                # The permissions of the AWS::Backup::BackupVault handlers (CloudFormation type
+                # schema) without vault lock and notifications, which the project does not set;
+                # StartBackupJob for a backup on demand.
+                Effect: Allow
+                Action: [backup:CreateBackupVault, backup:DescribeBackupVault, backup:DeleteBackupVault,
+                         backup:PutBackupVaultAccessPolicy, backup:GetBackupVaultAccessPolicy,
+                         backup:DeleteBackupVaultAccessPolicy, backup:GetBackupVaultNotifications,
+                         backup:ListTags, backup:TagResource, backup:UntagResource,
+                         backup:StartBackupJob, backup:ListRecoveryPointsByBackupVault]
+                Resource: !Sub arn:${AWS::Partition}:backup:*:${AWS::AccountId}:backup-vault:pii-token-*
+              - Sid: BackupStorage
+                # Permission-only action the vault handler requires; no resource to name.
+                Effect: Allow
+                Action: backup-storage:MountCapsule
+                Resource: "*"
+              - Sid: CreateBackupPlans
+                # A plan's ARN ends in a generated id: this project's by its tag.
+                Effect: Allow
+                Action: [backup:CreateBackupPlan, backup:TagResource]
+                Resource: !Sub arn:${AWS::Partition}:backup:*:${AWS::AccountId}:backup-plan:*
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/project: pii-tokenization
+              - Sid: BackupPlans
+                Effect: Allow
+                Action: [backup:GetBackupPlan, backup:UpdateBackupPlan, backup:DeleteBackupPlan,
+                         backup:CreateBackupSelection, backup:GetBackupSelection,
+                         backup:DeleteBackupSelection, backup:ListBackupSelections,
+                         backup:ListTags, backup:TagResource, backup:UntagResource]
+                Resource: !Sub arn:${AWS::Partition}:backup:*:${AWS::AccountId}:backup-plan:*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+              - Sid: BackupListings
+                # Listings and job status: no resource to name.
+                Effect: Allow
+                Action: [backup:ListBackupVaults, backup:ListBackupPlans, backup:ListBackupJobs,
+                         backup:DescribeBackupJob]
+                Resource: "*"
+              - Sid: PassBackupServiceRole
+                # The plan's resource selection and a backup on demand name the role AWS Backup
+                # assumes: only the one that backs up.
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt BackupServiceRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: backup.amazonaws.com
+              - Sid: ReadBackupServiceRole
+                Effect: Allow
+                Action: iam:GetRole
+                Resource: !GetAtt BackupServiceRole.Arn
+              - Sid: NoRestoreNoCopy
+                # An explicit Deny: this role writes the vault's access policy, and no Allow
+                # there can let it read the backups back or copy them elsewhere.
+                Effect: Deny
+                Action: [backup:StartRestoreJob, backup:StartCopyJob, backup:CopyFromBackupVault,
+                         backup:CopyIntoBackupVault]
+                Resource: "*"
+
+  RestoreRole:
+    Type: AWS::IAM::Role
+    Condition: Prod
+    Properties:
+      RoleName: pii-token-restore
+      Path: /pii-token/
+      Description: Restores the vault table of pii-tokenization from a backup; manages no backup and no key
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Ref RestorePrincipals
+      Policies:
+        - PolicyName: restore
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RestoreRecoveryPoints
+                # A recovery point's ARN names no vault: this project's by the tag a backup
+                # inherits from its table.
+                Effect: Allow
+                Action: [backup:StartRestoreJob, backup:DescribeRecoveryPoint,
+                         backup:GetRecoveryPointRestoreMetadata]
+                Resource: !Sub arn:${AWS::Partition}:backup:*:${AWS::AccountId}:recovery-point:*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+              - Sid: ListRecoveryPoints
+                Effect: Allow
+                Action: backup:ListRecoveryPointsByBackupVault
+                Resource: !Sub arn:${AWS::Partition}:backup:*:${AWS::AccountId}:backup-vault:pii-token-*
+              - Sid: RestoreJobs
+                # Job status: no resource to name.
+                Effect: Allow
+                Action: [backup:DescribeRestoreJob, backup:ListRestoreJobs]
+                Resource: "*"
+              - Sid: PassRestoreServiceRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt RestoreServiceRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: backup.amazonaws.com
+
+  BackupServiceRole:
+    # The DynamoDB statements of AWSBackupServiceRolePolicyForBackup (DynamoDBPermissions,
+    # DynamoDBBackupResourcePermissions, DynamodbBackupPermissions, KMSDynamoDBPermissions),
+    # on the vault tables and the project's keys only.
+    Type: AWS::IAM::Role
+    Condition: Prod
+    Properties:
+      RoleName: pii-token-backup-service
+      Path: /pii-token/
+      Description: Assumed by AWS Backup to back up the vault tables of pii-tokenization
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: backup.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: backup
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: VaultTables
+                Effect: Allow
+                Action: [dynamodb:DescribeTable, dynamodb:CreateBackup, dynamodb:StartAwsBackupJob,
+                         dynamodb:ListTagsOfResource]
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+              - Sid: VaultTableBackups
+                Effect: Allow
+                Action: [dynamodb:DescribeBackup, dynamodb:DeleteBackup]
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault/backup/*
+              - Sid: TableKeyThroughDynamoDB
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+                  StringLike:
+                    kms:ViaService: dynamodb.*.amazonaws.com
+
+  RestoreServiceRole:
+    # The DynamoDB statements of AWSBackupServiceRolePolicyForRestores (DynamoDBPermissions,
+    # DynamoDBBackupResourcePermissions, DynamoDBRestorePermissions, KMSPermissions,
+    # KMSCreateGrantPermissions), on the vault tables and the project's keys only. It reads and
+    # writes table items, as that policy does: only AWS Backup assumes it, and only
+    # pii-token-restore can pass it.
+    Type: AWS::IAM::Role
+    Condition: Prod
+    Properties:
+      RoleName: pii-token-restore-service
+      Path: /pii-token/
+      Description: Assumed by AWS Backup to restore the vault tables of pii-tokenization
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: backup.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: restore
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: VaultTables
+                Effect: Allow
+                Action: [dynamodb:Scan, dynamodb:Query, dynamodb:UpdateItem, dynamodb:PutItem,
+                         dynamodb:GetItem, dynamodb:DeleteItem, dynamodb:BatchWriteItem,
+                         dynamodb:DescribeTable, dynamodb:RestoreTableFromAwsBackup]
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+              - Sid: VaultTableBackups
+                Effect: Allow
+                Action: dynamodb:RestoreTableFromBackup
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault/backup/*
+              - Sid: TableKeyThroughDynamoDB
+                Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:ReEncryptTo,
+                         kms:ReEncryptFrom, kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey]
+                Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+                  StringLike:
+                    kms:ViaService: dynamodb.*.amazonaws.com
+              - Sid: TableKeyGrants
+                Effect: Allow
+                Action: kms:CreateGrant
+                Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+                  Bool:
+                    kms:GrantIsForAWSResource: "true"
+
+  BackupLinkedRole:
+    # One per account and shared with other applications: created here only when it was absent
+    # before the project (make preflight), so make unbootstrap removes no one else's.
+    Type: AWS::IAM::ServiceLinkedRole
+    Condition: BackupLinkedRole
+    Properties:
+      AWSServiceName: backup.amazonaws.com
 
 Outputs:
   PermissionsBoundaryArn:

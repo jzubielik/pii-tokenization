@@ -78,11 +78,13 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `BOOTSTRAP_RELEASE_STAGE_<name>` | Account release stage, `test` or `prod`. Mandatory; there is no default value. |
 | `KEY_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-key-admin`: comma-separated ARN patterns of IAM roles or users of the account. Mandatory; there is no default value. |
 | `PIPELINE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |
+| `BACKUP_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-backup-admin`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
+| `RESTORE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
 
-The two principal lists implement the separation of duties between key administration and
-deployment. The separation is effective only if the lists name different principals; an account
-on which both lists name the same principal (for example a single-operator test account) has no
-such separation. A pattern for another account, for the account root, or ending in a segment
+The principal lists implement the separation of duties between key administration, deployment,
+backup administration and restore. The separation is effective only if the lists name different
+principals; an account on which the lists name the same principal (for example a
+single-operator test account) has no such separation. A pattern for another account, for the account root, or ending in a segment
 that consists only of wildcards is rejected. `make preflight` prints the identity of the caller
 in the required form.
 
@@ -164,7 +166,8 @@ Step details:
 
 1. `preflight` does not modify the account. It reads the account-wide settings that the project
    will change (model invocation logging, X-Ray segment destination, CloudWatch Logs resource
-   policies, Transaction Search log groups) and stores them in a local file. `make unbootstrap`
+   policies, Transaction Search log groups, presence of the AWS Backup service-linked role) and
+   stores them in a local file. `make unbootstrap`
    restores the account from this file. The file is written only once, because a later run
    would record the project's own settings as the original state. The target also prints the
    identity of the caller as an ARN pattern for the principal lists in `local.mk`.
@@ -175,6 +178,13 @@ Step details:
    `pii-token-pipeline-sso` only those of `PIPELINE_PRINCIPALS_<name>`; the identity that
    executes the bootstrap is not trusted unless a list names it. The trusted principals of
    each role are printed. A missing or rejected list stops the target before any change.
+   On an account in the `prod` release stage the target also creates the backup roles:
+   `pii-token-backup-admin` (owns the backup vault, plan and key; an explicit denial prevents
+   it from restoring or copying backups), `pii-token-restore` (starts restore jobs; manages
+   nothing), and the two roles assumed by AWS Backup, `pii-token-backup-service` and
+   `pii-token-restore-service`. The service-linked role `AWSServiceRoleForBackup` is created
+   only if `preflight` recorded that the account had none; a preflight file without this
+   record stops the target, with instructions, before any change.
 3. `account-observability` configures settings shared by all environments of the account.
 
 Repeat step 2 after every change in `infra/bootstrap/` and to change the account release stage.

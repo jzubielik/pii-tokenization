@@ -17,6 +17,9 @@ from infra.bootstrap_template import (
     trusted_patterns,
 )
 from infra.naming import (
+    BACKUP_ADMIN_ROLE,
+    BACKUP_ROLES,
+    BACKUP_SERVICE_ROLE,
     BOOTSTRAP_QUALIFIER,
     BOUNDARY_POLICY,
     EXECUTION_POLICIES,
@@ -24,8 +27,11 @@ from infra.naming import (
     PIPELINE_POLICY,
     PIPELINE_ROLES,
     PREFIX,
+    RESTORE_ROLE,
+    RESTORE_SERVICE_ROLE,
     ROLE_PATH,
 )
+from scripts.bootstrap import account_role_principals, creates_backup_linked_role
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "infra/bootstrap"
@@ -132,6 +138,8 @@ def test_execution_role_cannot_touch_the_account_roles():
     assert deny["Effect"] == "Deny" and deny["Action"] == "iam:*"
     text = json.dumps(deny["Resource"])
     assert KEY_ADMIN_ROLE in text and "pii-token-pipeline-*" in text
+    for role in BACKUP_ROLES:
+        assert f'role{ROLE_PATH}{role}"' in text
 
 
 def test_role_names_fall_under_the_execution_policy_scope(test_context):
@@ -279,7 +287,7 @@ def role_actions(role: dict) -> list[str]:
 
 
 def test_account_roles_live_under_the_project_path():
-    assert set(roles()) == {KEY_ADMIN_ROLE, PIPELINE_ROLES[1]}
+    assert set(roles()) == {KEY_ADMIN_ROLE, PIPELINE_ROLES[1], *BACKUP_ROLES}
     for role in roles().values():
         assert role["Properties"]["Path"] == ROLE_PATH
 
@@ -309,7 +317,13 @@ def test_pipeline_policy_creates_no_iam_and_administers_no_key():
     assert statements["EnvironmentStacks"]["Resource"].endswith(":stack/PiiToken-*/*")
 
 
-ROLE_PRINCIPALS = {KEY_ADMIN_ROLE: "KeyAdminPrincipals", PIPELINE_ROLES[1]: "PipelinePrincipals"}
+ROLE_PRINCIPALS = {
+    KEY_ADMIN_ROLE: "KeyAdminPrincipals",
+    PIPELINE_ROLES[1]: "PipelinePrincipals",
+    BACKUP_ADMIN_ROLE: "BackupAdminPrincipals",
+    RESTORE_ROLE: "RestorePrincipals",
+}
+SERVICE_ROLES = (BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE)
 
 
 @pytest.mark.parametrize("name", ROLE_PRINCIPALS)
@@ -320,8 +334,136 @@ def test_each_account_role_is_trusted_by_its_own_principals_only(name):
 
 
 def test_no_account_role_shares_its_principals_parameter():
-    assert set(ROLE_PRINCIPALS) == set(roles())
+    assert set(ROLE_PRINCIPALS) == set(roles()) - set(SERVICE_ROLES)
     assert len(set(ROLE_PRINCIPALS.values())) == len(ROLE_PRINCIPALS)
+
+
+def statements_of(role: str) -> dict[str, dict]:
+    return {
+        st["Sid"]: st
+        for p in roles()[role]["Properties"]["Policies"]
+        for st in p["PolicyDocument"]["Statement"]
+    }
+
+
+@pytest.mark.parametrize("name", BACKUP_ROLES)
+def test_backup_roles_exist_on_a_prod_account_only(name):
+    assert roles()[name]["Condition"] == "Prod"
+
+
+@pytest.mark.parametrize("name", SERVICE_ROLES)
+def test_backup_service_roles_are_assumed_by_aws_backup_only(name):
+    (st,) = roles()[name]["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+    assert st["Principal"] == {"Service": "backup.amazonaws.com"}
+    assert st["Action"] == "sts:AssumeRole"
+
+
+def test_backup_admin_restores_and_copies_nothing_and_reads_no_data():
+    statements = statements_of(BACKUP_ADMIN_ROLE)
+    deny = statements["NoRestoreNoCopy"]
+    assert deny["Effect"] == "Deny" and deny["Resource"] == "*"
+    assert {"backup:StartRestoreJob", "backup:StartCopyJob"} <= set(deny["Action"])
+    allowed = actions_of([st for st in statements.values() if st["Effect"] == "Allow"])
+    assert not [a for a in allowed if a.startswith(("dynamodb:", "backup:Start")) and
+                a != "backup:StartBackupJob"]  # fmt: skip
+    # Key use comes from the backup key's own policy, never from this role's.
+    assert [a for a in allowed if a.startswith("kms:")] == [
+        "kms:CreateKey", "kms:TagResource", "kms:ListKeys", "kms:ListAliases"
+    ]  # fmt: skip
+    assert "backup:PutBackupVaultLockConfiguration" not in allowed
+    assert statements["BackupStacks"]["Resource"].endswith(":stack/PiiToken-*-Backup/*")
+    assert statements["BackupVaults"]["Resource"].endswith(":backup-vault:pii-token-*")
+
+
+@pytest.mark.parametrize(
+    "role, sid, passed",
+    [
+        (BACKUP_ADMIN_ROLE, "PassBackupServiceRole", "BackupServiceRole"),
+        (RESTORE_ROLE, "PassRestoreServiceRole", "RestoreServiceRole"),
+    ],
+)
+def test_each_backup_person_passes_only_the_service_role_of_their_duty(role, sid, passed):
+    statements = statements_of(role)
+    passes = [st for st in statements.values() if "iam:PassRole" in actions_of([st])]
+    assert passes == [statements[sid]]
+    assert statements[sid]["Resource"] == f"{passed}.Arn"
+    assert statements[sid]["Condition"] == {
+        "StringEquals": {"iam:PassedToService": "backup.amazonaws.com"}
+    }
+    iam = {a for a in actions_of(list(statements.values())) if a.startswith("iam:")}
+    assert iam <= {"iam:PassRole", "iam:GetRole"}
+
+
+def test_restore_role_only_restores():
+    statements = statements_of(RESTORE_ROLE)
+    actions = set(actions_of(list(statements.values())))
+    assert actions == {
+        "backup:StartRestoreJob", "backup:DescribeRecoveryPoint",
+        "backup:GetRecoveryPointRestoreMetadata", "backup:ListRecoveryPointsByBackupVault",
+        "backup:DescribeRestoreJob", "backup:ListRestoreJobs", "iam:PassRole",
+    }  # fmt: skip
+    assert statements["RestoreRecoveryPoints"]["Condition"] == {
+        "StringEquals": {"aws:ResourceTag/project": "pii-tokenization"}
+    }
+
+
+@pytest.mark.parametrize("name", SERVICE_ROLES)
+def test_backup_service_roles_reach_only_vault_tables_and_project_keys(name):
+    for st in statements_of(name).values():
+        resource = st["Resource"]
+        if resource.endswith(":key/*"):
+            assert st["Condition"]["StringEquals"] == {
+                "aws:ResourceTag/project": "pii-tokenization"
+            }
+        else:
+            assert ":table/pii-token-*-vault" in resource
+
+
+def test_backup_service_role_restores_nothing_and_restore_service_role_backs_up_nothing():
+    backup = set(actions_of(list(statements_of(BACKUP_SERVICE_ROLE).values())))
+    restore = set(actions_of(list(statements_of(RESTORE_SERVICE_ROLE).values())))
+    assert not [a for a in backup if "Restore" in a or a in ("dynamodb:Scan", "dynamodb:GetItem")]
+    assert not [a for a in restore if "CreateBackup" in a or "StartAwsBackupJob" in a]
+
+
+def test_backup_linked_role_is_created_only_on_a_prod_account_that_had_none():
+    template = load("account.yaml")
+    assert template["Resources"]["BackupLinkedRole"]["Condition"] == "BackupLinkedRole"
+    assert template["Conditions"]["BackupLinkedRole"] == [
+        "Prod",
+        ["CreateBackupLinkedRole", "true"],
+    ]
+    assert template["Parameters"]["CreateBackupLinkedRole"]["Default"] == "false"
+
+
+def test_backup_principals_are_required_in_the_prod_release_stage_only(monkeypatch):
+    for setting in ("KEY_ADMIN_PRINCIPALS", "PIPELINE_PRINCIPALS"):
+        monkeypatch.setenv(setting, SSO)
+    monkeypatch.setenv("ACCOUNT_NAME", "sandbox")
+    monkeypatch.delenv("BACKUP_ADMIN_PRINCIPALS", raising=False)
+    monkeypatch.delenv("RESTORE_PRINCIPALS", raising=False)
+    assert set(account_role_principals("123456789012", "test")) == {
+        KEY_ADMIN_ROLE, PIPELINE_ROLES[1]
+    }  # fmt: skip
+    with pytest.raises(SystemExit, match="BACKUP_ADMIN_PRINCIPALS"):
+        account_role_principals("123456789012", "prod")
+    monkeypatch.setenv("BACKUP_ADMIN_PRINCIPALS", SSO)
+    monkeypatch.setenv("RESTORE_PRINCIPALS", SSO)
+    assert set(account_role_principals("123456789012", "prod")) == set(ROLE_PRINCIPALS)
+
+
+def test_linked_role_decision_comes_from_the_recorded_state(tmp_path):
+    record = tmp_path / "preflight.json"
+    assert creates_backup_linked_role("test", record) is False
+    with pytest.raises(SystemExit, match="make preflight"):
+        creates_backup_linked_role("prod", record)
+    record.write_text(json.dumps({"region": "us-east-2"}))
+    with pytest.raises(SystemExit, match="does not record"):
+        creates_backup_linked_role("prod", record)
+    record.write_text(json.dumps({"backupServiceLinkedRole": False}))
+    assert creates_backup_linked_role("prod", record) is True
+    record.write_text(json.dumps({"backupServiceLinkedRole": True}))
+    assert creates_backup_linked_role("prod", record) is False
 
 
 SSO = (

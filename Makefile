@@ -19,14 +19,16 @@ endif
 # - account <name>: ACCOUNT_ID_<name>, REGION_<name>, ADMIN_PROFILE_<name> (account targets),
 #   PIPELINE_PROFILE_<name> (environment targets), KEY_ADMIN_PROFILE_<name> (make keys),
 #   BOOTSTRAP_RELEASE_STAGE_<name>, and the principals each account role trusts,
-#   KEY_ADMIN_PRINCIPALS_<name> and PIPELINE_PRINCIPALS_<name> (make bootstrap);
+#   KEY_ADMIN_PRINCIPALS_<name> and PIPELINE_PRINCIPALS_<name>, in the prod release stage also
+#   BACKUP_ADMIN_PRINCIPALS_<name> and RESTORE_PRINCIPALS_<name> (make bootstrap);
 # - environment <env>: ACCOUNT_<env> (an account name), LOGIN_SUFFIX_<env>, optional
 #   MEMORY_EXPIRY_DAYS_<env> (3-3650).
 # Account targets take ACCOUNT=<name> on the command line; environment targets take ENV and
 # find the account through ACCOUNT_<env>. PROFILE on the command line overrides the profile
 # (targets a person runs, e.g. make users); nothing is shared between accounts or environments.
 ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFILE \
-	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS
+	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
+	RESTORE_PRINCIPALS
 ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
 SHELL_CONFIG := $(strip $(foreach v,ACCOUNT PROFILE,$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
@@ -93,6 +95,7 @@ AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DO
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
 	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) \
 	-e 'KEY_ADMIN_PRINCIPALS=$(KEY_ADMIN_PRINCIPALS)' -e 'PIPELINE_PRINCIPALS=$(PIPELINE_PRINCIPALS)' \
+	-e 'BACKUP_ADMIN_PRINCIPALS=$(BACKUP_ADMIN_PRINCIPALS)' -e 'RESTORE_PRINCIPALS=$(RESTORE_PRINCIPALS)' \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
@@ -184,10 +187,13 @@ preflight:
 # of its own setting, KEY_ADMIN_PRINCIPALS_<account> and PIPELINE_PRINCIPALS_<account>) and
 # PiiTokenToolkit, without AdministratorAccess. Once per account and Region; shared by every
 # environment. BOOTSTRAP_RELEASE_STAGE_<account> is the release stage the account serves: prod
-# keeps the pipeline off the key stacks (make keys deploys them).
+# keeps the pipeline off the key stacks (make keys deploys them) and adds the backup roles
+# (BACKUP_ADMIN_PRINCIPALS_<account>, RESTORE_PRINCIPALS_<account>) and, when make preflight
+# recorded none, AWS Backup's service-linked role.
 bootstrap:
 	$(require_account)
-	$(foreach v,KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS,$(if $($(v)),,$(error $(v)_$(ACCOUNT) is \
+	$(foreach v,KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS $(if $(filter prod,$(BOOTSTRAP_RELEASE_STAGE)),\
+	BACKUP_ADMIN_PRINCIPALS RESTORE_PRINCIPALS),$(if $($(v)),,$(error $(v)_$(ACCOUNT) is \
 	missing in local.mk: the principals the role trusts (local.mk.example))))
 	$(if $(filter test prod,$(BOOTSTRAP_RELEASE_STAGE)),,$(error BOOTSTRAP_RELEASE_STAGE_$(ACCOUNT) \
 	must be test or prod in local.mk))

@@ -6,7 +6,9 @@
                caller's identity in the form of the *_PRINCIPALS settings
   bootstrap    stack pii-token-cdk-policies (execution policies), stack pii-token-account
                (boundary, pii-token-key-admin, pii-token-pipeline-sso, each trusting its own
-               principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS), then cdk
+               principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS; in the prod release
+               stage also the backup roles, BACKUP_ADMIN_PRINCIPALS and RESTORE_PRINCIPALS,
+               and AWS Backup's service-linked role when preflight recorded none), then cdk
                bootstrap with the qualifier piitoken, stack PiiTokenToolkit, the narrowed
                template (infra/bootstrap_template.py) and those policies instead of
                AdministratorAccess
@@ -35,6 +37,8 @@ from botocore.exceptions import ClientError
 from infra.bootstrap_template import derive_patterns, role_principals, trusted_patterns
 from infra.naming import (
     ACCOUNT_ROLES_STACK,
+    BACKUP_ADMIN_ROLE,
+    BACKUP_LINKED_ROLE,
     BOOTSTRAP_PARAMETER,
     BOOTSTRAP_QUALIFIER,
     EXECUTION_POLICIES,
@@ -42,12 +46,14 @@ from infra.naming import (
     PIPELINE_ROLES,
     POLICIES_STACK,
     PROJECT,
+    RESTORE_ROLE,
     TOOLKIT_STACK,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICIES_TEMPLATE = ROOT / "infra/bootstrap/execution-policies.yaml"
 ACCOUNT_TEMPLATE = ROOT / "infra/bootstrap/account.yaml"
+PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
 # Log groups that AgentCore observability (Transaction Search) creates or uses account-wide.
 SHARED_LOG_GROUPS = ("aws/spans", "/aws/application-signals/data")
 LIVE = [
@@ -90,7 +96,16 @@ def preflight(session, region: str) -> dict:
             for p in logs.describe_resource_policies()["resourcePolicies"]
         ],
         "logGroups": groups,
+        "backupServiceLinkedRole": role_exists(session.client("iam"), BACKUP_LINKED_ROLE),
     }
+
+
+def role_exists(iam, name: str) -> bool:
+    try:
+        iam.get_role(RoleName=name)
+    except iam.exceptions.NoSuchEntityException:
+        return False
+    return True
 
 
 def run(cmd: list[str], cwd: str | None = None) -> None:
@@ -103,18 +118,43 @@ ROLE_PRINCIPALS = {
     KEY_ADMIN_ROLE: ("KEY_ADMIN_PRINCIPALS", "KeyAdminPrincipals"),
     PIPELINE_ROLES[1]: ("PIPELINE_PRINCIPALS", "PipelinePrincipals"),
 }
+# The backup roles exist on an account in the prod release stage only.
+PROD_ROLE_PRINCIPALS = {
+    BACKUP_ADMIN_ROLE: ("BACKUP_ADMIN_PRINCIPALS", "BackupAdminPrincipals"),
+    RESTORE_ROLE: ("RESTORE_PRINCIPALS", "RestorePrincipals"),
+}
 
 
-def account_role_principals(account: str) -> dict[str, tuple[str, list[str]]]:
+def account_role_principals(account: str, stage: str) -> dict[str, tuple[str, list[str]]]:
     """Each account role's template parameter and the principals it trusts; stops on a missing
     or invalid setting before anything is deployed."""
+    roles = ROLE_PRINCIPALS | (PROD_ROLE_PRINCIPALS if stage == "prod" else {})
     try:
         return {
             role: (parameter, role_principals(setting, os.environ.get(setting, ""), account))
-            for role, (setting, parameter) in ROLE_PRINCIPALS.items()
+            for role, (setting, parameter) in roles.items()
         }
     except ValueError as e:
         raise SystemExit(f"{e} ({os.environ['ACCOUNT_NAME']} in local.mk); nothing done") from None
+
+
+def creates_backup_linked_role(stage: str, preflight_file: Path = PREFLIGHT) -> bool:
+    """Whether pii-token-account creates AWS Backup's service-linked role: on a prod account
+    that had none before the project. The answer must not change once the stack has created
+    the role, so it comes from the recorded state, not from the account."""
+    if stage != "prod":
+        return False
+    name = "state/account/preflight.json"
+    if not preflight_file.exists():
+        raise SystemExit(f"{name} is missing: run make preflight ACCOUNT=<name> first")
+    recorded = json.loads(preflight_file.read_text())
+    if "backupServiceLinkedRole" not in recorded:
+        raise SystemExit(
+            f"{name} does not record whether {BACKUP_LINKED_ROLE} existed. While the account "
+            "holds nothing of the project (make verify-unbootstrapped), delete the file and "
+            "run make preflight ACCOUNT=<name> again; nothing done"
+        )
+    return not recorded["backupServiceLinkedRole"]
 
 
 def bootstrap(session, me: dict, region: str) -> None:
@@ -128,10 +168,14 @@ def bootstrap(session, me: dict, region: str) -> None:
           f"{ACCOUNT_ROLES_STACK}, then {TOOLKIT_STACK}")  # fmt: skip
     print(f"    qualifier {BOOTSTRAP_QUALIFIER}, Region {region}, no AdministratorAccess")
     print(f"    CDK roles trust only: {', '.join(trusted_patterns(me['Arn']))}")
-    trusted = account_role_principals(me["Account"])
+    stage = os.environ["BOOTSTRAP_RELEASE_STAGE"]
+    trusted = account_role_principals(me["Account"], stage)
     for role, (_, patterns) in trusted.items():
         print(f"    {role} trusts only: {', '.join(patterns)}")
-    stage = os.environ["BOOTSTRAP_RELEASE_STAGE"]
+    linked_role = creates_backup_linked_role(stage)
+    if stage == "prod":
+        origin = "created by this stack" if linked_role else "existed before the project, kept"
+        print(f"    {BACKUP_LINKED_ROLE}: {origin}")
     keys = "deployed by make keys only" if stage == "prod" else "deployed by the pipeline"
     print(f"    release stage {stage}: key stacks {keys}")
     with tempfile.TemporaryDirectory() as tmp:
@@ -146,6 +190,7 @@ def bootstrap(session, me: dict, region: str) -> None:
              "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
              "--parameter-overrides", f"ReleaseStage={stage}",
+             f"CreateBackupLinkedRole={str(linked_role).lower()}",
              *(f"{name}={','.join(found)}" for name, found in trusted.values())])  # fmt: skip
         run(["cdk", "bootstrap", f"aws://{me['Account']}/{region}", "--no-notices",
              "--qualifier", BOOTSTRAP_QUALIFIER, "--toolkit-stack-name", TOOLKIT_STACK,
@@ -235,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "preflight":
         print("preflight: this identity as a pattern for the *_PRINCIPALS settings in local.mk: "
               + ",".join(derive_patterns(me["Arn"])))  # fmt: skip
-        out = ROOT / "state" / "account" / "preflight.json"
+        out = PREFLIGHT
         if out.exists():
             print(f"preflight: {out.relative_to(ROOT)} exists, kept (the state before the project)")
             return 0
