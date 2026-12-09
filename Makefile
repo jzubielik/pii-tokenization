@@ -228,8 +228,9 @@ unbootstrap:
 	$(require_account)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.bootstrap unbootstrap
 
-# The environment (scripts/deploy.py): the boundary stack, all five stacks, then the agent log
-# group. STACK=<Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
+# The environment (scripts/deploy.py): Keys, Masking, Users, Vault, Gateway and Agent, then the
+# agent log group; on a prod account without Keys, which make keys deploys.
+# STACK=<Keys|Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
 # asks before IAM changes; APPROVE=never deploys without asking. Builds the Runtime package
 # first when the agent code changed.
 deploy: build/agent/main.py
@@ -321,8 +322,8 @@ verify-regex-engines:
 
 # Deletes STACK=<part>, or every stack of the environment, after you type the name
 # (scripts/destroy.py). The data (keys, vault table, user pool, Memory) is retained, except in a
-# pull request's environment; PURGE=1 deletes it too, the keys as the key administrator
-# (KEY_ADMIN_PROFILE_<account>). The bootstrap stays. A prod account denies the pipeline any
+# pull request's environment; PURGE=1 deletes it too, except the keys, which make keys-destroy
+# deletes. The bootstrap stays. A prod account denies the pipeline any
 # stack deletion: a person runs it there with PROFILE=<admin profile>.
 destroy:
 	$(require_env)
