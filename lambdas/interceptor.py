@@ -25,8 +25,10 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 OUTPUT_VERSION = "1.0"
-WITHHELD = "Tool result withheld: free-text masking failed."
-REJECTED = "Tool call rejected: arguments could not be restored."
+# What the agent gets when the interceptor itself cannot pass a call or a result on: a category
+# as JSON, like every other error it sees.
+WITHHELD = json.dumps({"error": "result_withheld"})
+REJECTED = json.dumps({"error": "tool_failed"})
 MODES = {"model", "scripted"}
 
 
