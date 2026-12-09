@@ -22,8 +22,8 @@ def test_unknown_check_is_refused(monkeypatch):
 
 
 def test_the_two_checks_have_separate_scopes():
-    account_kinds = {"stack", "tagged", "project role", "assets bucket", "bootstrap role",
-                     "account log group", "account setting"}  # fmt: skip
+    account_kinds = {"stack", "tagged", "project role", "assets bucket", "image repository",
+                     "bootstrap role", "account log group", "account setting"}  # fmt: skip
 
     class Any:
         def client(self, name):

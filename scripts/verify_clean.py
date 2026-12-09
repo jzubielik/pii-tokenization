@@ -7,8 +7,8 @@
   unbootstrapped  make verify-unbootstrapped ACCOUNT=<name>, after make unbootstrap: nothing of
                   the project in the account, of any environment (stacks, tagged resources,
                   roles under /pii-token/), and none of its account layer (bootstrap and account
-                  stacks, assets bucket, bootstrap roles, account log groups), the account
-                  settings equal to state/account/preflight.json
+                  stacks, assets bucket, image repository, bootstrap roles, account log
+                  groups), the account settings equal to state/account/preflight.json
 
 Neither is part of the pipeline: they list the whole account (tagging, roles, pools, AgentCore),
 which would show the pipeline every application's resources. Deletion of Memory, Runtime and
@@ -173,6 +173,11 @@ def account_checks(session) -> dict[str, Callable[[], list[str]]]:
         found = session.client("s3").list_buckets()["Buckets"]
         return [b["Name"] for b in found if b["Name"].startswith("cdk-piitoken-")]
 
+    def repositories() -> list[str]:
+        found = paged(session.client("ecr"), "describe_repositories", "repositories")
+        return [r["repositoryName"] for r in found
+                if r["repositoryName"].startswith("cdk-piitoken-")]  # fmt: skip
+
     def roles() -> list[str]:
         found = paged(session.client("iam"), "list_roles", "Roles")
         return [r["RoleName"] for r in found if r["RoleName"].startswith("cdk-piitoken-")]
@@ -202,7 +207,8 @@ def account_checks(session) -> dict[str, Callable[[], list[str]]]:
         return left
 
     return {"stack": stacks, "tagged": tagged, "project role": project_roles,
-            "assets bucket": buckets, "bootstrap role": roles, "account log group": groups,
+            "assets bucket": buckets, "image repository": repositories,
+            "bootstrap role": roles, "account log group": groups,
             "account setting": settings}  # fmt: skip
 
 
