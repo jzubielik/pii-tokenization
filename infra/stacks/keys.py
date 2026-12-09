@@ -29,7 +29,13 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from constructs import Construct
 
-from infra.naming import BOOTSTRAP_QUALIFIER, KEY_ADMIN_ROLE, ROLE_PATH, Names
+from infra.naming import (
+    BOOTSTRAP_QUALIFIER,
+    KEY_ADMIN_ROLE,
+    RESTORE_SERVICE_ROLE,
+    ROLE_PATH,
+    Names,
+)
 
 # Metadata, policy, lifecycle and grants; no cryptographic operation.
 ADMIN = [
@@ -71,10 +77,30 @@ class KeysStack(Stack):
         interceptor = iam.ArnPrincipal(self.interceptor_role.role_arn)
         via_dynamodb = {"StringEquals": {"kms:ViaService": f"dynamodb.{self.region}.amazonaws.com"}}
 
+        # A restore from a backup (make restore) creates the table again under this key: the
+        # role AWS Backup assumes for it uses the key through DynamoDB. The role exists on an
+        # account in the prod release stage only (infra/bootstrap/account.yaml), and a key
+        # policy may name only roles that exist.
+        restore = []
+        if n.release_stage == "prod":
+            restore.append(
+                iam.PolicyStatement(
+                    sid="RestoreServiceThroughDynamoDB",
+                    principals=[
+                        iam.ArnPrincipal(
+                            self._role_arn(f"{ROLE_PATH.strip('/')}/{RESTORE_SERVICE_ROLE}")
+                        )
+                    ],
+                    actions=DATA,
+                    resources=["*"],
+                    conditions=via_dynamodb,
+                )
+            )
         self.vault_key = self._key(
             "VaultKey",
             f"Encryption of the {n.resource('vault')} table",
             [
+                *restore,
                 iam.PolicyStatement(
                     sid="InterceptorThroughDynamoDB",
                     principals=[interceptor],

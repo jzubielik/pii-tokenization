@@ -18,7 +18,8 @@ endif
 # local.mk has account blocks and environment blocks (local.mk.example):
 # - account <name>: ACCOUNT_ID_<name>, REGION_<name>, ADMIN_PROFILE_<name> (account targets),
 #   PIPELINE_PROFILE_<name> (environment targets), KEY_ADMIN_PROFILE_<name> (make keys),
-#   BACKUP_ADMIN_PROFILE_<name> (make backup, prod release stage),
+#   BACKUP_ADMIN_PROFILE_<name> (make backup, prod release stage), RESTORE_PROFILE_<name>
+#   (make restore, prod release stage),
 #   BOOTSTRAP_RELEASE_STAGE_<name>, and the principals each account role trusts,
 #   KEY_ADMIN_PRINCIPALS_<name> and PIPELINE_PRINCIPALS_<name>, in the prod release stage also
 #   BACKUP_ADMIN_PRINCIPALS_<name> and RESTORE_PRINCIPALS_<name> (make bootstrap);
@@ -28,7 +29,7 @@ endif
 # find the account through ACCOUNT_<env>. PROFILE on the command line overrides the profile
 # (targets a person runs, e.g. make users); nothing is shared between accounts or environments.
 ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFILE \
-	BACKUP_ADMIN_PROFILE \
+	BACKUP_ADMIN_PROFILE RESTORE_PROFILE \
 	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
 	RESTORE_PRINCIPALS
 ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
@@ -54,7 +55,7 @@ ifeq ($(filter command line,$(origin PROFILE)),)
 PROFILE := $(strip $(if $(filter $(ADMIN_TARGETS),$(MAKECMDGOALS)),$(ADMIN_PROFILE),\
 	$(if $(filter keys keys-destroy,$(MAKECMDGOALS)),$(KEY_ADMIN_PROFILE),\
 	$(if $(filter backup backup-now backup-destroy,$(MAKECMDGOALS)),$(BACKUP_ADMIN_PROFILE),\
-	$(PIPELINE_PROFILE)))))
+	$(if $(filter restore,$(MAKECMDGOALS)),$(RESTORE_PROFILE),$(PIPELINE_PROFILE))))))
 endif
 USER_NAME := $(if $(filter command line,$(origin USER)),$(USER))
 unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
@@ -98,6 +99,7 @@ AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DO
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT_ID) -e ACCOUNT_NAME=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
 	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
 	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) -e DAYS=$(DAYS) \
+	-e RECOVERY_POINT=$(RECOVERY_POINT) \
 	-e 'KEY_ADMIN_PRINCIPALS=$(KEY_ADMIN_PRINCIPALS)' -e 'PIPELINE_PRINCIPALS=$(PIPELINE_PRINCIPALS)' \
 	-e 'BACKUP_ADMIN_PRINCIPALS=$(BACKUP_ADMIN_PRINCIPALS)' -e 'RESTORE_PRINCIPALS=$(RESTORE_PRINCIPALS)' \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
@@ -117,7 +119,7 @@ CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,0000000
 	-c guardrailVersion=1
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -268,6 +270,14 @@ backup-now:
 backup-destroy:
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.backup destroy
+
+# The vault table restored from a backup, as the restore operator (RESTORE_PROFILE_<account>,
+# scripts/restore.py): RECOVERY_POINT=<arn>, or the latest completed one of the vault. The table
+# must not exist; it is restored under its fixed name with the vault key, then checked and
+# tagged. make import-plan, make import and make deploy adopt it.
+restore:
+	$(require_env)
+	@$(AWS_RUN) python -m scripts.restore
 
 # adjuster (in the group) and intern with permanent passwords shown once (scripts/users.py);
 # an existing user gets a new password.

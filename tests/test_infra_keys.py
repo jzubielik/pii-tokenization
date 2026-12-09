@@ -3,7 +3,7 @@ import json
 import pytest
 
 from infra.app import build
-from infra.naming import KEY_ADMIN_ROLE, ROLE_PATH
+from infra.naming import KEY_ADMIN_ROLE, RESTORE_SERVICE_ROLE, ROLE_PATH
 from infra.stacks.keys import PROTECTED
 
 
@@ -132,3 +132,18 @@ def test_deletion_protection_off_only_for_a_pull_request(test_context, env, prot
     vault = app.synth().get_stack_by_name(f"PiiToken-{env}-Vault").template
     (table,) = resources(vault, "AWS::DynamoDB::GlobalTable").values()
     assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is protected
+
+
+def test_only_a_prod_account_lets_the_restore_service_role_use_the_vault_key(test_context):
+    on_prod = statements(key(keys_template(test_context, "dev", "prod"), "VaultKey"))
+    restore = on_prod["RestoreServiceThroughDynamoDB"]
+    assert f"role{ROLE_PATH}{RESTORE_SERVICE_ROLE}" in principals(restore)
+    assert restore["Condition"] == {
+        "StringEquals": {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
+    }
+    on_test = statements(key(keys_template(test_context, "dev", "test"), "VaultKey"))
+    assert "RestoreServiceThroughDynamoDB" not in on_test
+    for name in ("HmacKey", "MemoryKey"):
+        assert RESTORE_SERVICE_ROLE not in json.dumps(
+            key(keys_template(test_context, "dev", "prod"), name)
+        )

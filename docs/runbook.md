@@ -45,6 +45,7 @@ on the command line overrides the selection.
 | `PIPELINE_PROFILE_<account>` | `deploy`, `destroy`, `import`, `smoke-interceptor` |
 | `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy` |
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
+| `RESTORE_PROFILE_<account>` | `restore` |
 | `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `whoami`, `model-route` |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
@@ -77,6 +78,7 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `PIPELINE_PROFILE_<name>` | Profile of `pii-token-pipeline-sso` in this account. |
 | `KEY_ADMIN_PROFILE_<name>` | Profile of `pii-token-key-admin` in this account. |
 | `BACKUP_ADMIN_PROFILE_<name>` | Profile of `pii-token-backup-admin` in this account. Used on an account in the `prod` release stage only. |
+| `RESTORE_PROFILE_<name>` | Profile of `pii-token-restore` in this account. Used on an account in the `prod` release stage only. |
 | `BOOTSTRAP_RELEASE_STAGE_<name>` | Account release stage, `test` or `prod`. Mandatory; there is no default value. |
 | `KEY_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-key-admin`: comma-separated ARN patterns of IAM roles or users of the account. Mandatory; there is no default value. |
 | `PIPELINE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |

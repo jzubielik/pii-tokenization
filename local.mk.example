@@ -29,6 +29,8 @@ PIPELINE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.
 # backup, backup-now, backup-destroy; role_arn .../role/pii-token/pii-token-backup-admin), and
 # who administers the backups and who restores.
 # BACKUP_ADMIN_PROFILE_sandbox = pii-token-backup-admin-sandbox
+# The restore operator's profile (make restore; role_arn .../role/pii-token/pii-token-restore).
+# RESTORE_PROFILE_sandbox = pii-token-restore-sandbox
 # BACKUP_ADMIN_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<BackupPermissionSet>_????????????????
 # RESTORE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<RestorePermissionSet>_????????????????
 

@@ -402,7 +402,10 @@ def test_restore_role_only_restores():
         "backup:StartRestoreJob", "backup:DescribeRecoveryPoint",
         "backup:GetRecoveryPointRestoreMetadata", "backup:ListRecoveryPointsByBackupVault",
         "backup:DescribeRestoreJob", "backup:ListRestoreJobs", "iam:PassRole",
+        "cloudformation:DescribeStacks", "dynamodb:DescribeTable", "dynamodb:TagResource",
     }  # fmt: skip
+    assert statements["KeysStackRead"]["Resource"].endswith(":stack/PiiToken-*-Keys/*")
+    assert statements["VaultTableMetadata"]["Resource"].endswith(":table/pii-token-*-vault")
     assert statements["RestoreRecoveryPoints"]["Condition"] == {
         "StringEquals": {"aws:ResourceTag/project": "pii-tokenization"}
     }
