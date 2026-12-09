@@ -25,17 +25,20 @@ class Tokenizer:
 
     def tokenize(self, node: Any) -> tuple[Any, int]:
         count = [0]
-        return self._tokenize(node, None, count), count[0]
+        return self._tokenize(node, None, count, False), count[0]
 
     def detokenize(self, node: Any) -> tuple[Any, int]:
         count = [0]
         return self._walk(node, lambda text: self._detokenize_text(text, count)), count[0]
 
-    def _tokenize(self, node: Any, field: str | None, count: list[int]) -> Any:
+    def _tokenize(self, node: Any, field: str | None, count: list[int], free: bool) -> Any:
+        # A free-text field makes everything below it free text, through objects, lists and
+        # strings that hold JSON: only fields with a kind of their own are exempt.
+        free = free or field in self.identifiers.free_text_fields
         if isinstance(node, dict):
-            return {k: self._tokenize(v, k, count) for k, v in node.items()}
+            return {k: self._tokenize(v, k, count, free) for k, v in node.items()}
         if isinstance(node, list):
-            return [self._tokenize(v, field, count) for v in node]
+            return [self._tokenize(v, field, count, free) for v in node]
         if not isinstance(node, str):
             return node
         kind = self.identifiers.field_kind(field) if field else None
@@ -44,16 +47,17 @@ class Tokenizer:
             return self.vault.tokenize(kind, node)
         parsed = _parse_json(node)
         if parsed is not None:
-            return json.dumps(self._tokenize(parsed, None, count), ensure_ascii=False)
+            return json.dumps(self._tokenize(parsed, None, count, free), ensure_ascii=False)
 
         def substitute(kind: str, value: str) -> str:
             count[0] += 1
             return self.vault.tokenize(kind, value)
 
-        if field not in self.identifiers.free_text_fields:
+        if not free:
             return self.identifiers.replace(node, substitute)
-        # Free text: the guardrail first, so a phone number keeps its {PHONE} marker; a run it
-        # leaves is masked by the second pass.
+        # Valid identifiers become tokens before the guardrail sees the text; the guardrail then
+        # masks the rest (a phone number keeps its {PHONE} marker), and the second pass masks
+        # any identifier-shaped run the guardrail left.
         text = self.identifiers.replace(node, substitute, mask_invalid=False)
         return self.identifiers.replace(self.mask_free_text(text), substitute)
 

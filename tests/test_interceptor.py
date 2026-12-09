@@ -244,3 +244,28 @@ def test_free_text_keeps_guardrail_markers_and_masks_what_it_leaves(vault, guard
     assert out["description"].startswith("Phone {PHONE}, typo ID {NATIONAL_ID}, ID NATIONAL_ID_")
     [seen] = guardrail.seen
     assert "12345678903" not in seen
+
+
+def test_free_text_holding_json_is_masked_inside(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    inner = {"note": "Call 12025550143", "claimantName": "Jane Doe"}
+    out, _ = tokenizer.tokenize({"description": json.dumps(inner)})
+    parsed = json.loads(out["description"])
+    assert parsed["note"] == "Call {PHONE}"
+    assert parsed["claimantName"].startswith("PERSON_")
+
+
+def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    nested = {"note": "Call 12025550143", "lines": ["Call 12025550143"], "claimantName": "Jane Doe"}
+    out, _ = tokenizer.tokenize({"description": nested})
+    assert out["description"]["note"] == "Call {PHONE}"
+    assert out["description"]["lines"] == ["Call {PHONE}"]
+    assert out["description"]["claimantName"].startswith("PERSON_")
+
+
+def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    out, _ = tokenizer.tokenize({"note": "Call 12025550143"})
+    assert out["note"] == "Call {NATIONAL_ID}"
+    assert guardrail.seen == []
