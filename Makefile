@@ -31,7 +31,7 @@ endif
 ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFILE \
 	BACKUP_ADMIN_PROFILE RESTORE_PROFILE \
 	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
-	RESTORE_PRINCIPALS
+	RESTORE_PRINCIPALS SEPARATION_PROFILES
 ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
 SHELL_CONFIG := $(strip $(foreach v,ACCOUNT PROFILE,$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
@@ -43,7 +43,8 @@ $(foreach v,$(ENV_VARS),$(if $(filter command line,$(origin $(v))),,\
 	$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),$(eval $(v) := $$($(v)_$(ENV))))))
 $(foreach v,$(ACCOUNT_VARS),$(if $(and $(ACCOUNT),$(filter file,$(origin $(v)_$(ACCOUNT)))),\
 	$(eval $(v) := $$($(v)_$(ACCOUNT)))))
-ACCOUNT_TARGETS := preflight bootstrap account-observability unbootstrap verify-unbootstrapped
+ACCOUNT_TARGETS := preflight bootstrap account-observability unbootstrap verify-unbootstrapped \
+	verify-role-separation
 # Environment targets a person runs, with the admin profile: they create users, read Memory,
 # logs, keys and roles, or search the whole account, none of which the pipeline may do. The
 # pipeline profile is the default only for deploy, destroy, import and smoke-interceptor.
@@ -102,6 +103,7 @@ AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DO
 	-e RECOVERY_POINT=$(RECOVERY_POINT) \
 	-e 'KEY_ADMIN_PRINCIPALS=$(KEY_ADMIN_PRINCIPALS)' -e 'PIPELINE_PRINCIPALS=$(PIPELINE_PRINCIPALS)' \
 	-e 'BACKUP_ADMIN_PRINCIPALS=$(BACKUP_ADMIN_PRINCIPALS)' -e 'RESTORE_PRINCIPALS=$(RESTORE_PRINCIPALS)' \
+	-e 'SEPARATION_PROFILES=$(SEPARATION_PROFILES)' \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
@@ -118,7 +120,7 @@ CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(C
 CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),prod) \
 	-c guardrailVersion=1
 
-.PHONY: image lint test flow synth package regex-ref whoami model-route \
+.PHONY: image lint test flow synth package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
@@ -453,6 +455,15 @@ verify-destroyed:
 verify-unbootstrapped:
 	$(require_account)
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.verify_clean unbootstrapped
+
+# After make bootstrap: every profile of SEPARATION_PROFILES_<account> tries to assume every
+# account role; each must be let in exactly where the role's principals setting names it, and
+# into one role at most (scripts/verify_role_separation.py). The sessions obtained are not used.
+verify-role-separation:
+	$(require_account)
+	@mkdir -p results
+	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
+		python -m scripts.verify_role_separation
 
 refresh-login:
 	$(require_env)

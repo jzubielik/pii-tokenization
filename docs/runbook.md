@@ -51,7 +51,7 @@ on the command line overrides the selection.
 | `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy` |
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
 | `RESTORE_PROFILE_<account>` | `restore` |
-| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `whoami`, `model-route` |
+| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `verify-role-separation`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `whoami`, `model-route` |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
 keys or roles, or search the entire account. The pipeline is not permitted to perform these
@@ -89,6 +89,7 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `PIPELINE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |
 | `BACKUP_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-backup-admin`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
 | `RESTORE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
+| `SEPARATION_PROFILES_<name>` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,
 backup administration and restore. The separation is effective only if the lists name different
@@ -126,6 +127,30 @@ and `pii-token-restore-<account>` in the same form.
 
 The role profiles become usable after `make bootstrap` has created the roles. Sessions obtained
 through role chaining are limited to one hour.
+
+The example uses one source profile for every role, which suits an account with a single
+operator and gives no separation of duties. With separate duties each role profile has the
+profile of the person who holds the role as its source, for example an IAM Identity Center
+permission set per role. The trust policy of an account role names the account and narrows it
+by `aws:PrincipalArn`, so the holder also needs the permission to assume that role, and only
+that role, in the permission set:
+
+```
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:aws:iam::<account-id>:role/pii-token/pii-token-key-admin"
+    }
+  ]
+}
+```
+
+The role's principals setting in `local.mk` then names the role that IAM Identity Center
+created for the permission set (`AWSReservedSSO_<permission set>_<suffix>`); `make preflight`
+prints it for the profile in use.
 
 ### 3.4 Configuration check
 
@@ -212,6 +237,28 @@ Repeat step 2 after every change in `infra/bootstrap/` and to change the account
 The stacks are updated in place.
 
 **Rollback:** section 9.4.
+
+### 5.1 Verification of the separation of duties
+
+**Purpose:** confirm that each account role lets in exactly the identities named in its
+principals setting, and that no identity is let into more than one role.
+
+**Prerequisites:** step 2 of section 5 completed; `SEPARATION_PROFILES_<name>` in `local.mk`
+lists the profile of each person who holds a role and the account administrator's profile; an
+active session for each of these profiles.
+
+| Step | Command | Executed by | Expected result |
+| --- | --- | --- | --- |
+| 1 | `make verify-role-separation ACCOUNT=<name>` | account administrator | One row for each profile and role with the expected and the actual outcome; `problems: 0`. |
+
+Each profile calls `sts:AssumeRole` on every account role; the session obtained is not used.
+The outcome is compared with the principals settings: allowed where the setting of the role
+names the identity, denied elsewhere. The check reports a problem in three further cases: an
+identity is let into more than one role, a role lets in none of the profiles tried, or a
+listed identity is denied, which means that its permission set lacks `sts:AssumeRole` on the
+role. On an account where every setting names the same identity the check fails by design: it
+states that the duties are not separated. The result is written to
+`results/role-separation.json`.
 
 ## 6. Deployment
 

@@ -25,6 +25,10 @@ BOOTSTRAP_RELEASE_STAGE_sandbox = test
 # in this form. The separation of duties holds only where the lists name different principals.
 KEY_ADMIN_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<KeyAdminPermissionSet>_????????????????
 PIPELINE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeployPermissionSet>_????????????????
+# For make verify-role-separation: the profiles of the identities to try against every account
+# role, separated by spaces: one for each person who holds a role, and the account
+# administrator's. Each must be let in exactly where the settings above name it.
+# SEPARATION_PROFILES_sandbox = pii-keys pii-deploy pii-backup pii-restore <aws-cli-profile>
 # Only for an account in the prod release stage: the backup administrator's profile (make
 # backup, backup-now, backup-destroy; role_arn .../role/pii-token/pii-token-backup-admin), and
 # who administers the backups and who restores.
