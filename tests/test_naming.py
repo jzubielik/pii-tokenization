@@ -79,7 +79,7 @@ def synthesized_names(context: dict) -> set[str]:
         for stack in app.node.children
         if hasattr(stack, "stack_name")
     )
-    found = set(re.findall(r"pii-token-test-[a-z0-9-]+|pii_token_test_[a-z0-9_]+", text))
+    found = set(re.findall(r"pii-token-test-[a-z0-9-]*[a-z0-9]|pii_token_test_[a-z0-9_]+", text))
     # The login domain ends in the random suffix; it goes with the user pool.
     return {name for name in found if not name.endswith(context["loginSuffix"])}
 
@@ -94,10 +94,16 @@ def test_the_environment_owns_every_name_in_its_templates(test_context, stage):
 
 def test_an_environment_does_not_own_the_names_of_one_that_extends_its_name():
     n = names("qa", "123456789012", "us-east-2", "0a1b2c3d", "test")
-    for own in ("pii-token-qa", "pii-token-qa-vault", "pii-token-qa-gateway-ab12cd",
-                "pii_token_qa_agent-Ab12", "PiiToken-qa-Vault",
+    assert n.owns_gateway_id("pii-token-qa-gateway-ab12cd")
+    assert not n.owns_gateway_id("pii-token-qa-gateway-gateway-ab12cd")
+    for own in ("pii-token-qa", "pii-token-qa-vault",
+                "pii_token_qa_agent-Ab12", "pii_token_qa_agent-Ab12-DEFAULT",
+                "pii_token_qa_memory-Ab12", "PiiToken-qa-Vault",
                 "PiiToken-qa-Agent-RuntimeExecutionRole304CF3D8"):  # fmt: skip
         assert n.owns(own), own
     for other in ("pii-token-qa-2", "pii-token-qa-2-vault", "pii_token_qa_2_agent-Ab12",
-                  "PiiToken-qa-2-Vault", "pii-token-qab-vault", "other"):  # fmt: skip
+                  "PiiToken-qa-2-Vault", "pii-token-qab-vault", "other",
+                  "pii-token-qa-gateway-gateway", "pii-token-qa-gateway-vault",
+                  "pii-token-qa-gateway-gateway-ab12cd", "pii_token_qa_agent_agent-Ab12",
+                  "pii-token-qa-unknown"):  # fmt: skip
         assert not n.owns(other), other

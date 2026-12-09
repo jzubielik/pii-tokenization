@@ -97,20 +97,24 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
         return [r["ResourceARN"] for r in found if tagged_left(r["ResourceARN"], cognito, kms)]
 
     def log_groups() -> list[str]:
-        # (directory, start of the name in it): the name must be the environment's own, the
-        # directory /pii-token/<env>/ already is.
+        # (directory, start of the name in it, whether the name is the environment's own); the
+        # directory /pii-token/<env>/ is the environment's as a whole.
         places = (
-            (f"/{PREFIX}/{env}/", ""),
-            ("/aws/lambda/", dash),
-            ("/aws/bedrock-agentcore/runtimes/", f"{snake}agent-"),
-            ("/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/", dash),
+            (f"/{PREFIX}/{env}/", "", lambda name: True),
+            ("/aws/lambda/", dash, n.owns),
+            ("/aws/bedrock-agentcore/runtimes/", f"{snake}agent-", n.owns),
+            (
+                "/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/",
+                dash,
+                n.owns_gateway_id,
+            ),
         )
         return [
             g["logGroupName"]
-            for directory, start in places
+            for directory, start, own in places
             for g in paged(logs, "describe_log_groups", "logGroups",
                            logGroupNamePrefix=directory + start)
-            if not start or n.owns(g["logGroupName"][len(directory):].split("/")[0])
+            if own(g["logGroupName"][len(directory):].split("/")[0])
         ]  # fmt: skip
 
     def secrets() -> list[str]:

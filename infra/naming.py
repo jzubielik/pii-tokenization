@@ -60,15 +60,14 @@ BACKUP_ROLES = (BACKUP_ADMIN_ROLE, RESTORE_ROLE, BACKUP_SERVICE_ROLE, RESTORE_SE
 # PiiToken-<env>-Backup: not one of STACK_PARTS, which the pipeline deploys; the backup
 # administrator deploys it (make backup).
 BACKUP_STACK_PART = "Backup"
-# The first word of every component in the names pii-token-<env>-<component> and
-# pii_token_<env>_<component> (Names.owns). A name with a new first word fails
-# tests/test_naming.py until the word is added here.
-COMPONENT_WORDS = (
-    "agent", "auditor", "backup", "codedeploy", "developer", "dynamodb", "exchange", "external",
-    "functions", "gateway", "gw", "interceptor", "internal", "login", "memory", "probe",
-    "tester", "tools", "users", "vault",
+# Every component of the names pii-token-<env>-<component> and pii_token_<env>_<component>
+# (Names.owns). A name in a synthesized template that is not listed fails tests/test_naming.py.
+COMPONENTS = (
+    "agent-log-findings", "auditor", "backup", "codedeploy", "developer", "exchange", "external",
+    "functions", "gateway", "gateway-logs", "gw-operator", "interceptor", "interceptor-errors",
+    "internal", "login", "memory", "probe", "tester", "tools", "tools-errors", "users", "vault",
 )  # fmt: skip
-SNAKE_WORDS = ("agent", "allow", "memory", "policy")
+SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # AgentCore's, for the workload identities of Runtimes and gateways: also one per account.
@@ -122,19 +121,26 @@ class Names:
         return f"PiiToken-{self.env}-{part}"
 
     def owns(self, name: str) -> bool:
-        """Whether a physical name belongs to this environment and not to one whose name starts
-        with this one (qa and qa-2): after the environment comes the first word of a component
-        or the part of a stack."""
-        if name == self.guardrail:
-            return True
-        for prefix, words in (
-            (f"{PREFIX}-{self.env}-", COMPONENT_WORDS),
-            (f"{self._snake}_", SNAKE_WORDS),
-            (f"PiiToken-{self.env}-", (*STACK_PARTS, BACKUP_STACK_PART)),
-        ):
-            if name.startswith(prefix):
-                return re.split("[-_]", name[len(prefix) :], maxsplit=1)[0] in words
-        return False
+        """Whether a physical name is one of this environment's, and of no other: one of its
+        fixed names, or a fixed name with the ending a service or CDK adds."""
+        parts = (*STACK_PARTS, BACKUP_STACK_PART)
+        fixed = {
+            self.guardrail,
+            *(self.stack(part) for part in parts),
+            *(self.resource(component) for component in COMPONENTS),
+            *(f"{self._snake}_{component}" for component in SNAKE_COMPONENTS),
+        }
+        generated = (
+            f"{re.escape(self.memory)}-[A-Za-z0-9]+",  # the id of the Memory
+            f"{re.escape(self.runtime)}-[A-Za-z0-9]+(-DEFAULT)?",  # the Runtime, its log group
+            f"PiiToken-{re.escape(self.env)}-({'|'.join(parts)})-.+",  # roles CDK names
+        )
+        return name in fixed or any(re.fullmatch(pattern, name) for pattern in generated)
+
+    def owns_gateway_id(self, ident: str) -> bool:
+        """A gateway's id is its name and an ending without hyphens. Asked only where gateway
+        ids are listed: another environment's fixed name can have the same shape."""
+        return re.fullmatch(f"{re.escape(self.gateway)}-[a-z0-9]+", ident) is not None
 
     def resource(self, component: str) -> str:
         """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""

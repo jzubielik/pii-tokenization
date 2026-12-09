@@ -165,7 +165,7 @@ class VaultStack(Stack):
         alarm = cloudwatch.Alarm(
             self,
             f"{name}Errors",
-            alarm_name=f"{function.function_name}-errors",
+            alarm_name=self.n.resource(f"{name.lower()}-errors"),
             metric=alias.metric_errors(period=Duration.minutes(1)),
             threshold=1,
             evaluation_periods=1,
