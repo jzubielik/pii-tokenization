@@ -152,7 +152,8 @@ def test_logs_contain_no_plain_values(handler, vault, caplog):
     token = vault.tokenize("NATIONAL_ID", "12345678903")
     with caplog.at_level(logging.INFO):
         handler(claim_response(), CONTEXT)
-        handler(request_event(call_body(2, "x", {"nationalId": token})), CONTEXT)
+        body = call_body(2, "Policies___find_by_national_id", {"nationalId": token})
+        handler(request_event(body), CONTEXT)
     assert len(caplog.records) == 2
     assert not [v for v in PLAIN if v in caplog.text]
     assert json.loads(caplog.records[0].getMessage()) == {
@@ -481,3 +482,53 @@ def test_a_field_on_no_list_stops_the_tokenizer(vault, guardrail):
                      {"claimId": json.dumps({"note": "x"})}):  # fmt: skip
         with pytest.raises(ValueError, match="not classified"):
             tokenizer.tokenize(document)
+
+
+def refused(handler, name: str, arguments: dict) -> dict:
+    """The answer to a call the request interceptor does not pass on to the tool."""
+    out = handler(request_event(call_body(7, name, arguments)), CONTEXT)
+    assert set(out["mcp"]) == {"transformedGatewayResponse"}
+    result = out["mcp"]["transformedGatewayResponse"]["body"]["result"]
+    assert result["isError"] is True
+    return json.loads(result["content"][0]["text"])
+
+
+def test_an_argument_the_tool_does_not_declare_refuses_the_call(handler, vault):
+    token = vault.tokenize("NAME", "Jane Doe")
+    answer = refused(handler, "Claims___get_claim", {"claimId": "CLM-1001", "note": token})
+    assert answer == {"error": "invalid_arguments", "allowed": ["claimId"]}
+
+
+def test_a_token_is_restored_only_in_an_argument_that_accepts_its_kind(handler, vault):
+    name = vault.tokenize("NAME", "Jane Doe")
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    # A claim identifier is no personal data: no token belongs there, and none is restored.
+    assert refused(handler, "Claims___get_claim", {"claimId": name}) == {
+        "error": "invalid_arguments",
+        "token_not_accepted": [{"field": "claimId", "accepts": []}],
+    }
+    assert refused(handler, "Policies___find_by_national_id", {"nationalId": name}) == {
+        "error": "invalid_arguments",
+        "token_not_accepted": [{"field": "nationalId", "accepts": ["NATIONAL_ID"]}],
+    }
+    body = call_body(8, "Policies___find_by_national_id", {"nationalId": national_id})
+    out = handler(request_event(body), CONTEXT)["mcp"]["transformedGatewayRequest"]["body"]
+    assert out["params"] == {
+        "name": "Policies___find_by_national_id",
+        "arguments": {"nationalId": "12345678903"},
+    }
+
+
+def test_a_refused_call_restores_nothing_and_logs_no_value(handler, vault, caplog):
+    token = vault.tokenize("NAME", "Jane Doe")
+    with caplog.at_level(logging.INFO):
+        answer = refused(handler, "Claims___get_claim", {"claimId": token})
+    assert "Jane Doe" not in json.dumps(answer) and "Jane Doe" not in caplog.text
+    assert json.loads(caplog.records[0].getMessage())["error"] == "ArgumentsRefused"
+
+
+def test_a_tool_this_package_does_not_define_gets_no_arguments(handler):
+    assert refused(handler, "Other___tool", {"x": "y"}) == {
+        "error": "invalid_arguments",
+        "allowed": [],
+    }

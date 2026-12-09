@@ -93,3 +93,17 @@ def test_a_tool_returns_only_the_fields_it_declares():
     ]
     for name, args in calls:
         assert document_fields(lambda_handler(args, context(name))) <= declared[name], name
+
+
+def test_every_argument_that_accepts_tokens_is_an_argument_of_a_tool():
+    from lambdas.tools import TOOL_SCHEMAS
+    from piitoken.identifiers import Identifiers
+
+    ids = Identifiers.load()
+    arguments = {
+        field for specs in TOOL_SCHEMAS.values() for spec in specs
+        for field in schema_fields(spec["inputSchema"])
+    }  # fmt: skip
+    kinds = set(ids.fields.values()) | set(ids.guardrail_types) | {p.name for p in ids.patterns}
+    assert set(ids.argument_kinds) <= arguments
+    assert {kind for accepted in ids.argument_kinds.values() for kind in accepted} <= kinds

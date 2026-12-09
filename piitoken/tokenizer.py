@@ -42,6 +42,15 @@ def describe_error(text: str, fields: set[str]) -> dict:
     return {"error": "invalid_arguments", **{key: value for key, value in found.items() if value}}
 
 
+class ArgumentsRefused(ValueError):
+    """A call's arguments are not passed on to the tool. reason is the answer for the agent,
+    made of the tool's field names and the configured kinds only."""
+
+    def __init__(self, reason: dict) -> None:
+        super().__init__(reason["error"])
+        self.reason = reason
+
+
 class Tokenizer:
     """Replaces sensitive values with tokens in what a tool returns, and tokens with values in
     what a tool is called with.
@@ -138,6 +147,44 @@ class Tokenizer:
     def detokenize(self, node: Any) -> tuple[Any, int]:
         count = [0]
         return self._walk(node, lambda text: self._detokenize_text(text, count)), count[0]
+
+    def detokenize_arguments(self, arguments: Any, fields: set[str]) -> tuple[dict, int]:
+        """The arguments of a tool call with tokens restored to values. fields are the names in
+        the tool's input schema: an argument outside them refuses the call, because the gateway
+        passes on fields its schema does not name. A token is restored only in an argument
+        configured to accept its kind (identifiers.json argumentKinds), and refuses the call
+        anywhere else: restoring every token would hand a value to whichever argument the
+        model put it in."""
+        if not isinstance(arguments, dict):
+            raise ArgumentsRefused({"error": "invalid_arguments", "allowed": sorted(fields)})
+        found: list[tuple[str, str]] = []
+        self._argument_tokens(arguments, None, fields, found)
+        accepted = self.identifiers.argument_kinds
+        refused = sorted({name for name, kind in found if kind not in accepted.get(name, [])})
+        if refused:
+            raise ArgumentsRefused({
+                "error": "invalid_arguments",
+                "token_not_accepted": [
+                    {"field": name, "accepts": accepted.get(name, [])} for name in refused
+                ],
+            })  # fmt: skip
+        return self.detokenize(arguments)
+
+    def _argument_tokens(
+        self, node: Any, field: str | None, fields: set[str], found: list[tuple[str, str]]
+    ) -> None:
+        """Collects (argument, kind) for every token in the arguments."""
+        if isinstance(node, dict):
+            if not set(node) <= fields:
+                raise ArgumentsRefused({"error": "invalid_arguments", "allowed": sorted(fields)})
+            for key, value in node.items():
+                self._argument_tokens(value, key, fields, found)
+        elif isinstance(node, list):
+            for value in node:
+                self._argument_tokens(value, field, fields, found)
+        elif isinstance(node, str):
+            # A token is KIND_ and 17 characters of digest.
+            found += [(field or "", token[:-18]) for token in TOKEN.findall(node)]
 
     def _substitute(self, count: list[int]) -> Callable[[str, str], str]:
         def substitute(kind: str, value: str) -> str:

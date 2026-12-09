@@ -67,6 +67,9 @@ class Identifiers:
         self.free_text_fields: list[str] = config["freeTextFields"]
         # Fields of a tool result that hold no personal data and pass as they are.
         self.plain_fields: list[str] = config.get("plainFields", [])
+        # Arguments of the tools that take a value, and the kinds of token restored in each.
+        # In any other argument a token is refused: a value goes only where it is meant to.
+        self.argument_kinds: dict[str, list[str]] = config.get("argumentKinds", {})
         # The types of personal data the guardrail is configured to detect in free text.
         self.guardrail_types: list[str] = config.get("guardrailTypes", [])
         self.patterns = [_pattern(entry) for entry in config["patterns"]]

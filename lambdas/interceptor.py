@@ -18,7 +18,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from piitoken.tokenizer import Tokenizer
+from piitoken.tokenizer import ArgumentsRefused, Tokenizer
 from piitoken.vault import TOKEN as _TOKEN
 
 logger = logging.getLogger()
@@ -148,8 +148,21 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
 
     if not is_call:
         return _output("mcp", "transformedGatewayRequest", {"body": body})
+    params = body.get("params")
+    params = params if isinstance(params, dict) else {}
     try:
-        new_body, count = tokenizer.detokenize(body)
+        arguments, count = tokenizer.detokenize_arguments(
+            params.get("arguments", {}), argument_fields(params.get("name"))
+        )
+    except ArgumentsRefused as refused:
+        # The agent learns which fields the tool takes and where a token is not accepted,
+        # and can correct the call; nothing was restored.
+        _log(request_id, "tool-request", 0, error=type(refused).__name__)
+        return _output(
+            "mcp",
+            "transformedGatewayResponse",
+            {"statusCode": 200, "body": _tool_error(body.get("id"), json.dumps(refused.reason))},
+        )
     except Exception as exc:
         # A transformedGatewayResponse from the request interceptor answers the call
         # at once; the tool is not invoked with tokens in place of values.
@@ -160,6 +173,7 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
             {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
         )
     _log(request_id, "tool-request", count)
+    new_body = {**body, "params": {**params, "arguments": arguments}}
     return _output("mcp", "transformedGatewayRequest", {"body": new_body})
 
 
