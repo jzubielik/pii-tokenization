@@ -17,7 +17,7 @@ All commands are executed from the repository root. Account-level targets take
 | Pull request environment | An environment named `pr-<n>`, created and removed by the pipeline. Its data is deleted together with its stacks. |
 | Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE_<account>`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
 | Retained data | The data keys, vault table, user pool with its group, and Memory of an environment that is not a pull request environment. These resources are kept when their stacks are deleted (DeletionPolicy `Retain`). |
-| Pipeline | The roles `pii-token-pipeline-github` (GitHub OIDC) and `pii-token-pipeline-sso` (the same permissions, for an operator). Both carry the single managed policy `PiiTokenPipeline`. |
+| Pipeline | The role `pii-token-pipeline-sso`, assumed by an operator, with the managed policy `PiiTokenPipeline`. The account preparation creates no role for GitHub OIDC; a CI role is to carry the same policy. |
 
 ## 2. Roles and responsibilities
 
@@ -27,18 +27,18 @@ another identity.
 | Identity | Profile in `local.mk` | Permitted operations | Excluded operations |
 | --- | --- | --- | --- |
 | Account administrator (operator, IAM Identity Center) | `ADMIN_PROFILE_<account>` | account preparation and removal; user creation; deletion of retained application data; verification of removal | management of the data keys of a `prod` environment |
-| Pipeline | `PIPELINE_PROFILE_<account>` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; listing of account resources; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` stack |
-| Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE_<account>` | deployment and removal of the `Keys` stack of a `prod` environment | access to data; cryptographic use of keys |
+| Pipeline | `PIPELINE_PROFILE_<account>` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; search of account resources by tag; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` or `*-Backup` stack |
+| Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE_<account>` | deployment of the `Keys` stack of a `prod` environment; removal of the keys of any environment (`make keys-destroy`) | access to data; cryptographic use of keys |
 | Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE_<account>` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
 | Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE_<account>` | start of a restore job of the vault table | management of backups, keys and stacks |
 
 The backup administrator and the restore operator exist on an account in the `prod` release
 stage only.
 
-The pipeline roles share one policy, so a deployment performed by an operator through
-`pii-token-pipeline-sso` uses exactly the permissions of a deployment performed by CI. IAM roles
-and keys are created only by the CloudFormation execution role, within the permissions
-boundary `PiiTokenCdkPermissionsBoundary`.
+A deployment performed by an operator through `pii-token-pipeline-sso` uses the permissions of
+`PiiTokenPipeline` only, the policy intended for CI. IAM roles and keys are created only by the
+CloudFormation execution role, within the permissions boundary
+`PiiTokenCdkPermissionsBoundary`.
 
 ### 2.1 Default profile of each target
 
@@ -139,7 +139,7 @@ in `local.mk`. It applies to every environment of the account and is used in two
 
 | Applied by | Aspect | `test` | `prod` |
 | --- | --- | --- | --- |
-| `make bootstrap` (account IAM) | Pipeline permissions | the pipeline may create, update and delete every `PiiToken-*` stack | the pipeline may not delete any stack and may not change any `PiiToken-*-Keys` stack (explicit Deny in `PiiTokenPipeline` and in the CDK deploy role) |
+| `make bootstrap` (account IAM) | Pipeline permissions | the pipeline may create, update and delete every `PiiToken-*` stack | the pipeline may not delete any stack and may not change any `PiiToken-*-Keys` or `PiiToken-*-Backup` stack (explicit Deny in `PiiTokenPipeline` and in the CDK deploy role) |
 | `make deploy`, `make keys` (environment templates) | Deployment of the `Keys` stack | by the pipeline, as part of `make deploy` | by the key administrator, `make keys`; `make deploy` excludes the stack and requires it to exist |
 | `make deploy`, `make keys` (environment templates) | Key policies | the CloudFormation execution role may manage the keys | every principal except `pii-token-key-admin` is denied key management: policy changes, deletion, disabling, rotation changes, tagging and grants other than for AWS services |
 | `make bootstrap` (account IAM) | Backup roles | none | `pii-token-backup-admin`, `pii-token-restore`, `pii-token-backup-service`, `pii-token-restore-service`; `AWSServiceRoleForBackup` if the account had none |
@@ -310,11 +310,13 @@ not permitted to read; they run with the account administrator's profile (sectio
 | 6 | `make verify-read-access ENV=<env>` | Read access of users, operator roles and the agent role. |
 | 7 | `make verify-model-log ENV=<env>` | Spans, invocation log and Memory contain no plain values. Requires a prior `make run ... MODE=model`. |
 | 8 | `make verify-key ENV=<env>` | Only the interceptor performs `GenerateMac` with the HMAC key. |
-| 9 | `make verify-span-values ENV=<env>` | Spans are masked. Performs up to three paid model invocations; execute last. |
+| 9 | `make verify-kms-deny ENV=<env>` | The Runtime role cannot use the project key or the Memory key outside the services it calls through (IAM policy simulator). |
+| 10 | `make verify-span-values ENV=<env>` | Spans are masked. Performs up to three paid model invocations; execute last. |
 
 Checks 4 and 5 deploy rule variants of the Gateway stack and restore the production variant on
-completion. Each check writes `results/<check>.json` (counts and statuses only, never event
-contents) and returns a non-zero exit code only if a defect is found.
+completion. Each check writes a file in `results/` (counts, statuses and the texts of the
+synthetic test samples; never the contents of log events). The exit code is non-zero if a
+defect is found, if the result is inconclusive or if an AWS call fails.
 
 ## 9. Removal
 
@@ -341,9 +343,11 @@ Stacks and data, on every account:
 | 1 | `make destroy ENV=<env> PURGE=1 CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks, vault table, user pool and Memory deleted. The keys are not affected. |
 | 2 | `make keys-destroy ENV=<env> CONFIRM=PiiToken-<env>-Keys` | key administrator | The `Keys` stack deleted if it remains; the keys scheduled for deletion. |
 
-The keys are always removed by the key administrator: their policies permit key management
-only to `pii-token-key-admin` and, on an account in the `test` release stage, to the
-CloudFormation execution role. The account administrator is not named in them.
+The keys are always removed by the key administrator. The policies of the vault and HMAC keys
+permit key management only to `pii-token-key-admin` and, on an account in the `test` release
+stage, to the CloudFormation execution role; the account administrator is not named in them.
+The Memory key delegates to the account, and on an account in the `prod` release stage its
+policy denies key management to every principal except `pii-token-key-admin`.
 
 Notes on removal:
 
@@ -643,7 +647,7 @@ On an account in the `test` release stage, `make deploy` performs steps 3 and 4.
 | `AccessDenied` for `assumed-role/pii-token-pipeline-sso` | A script calls an AWS API that `PiiTokenPipeline` does not permit. | Add the single missing action, restricted to the project, in `infra/bootstrap/account.yaml`; run `make bootstrap ACCOUNT=<name>`. |
 | `AccessDenied` for `cdk-piitoken-cfn-exec-role` in a stack event | The execution policy does not permit an action required by a resource handler. | Add the single missing action, restricted to the project, in `infra/bootstrap/execution-policies.yaml`; run `make bootstrap ACCOUNT=<name>`. |
 | Explicit Deny from `PiiTokenPipeline` on an account in the `prod` release stage | Intended control. | Perform the deletion with `PROFILE=<admin profile>`, or as the key administrator with `make keys` or `make keys-destroy`. |
-| A stack in `ROLLBACK_COMPLETE` | The first creation of the stack failed. | Run `make destroy ENV=<env> STACK=<part>`, then `make deploy ENV=<env> STACK=<part>`. For `PiiToken-<env>-Keys` on an account in the `prod` release stage: `make keys-destroy`, then `make keys`; keys retained by the failed creation are included by `keys-destroy`. |
+| A stack in `ROLLBACK_COMPLETE` | The first creation of the stack failed. | Run `make destroy ENV=<env> STACK=<part>` (on an account in the `prod` release stage with `PROFILE=<admin profile>`), then `make deploy ENV=<env> STACK=<part>`. For `PiiToken-<env>-Keys` on an account in the `prod` release stage: `make keys-destroy`, then `make keys`; keys retained by the failed creation are included by `keys-destroy`. |
 | "the change would replace or remove data" | The change set would replace or remove a data resource. | No change was applied. If the data is not required, remove it (section 9) and deploy again; otherwise migrate the data. |
 | A failed CodeDeploy deployment | The new function version failed or raised its error alarm. | The stack rolls back and the alias returns to the previous version. The cause is shown in the CodeDeploy console, application `pii-token-<env>-functions`. |
 | `account settings missing` | Section 5, step 3, was not executed. | Run `make account-observability ACCOUNT=<name>`. |
