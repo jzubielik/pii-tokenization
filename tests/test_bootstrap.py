@@ -218,6 +218,7 @@ def test_only_a_prod_account_keeps_the_pipeline_off_the_key_stacks():
     deny = deploy_statements("prod")["DenyKeyStacks"]
     assert deny["Action"] == STACK_WRITES
     assert "stack/PiiToken-*-Keys/*" in json.dumps(deny["Resource"])
+    assert "stack/PiiToken-*-Backup/*" in json.dumps(deny["Resource"])
 
 
 @pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
@@ -529,3 +530,4 @@ def test_prod_account_pipeline_deletes_no_stack_and_changes_no_key_stack():
     keys = found["ProdNoDeleteNoKeys"][1]
     assert "cloudformation:ExecuteChangeSet" in keys["Action"]
     assert "PiiToken-*-Keys" in json.dumps(keys["Resource"])
+    assert "PiiToken-*-Backup" in json.dumps(keys["Resource"])

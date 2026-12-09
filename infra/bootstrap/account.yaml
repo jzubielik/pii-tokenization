@@ -373,14 +373,16 @@ Resources:
           - !If
             - Prod
             # A prod account: the pipeline deletes no stack (a person destroys production) and
-            # changes no key stack (make keys). scripts/destroy.py calls DeleteStack with these
-            # credentials, so the CDK deploy role's own Deny does not cover it.
+            # changes no key stack (make keys) and no backup stack (make backup).
+            # scripts/destroy.py calls DeleteStack with these credentials, so the CDK deploy
+            # role's own Deny does not cover it.
             - Sid: ProdNoDeleteNoKeys
               Effect: Deny
               Action: [cloudformation:DeleteStack, cloudformation:ExecuteChangeSet,
                        cloudformation:DeleteChangeSet]
               Resource:
                 - !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Keys/*
+                - !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Backup/*
             - !Ref AWS::NoValue
           - !If
             - Prod

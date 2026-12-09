@@ -108,6 +108,9 @@ cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),test) \
 	-c guardrailVersion=1
+# The prod release stage has its own key policies and the Backup stack: checked as well.
+CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),prod) \
+	-c guardrailVersion=1
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route \
 	preflight bootstrap unbootstrap deploy keys keys-destroy users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
@@ -130,7 +133,9 @@ synth: build/agent/main.py
 	mkdir -p cdk.out
 	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
 		cdk synth --quiet --no-notices $(CHECK_CONTEXT)
-	$(RUN) sh -c 'cfn-lint cdk.out/*.template.json infra/bootstrap/*.yaml'
+	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
+		cdk synth --quiet --no-notices --output cdk.out/prod $(CHECK_CONTEXT_PROD)
+	$(RUN) sh -c 'cfn-lint cdk.out/*.template.json cdk.out/prod/*.template.json infra/bootstrap/*.yaml'
 
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a

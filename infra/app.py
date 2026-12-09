@@ -9,8 +9,17 @@ from aws_cdk import App, Aspects, Aws, DefaultStackSynthesizer, Environment, IAs
 from aws_cdk import aws_iam as iam
 from constructs import IConstruct
 
-from infra.naming import BOOTSTRAP_QUALIFIER, BOUNDARY_POLICY, PROJECT, ROLE_PATH, Names, names
+from infra.naming import (
+    BACKUP_STACK_PART,
+    BOOTSTRAP_QUALIFIER,
+    BOUNDARY_POLICY,
+    PROJECT,
+    ROLE_PATH,
+    Names,
+    names,
+)
 from infra.stacks.agent import AgentStack
+from infra.stacks.backup import BackupStack
 from infra.stacks.gateway import GatewayStack
 from infra.stacks.keys import KeysStack
 from infra.stacks.masking import MaskingStack
@@ -120,6 +129,8 @@ def build(context: dict | None = None) -> App:
         # (make deploy MEMORY_EXPIRY_DAYS=...), 7 by default.
         memory_expiry_days=int(app.node.try_get_context("memoryExpiryDays") or 7),
     )
+    if n.release_stage == "prod":
+        BackupStack(app, n.stack(BACKUP_STACK_PART), **common())
     boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{BOUNDARY_POLICY}"
     Aspects.of(app).add(RoleRules(boundary))
     Tags.of(app).add("project", PROJECT)

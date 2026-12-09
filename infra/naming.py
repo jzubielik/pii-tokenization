@@ -57,6 +57,9 @@ RESTORE_ROLE = f"{PREFIX}-restore"
 BACKUP_SERVICE_ROLE = f"{PREFIX}-backup-service"
 RESTORE_SERVICE_ROLE = f"{PREFIX}-restore-service"
 BACKUP_ROLES = (BACKUP_ADMIN_ROLE, RESTORE_ROLE, BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE)
+# PiiToken-<env>-Backup: not one of STACK_PARTS, which the pipeline deploys; the backup
+# administrator deploys it (make backup).
+BACKUP_STACK_PART = "Backup"
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
@@ -103,7 +106,7 @@ class Names:
         return f"pii_token_{self.env.replace('-', '_')}"
 
     def stack(self, part: str) -> str:
-        if part not in STACK_PARTS:
+        if part not in (*STACK_PARTS, BACKUP_STACK_PART):
             raise ValueError(f"unknown stack part {part!r}")
         return f"PiiToken-{self.env}-{part}"
 

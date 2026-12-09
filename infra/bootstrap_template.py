@@ -9,7 +9,8 @@ copies it and:
   the cross-account trust statements: a person deploys exactly as the pipeline does;
 - keeps the deploy role off other applications' stacks: CloudFormation writes (import and
   refactor included) only on PiiToken-*; with --release-stage prod also off PiiToken-*-Keys,
-  which the key administrator deploys (make keys);
+  which the key administrator deploys (make keys), and PiiToken-*-Backup, which the backup
+  administrator deploys (make backup);
 - removes ReadOnlyAccess from the lookup role (the app makes no lookups).
 make bootstrap passes the result to cdk bootstrap --template.
 
@@ -49,6 +50,7 @@ RESTRICTED_ROLES = (
 # The environments' stacks PiiToken-<env>-<Part>; not PiiTokenToolkit, not pii-token-*.
 STACKS = "PiiToken-*/*"
 KEY_STACKS = "PiiToken-*-Keys/*"
+BACKUP_STACKS = "PiiToken-*-Backup/*"
 # Every CloudFormation write the stock deploy role allows (DeployPermissions, CliPermissions,
 # Refactor); all authorize on the stack (Service Authorization Reference, CloudFormation).
 STACK_WRITES = [
@@ -127,7 +129,7 @@ def _stack_arn(pattern: str) -> dict:
 
 def deploy_role_denies(release_stage: str) -> list[dict]:
     """Writes (import and refactor included) only on the environments' stacks; on a prod
-    account not on their key stacks either, which make keys deploys."""
+    account not on their key stacks (make keys) or backup stacks (make backup) either."""
     denies = [
         {
             "Sid": "DenyOtherStacks",
@@ -142,7 +144,7 @@ def deploy_role_denies(release_stage: str) -> list[dict]:
                 "Sid": "DenyKeyStacks",
                 "Effect": "Deny",
                 "Action": STACK_WRITES,
-                "Resource": _stack_arn(KEY_STACKS),
+                "Resource": [_stack_arn(KEY_STACKS), _stack_arn(BACKUP_STACKS)],
             }
         )
         # The pipeline never deletes production (cdk destroy goes through this role).
