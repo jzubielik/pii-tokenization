@@ -44,6 +44,23 @@ def _pattern(entry: dict) -> Pattern:
     return Pattern(entry["name"], regex, lambda value: check(value, **params))
 
 
+DIGITS = "0123456789"
+# Written between the digits of an identifier: 123 456 789 03, 123-456-789-03.
+SEPARATORS = " -"
+
+
+def _without_separators(text: str) -> tuple[str, list[int]]:
+    """The text without the single separators that stand between two digits, and for each
+    character left its position in the text."""
+    kept, positions = [], []
+    for i, char in enumerate(text):
+        between = 0 < i < len(text) - 1 and text[i - 1] in DIGITS and text[i + 1] in DIGITS
+        if not (char in SEPARATORS and between):
+            kept.append(char)
+            positions.append(i)
+    return "".join(kept), positions
+
+
 class Identifiers:
     def __init__(self, config: dict):
         self.fields: dict[str, str] = config["fields"]
@@ -57,28 +74,39 @@ class Identifiers:
     def field_kind(self, name: str) -> str | None:
         return self.fields.get(name)
 
+    def _runs(self, text: str) -> list[tuple[int, int, Pattern, str]]:
+        """(start, end, pattern, value) of every run a pattern matches, by position: the runs
+        written as they are, and those written with separators between the digits. A separated
+        run counts only when its validator passes, with the value free of separators, so both
+        spellings of an identifier are one value; unseparated runs come first, because
+        removing the separators joins neighbouring identifiers into one longer run."""
+        found = [(m.start(), m.end(), p, m.group()) for p in self.patterns
+                 for m in p.regex.finditer(text)]  # fmt: skip
+        compact, positions = _without_separators(text)
+        for p in self.patterns:
+            for m in p.regex.finditer(compact):
+                start, end = positions[m.start()], positions[m.end() - 1] + 1
+                if end - start > len(m.group()) and p.validate(m.group()):
+                    found.append((start, end, p, m.group()))
+        return sorted(found, key=lambda run: (run[0], run[1] - run[0]))
+
     def find(self, text: str) -> list[Match]:
-        found = [
-            Match(p.name, m.group(), m.start(), m.end())
-            for p in self.patterns
-            for m in p.regex.finditer(text)
-            if p.validate(m.group())
+        return [
+            Match(pattern.name, value, start, end)
+            for start, end, pattern, value in self._runs(text)
+            if pattern.validate(value)
         ]
-        return sorted(found, key=lambda m: m.start)
 
     def replace(
         self, text: str, substitute: Callable[[str, str], str], *, mask_invalid: bool = True
     ) -> str:
         """Valid identifiers become substitute(kind, value); a run that matches a pattern but
         fails its validator becomes the {KIND} marker, so it reaches no one in clear
-        (mask_invalid=False leaves it, for a caller that masks it later)."""
-        found = sorted(
-            ((m.start(), m.end(), p, m.group()) for p in self.patterns
-             for m in p.regex.finditer(text)),
-            key=lambda f: f[0],
-        )  # fmt: skip
+        (mask_invalid=False leaves it, for a caller that masks it later). An identifier
+        written with separators is replaced as a whole; digits with separators that form no
+        valid identifier are left as they are."""
         out, pos = [], 0
-        for start, end, pattern, value in found:
+        for start, end, pattern, value in self._runs(text):
             if start < pos:
                 continue
             if pattern.validate(value):

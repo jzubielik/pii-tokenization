@@ -70,3 +70,39 @@ def test_new_identifier_needs_only_config():
     ids = Identifiers(config)
     found = [(m.kind, m.value) for m in ids.find("M-123456 and 12345678903")]
     assert found == [("MEMBER_NO", "M-123456"), ("NATIONAL_ID", "12345678903")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["ID 123 456 789 03.", "ID 123-456-789-03.", "ID 12345 678903.", "ID 1-2-3-4-5-6-7-8-9-0-3."],
+)
+def test_an_identifier_written_with_spaces_or_hyphens_is_the_same_identifier(ids, text):
+    seen = []
+
+    def substitute(kind, value):
+        seen.append((kind, value))
+        return "<ID>"
+
+    assert ids.replace(text, substitute) == "ID <ID>."
+    # The value without separators: the same token as the plain spelling, and the form a tool
+    # receives when the token is restored.
+    assert seen == [("NATIONAL_ID", "12345678903")]
+    assert [(m.kind, m.value) for m in ids.find(text)] == seen
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Reported 2026-12-09 10:30, ref 123 456 789 01.",  # the check digit fails
+        "Call 555 0143 and 202 555.",
+        "Account 6110 9010 1400 0007 1219 8128 74",
+        "Range 123456 - 78903",  # separators with spaces around them join nothing
+    ],
+)
+def test_separated_digits_that_are_no_valid_identifier_stay(ids, text):
+    assert ids.replace(text, lambda kind, _: f"<{kind}>") == text
+
+
+def test_identifiers_next_to_each_other_are_each_found(ids):
+    text = "IDs 12345678903 12345678903 and 123 456 789 03"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "IDs <ID> <ID> and <ID>"
