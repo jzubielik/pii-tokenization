@@ -62,3 +62,42 @@ def test_app_refuses_to_build_without_an_environment():
 def test_policy_names_carry_the_environment():
     # CreatePolicy: the name must be unique within the account, not within the engine.
     assert n("dev").policy("allow_agent") != n("ci1").policy("allow_agent")
+
+
+def synthesized_names(context: dict) -> set[str]:
+    """Every name of the test environment that the synthesized templates contain."""
+    import json
+    import re
+
+    from aws_cdk.assertions import Template
+
+    from infra.app import build
+
+    app = build(context)
+    text = " ".join(
+        json.dumps(Template.from_stack(stack).to_json())
+        for stack in app.node.children
+        if hasattr(stack, "stack_name")
+    )
+    found = set(re.findall(r"pii-token-test-[a-z0-9-]+|pii_token_test_[a-z0-9_]+", text))
+    # The login domain ends in the random suffix; it goes with the user pool.
+    return {name for name in found if not name.endswith(context["loginSuffix"])}
+
+
+@pytest.mark.parametrize("stage", ["test", "prod"])
+def test_the_environment_owns_every_name_in_its_templates(test_context, stage):
+    n = names("test", "123456789012", "us-east-2", "0a1b2c3d", stage)
+    found = synthesized_names({**test_context, "releaseStage": stage})
+    assert found
+    assert sorted(name for name in found if not n.owns(name)) == []
+
+
+def test_an_environment_does_not_own_the_names_of_one_that_extends_its_name():
+    n = names("qa", "123456789012", "us-east-2", "0a1b2c3d", "test")
+    for own in ("pii-token-qa", "pii-token-qa-vault", "pii-token-qa-gateway-ab12cd",
+                "pii_token_qa_agent-Ab12", "PiiToken-qa-Vault",
+                "PiiToken-qa-Agent-RuntimeExecutionRole304CF3D8"):  # fmt: skip
+        assert n.owns(own), own
+    for other in ("pii-token-qa-2", "pii-token-qa-2-vault", "pii_token_qa_2_agent-Ab12",
+                  "PiiToken-qa-2-Vault", "pii-token-qab-vault", "other"):  # fmt: skip
+        assert not n.owns(other), other

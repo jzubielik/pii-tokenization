@@ -70,13 +70,13 @@ def paged(client, op: str, key: str, **kwargs) -> list:
     return [x for page in client.get_paginator(op).paginate(**kwargs) for x in page[key]]
 
 
-def deployments_left(codedeploy, cloudwatch, dash: str) -> list[str]:
+def deployments_left(codedeploy, cloudwatch, n: Names) -> list[str]:
     """The functions' CodeDeploy application and the environment's alarms, found by name: the
     tagging API lists only what got the tags."""
     apps = paged(codedeploy, "list_applications", "applications")
-    alarms = [a["AlarmName"] for page in cloudwatch.get_paginator("describe_alarms").paginate(
-        AlarmNamePrefix=dash) for a in page["MetricAlarms"] + page["CompositeAlarms"]]  # fmt: skip
-    return [a for a in apps if a.startswith(dash)] + alarms
+    pages = cloudwatch.get_paginator("describe_alarms").paginate(AlarmNamePrefix=n.resource(""))
+    alarms = [a["AlarmName"] for p in pages for a in p["MetricAlarms"] + p["CompositeAlarms"]]
+    return [a for a in apps + alarms if n.owns(a)]
 
 
 def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
@@ -87,7 +87,7 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
 
     def stacks() -> list[str]:
         live = project_stacks(session)
-        return [s for s in live if s.startswith(f"PiiToken-{env}-")]
+        return [s for s in live if n.owns(s)]
 
     def tagged() -> list[str]:
         tagging = session.client("resourcegroupstaggingapi")
@@ -97,17 +97,21 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
         return [r["ResourceARN"] for r in found if tagged_left(r["ResourceARN"], cognito, kms)]
 
     def log_groups() -> list[str]:
-        prefixes = (
-            f"/{PREFIX}/{env}/",
-            f"/aws/lambda/{dash}",
-            f"/aws/bedrock-agentcore/runtimes/{snake}agent-",
-            f"/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/{dash}",
+        # (directory, start of the name in it): the name must be the environment's own, the
+        # directory /pii-token/<env>/ already is.
+        places = (
+            (f"/{PREFIX}/{env}/", ""),
+            ("/aws/lambda/", dash),
+            ("/aws/bedrock-agentcore/runtimes/", f"{snake}agent-"),
+            ("/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/", dash),
         )
         return [
             g["logGroupName"]
-            for p in prefixes
-            for g in paged(logs, "describe_log_groups", "logGroups", logGroupNamePrefix=p)
-        ]
+            for directory, start in places
+            for g in paged(logs, "describe_log_groups", "logGroups",
+                           logGroupNamePrefix=directory + start)
+            if not start or n.owns(g["logGroupName"][len(directory):].split("/")[0])
+        ]  # fmt: skip
 
     def secrets() -> list[str]:
         sm = session.client("secretsmanager")
@@ -118,27 +122,27 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
     def roles() -> list[str]:
         found = paged(session.client("iam"), "list_roles", "Roles", PathPrefix=f"/{PREFIX}/")
         # Named roles pii-token-<env>-*, and roles CDK names after the stack (Runtime, Memory).
-        own = (dash, f"PiiToken-{env}-")
-        return [r["RoleName"] for r in found if r["RoleName"].startswith(own)]
+        return [r["RoleName"] for r in found if n.owns(r["RoleName"])]
 
     def named(names: list[str]) -> list[str]:
-        return [x for x in names if x.startswith((dash, snake)) or x in (n.guardrail,)]
+        return [x for x in names if n.owns(x)]
 
     def services() -> list[str]:
         cognito, bedrock = session.client("cognito-idp"), session.client("bedrock")
         return named(
-            [p["Name"] for p in cognito.list_user_pools(MaxResults=60)["UserPools"]]
-            + [g["name"] for g in control.list_gateways()["items"]]
-            + [r["agentRuntimeName"] for r in control.list_agent_runtimes()["agentRuntimes"]]
-            + [m["id"] for m in control.list_memories()["memories"]]
-            + [e["name"] for e in control.list_policy_engines()["policyEngines"]]
+            [p["Name"] for p in paged(cognito, "list_user_pools", "UserPools", MaxResults=60)]
+            + [g["name"] for g in paged(control, "list_gateways", "items")]
+            + [r["agentRuntimeName"]
+               for r in paged(control, "list_agent_runtimes", "agentRuntimes")]
+            + [m["id"] for m in paged(control, "list_memories", "memories")]
+            + [e["name"] for e in paged(control, "list_policy_engines", "policyEngines")]
             + [p["name"] for p in
-               control.list_oauth2_credential_providers()["credentialProviders"]]
-            + [g["name"] for g in bedrock.list_guardrails()["guardrails"]]
+               paged(control, "list_oauth2_credential_providers", "credentialProviders")]
+            + [g["name"] for g in paged(bedrock, "list_guardrails", "guardrails")]
         )  # fmt: skip
 
     def deployments() -> list[str]:
-        return deployments_left(session.client("codedeploy"), session.client("cloudwatch"), dash)
+        return deployments_left(session.client("codedeploy"), session.client("cloudwatch"), n)
 
     return {"stack": stacks, "tagged": tagged, "log group": log_groups,
             "secret": secrets, "role": roles,

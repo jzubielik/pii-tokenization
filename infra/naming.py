@@ -60,6 +60,15 @@ BACKUP_ROLES = (BACKUP_ADMIN_ROLE, RESTORE_ROLE, BACKUP_SERVICE_ROLE, RESTORE_SE
 # PiiToken-<env>-Backup: not one of STACK_PARTS, which the pipeline deploys; the backup
 # administrator deploys it (make backup).
 BACKUP_STACK_PART = "Backup"
+# The first word of every component in the names pii-token-<env>-<component> and
+# pii_token_<env>_<component> (Names.owns). A name with a new first word fails
+# tests/test_naming.py until the word is added here.
+COMPONENT_WORDS = (
+    "agent", "auditor", "backup", "codedeploy", "developer", "dynamodb", "exchange", "external",
+    "functions", "gateway", "gw", "interceptor", "internal", "login", "memory", "probe",
+    "tester", "tools", "users", "vault",
+)  # fmt: skip
+SNAKE_WORDS = ("agent", "allow", "memory", "policy")
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # AgentCore's, for the workload identities of Runtimes and gateways: also one per account.
@@ -111,6 +120,21 @@ class Names:
         if part not in (*STACK_PARTS, BACKUP_STACK_PART):
             raise ValueError(f"unknown stack part {part!r}")
         return f"PiiToken-{self.env}-{part}"
+
+    def owns(self, name: str) -> bool:
+        """Whether a physical name belongs to this environment and not to one whose name starts
+        with this one (qa and qa-2): after the environment comes the first word of a component
+        or the part of a stack."""
+        if name == self.guardrail:
+            return True
+        for prefix, words in (
+            (f"{PREFIX}-{self.env}-", COMPONENT_WORDS),
+            (f"{self._snake}_", SNAKE_WORDS),
+            (f"PiiToken-{self.env}-", (*STACK_PARTS, BACKUP_STACK_PART)),
+        ):
+            if name.startswith(prefix):
+                return re.split("[-_]", name[len(prefix) :], maxsplit=1)[0] in words
+        return False
 
     def resource(self, component: str) -> str:
         """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""
