@@ -10,6 +10,7 @@ from infra.config import REQUIRED_GROUP
 from infra.naming import Names
 from infra.stacks.encryption import kms_via
 from infra.stacks.masking import data_protection_policy
+from infra.stacks.nag import acknowledge_wildcard
 from lambdas.tools import TOOL_SCHEMAS
 
 # final: the rules of the project. p1, p2: make verify-policy-order. client-login: the
@@ -123,6 +124,9 @@ class GatewayStack(Stack):
             ],
         )
 
+        acknowledge_wildcard(engine_access, gateways, "The gateway's ARN is known only after it "
+                             "is created, and it is created after this policy; the prefix "
+                             "matches only this environment's gateway.")  # fmt: skip
         key_access = self._key_access(gateways)
 
         G = agentcore.CfnGateway
@@ -348,6 +352,10 @@ class GatewayStack(Stack):
             },
         )
         self.log_group_name = group.log_group_name
+        # A named export: the reader roles of the Agent stack import it, and cdk-nag prints a
+        # wildcard on it by this name, so it can be acknowledged exactly.
+        self.log_group_export = f"{self.stack_name}-GatewayLogGroup"
+        self.export_value(group.log_group_name, name=self.log_group_export)
         source = logs.CfnDeliverySource(
             self,
             "GatewayLogSource",

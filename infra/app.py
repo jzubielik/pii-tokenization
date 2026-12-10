@@ -6,8 +6,19 @@ and the model route found in that Region as context (-c env=... -c account=... -
 import json
 
 import jsii
-from aws_cdk import App, Aspects, Aws, DefaultStackSynthesizer, Environment, IAspect, Tags
+from aws_cdk import (
+    App,
+    Aspects,
+    Aws,
+    DefaultStackSynthesizer,
+    Environment,
+    Fn,
+    IAspect,
+    Tags,
+    Validations,
+)
 from aws_cdk import aws_iam as iam
+from cdk_nag import AwsSolutionsChecks
 from constructs import IConstruct
 
 from infra.bootstrap_template import role_principals
@@ -132,7 +143,7 @@ def build(context: dict | None = None) -> App:
         gateway=gateway.gateway,
         gateway_role=gateway.role,
         gateway_url=gateway.gateway_url,
-        gateway_log_group_name=gateway.log_group_name,
+        gateway_log_group_name=Fn.import_value(gateway.log_group_export),
         policy_engine_id=gateway.engine.attr_policy_engine_id,
         guardrail_arn=masking.guardrail.attr_guardrail_arn,
         guardrail_id=masking.guardrail.attr_guardrail_id,
@@ -155,4 +166,7 @@ def build(context: dict | None = None) -> App:
 
 
 if __name__ == "__main__":
-    build().synth()
+    app = build()
+    # A finding fails the synth unless it is acknowledged on its resource with a reason.
+    Validations.of(app).add_plugins(AwsSolutionsChecks(app))
+    app.synth()

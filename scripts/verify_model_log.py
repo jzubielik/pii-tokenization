@@ -38,7 +38,7 @@ from scripts.verify_gateway_logs import role_session
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "results" / "run-adjuster-model.json"
 WAIT = 300
-TOKEN_MARK = "NATIONAL_ID_"
+TOKEN_MARK = "NATIONAL_ID_"  # noqa: S105 - the prefix of a vault token
 PLAIN = {
     "name": "Jane Doe",
     "address": "12 Example Street",

@@ -159,6 +159,11 @@ class KeysStack(Stack):
             key_spec=kms.KeySpec.HMAC_256,
             key_usage=kms.KeyUsage.GENERATE_VERIFY_MAC,
         )
+        self.hmac_key.node.default_child.add_metadata("checkov", {"skip": [{
+            "id": "CKV_AWS_7",
+            "comment": "KMS does not rotate HMAC keys, and a new key gives new tokens for the "
+                       "same values: replacing it is a planned migration of the vault.",
+        }]})  # fmt: skip
         self.memory_key = self._key(
             "MemoryKey",
             f"Encryption of the {n.resource('memory')} events",

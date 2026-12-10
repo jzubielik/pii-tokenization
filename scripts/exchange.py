@@ -18,7 +18,15 @@ import boto3
 from infra.naming import PREFIX
 
 GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
-ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
+ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"  # noqa: S105 - a token type
+
+
+def https_only(url: str) -> str:
+    """The URL of a request that carries a token or a secret; any other scheme is refused, so
+    urlopen never reads a local file or sends the token in clear."""
+    if not url.startswith("https://"):
+        raise ValueError("only https URLs are requested")
+    return url
 
 
 def claims(token: str) -> dict:
@@ -51,14 +59,14 @@ def exchange(outputs: dict, subject_token: str, audience: str, secret: str) -> s
     """The exchanged access token; SystemExit with the OAuth error code otherwise."""
     form = {**exchange_form(subject_token, audience),
             "client_id": outputs["ExchangeClientId"], "client_secret": secret}  # fmt: skip
-    request = urllib.request.Request(
-        f"{outputs['LoginDomain']}/oauth2/token",
+    request = urllib.request.Request(  # noqa: S310 - https_only
+        https_only(f"{outputs['LoginDomain']}/oauth2/token"),
         urllib.parse.urlencode(form).encode(),
         {"Content-Type": "application/x-www-form-urlencoded"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https_only
             return json.load(response)["access_token"]
     except urllib.error.HTTPError as error:
         try:

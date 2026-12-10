@@ -96,6 +96,8 @@ DOCKER := docker run --rm --memory 4g --memory-swap 4g \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e RUFF_CACHE_DIR=/tmp/ruff \
 	-e CDK_DISABLE_CLI_TELEMETRY=true
 RUN := $(DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
+# The checks: no network, no AWS credentials, the repository read-only.
+CHECK := $(DOCKER) --network none -v $(CURDIR):/work:ro $(IMAGE)
 # AWS targets: the profile and region by name, ~/.aws read-only except the SSO token cache:
 # botocore refreshes the token within 15 minutes of expiry and writes ~/.aws/sso/cache, while
 # the host CLI refreshes it later, so the host check alone does not keep the container's
@@ -129,30 +131,47 @@ CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(C
 CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),prod) \
 	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 
-.PHONY: image lint test flow synth package regex-ref whoami model-route verify-role-separation \
+.PHONY: image check secrets lint test flow synth checkov package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
 	docker build -t $(IMAGE) .
 
+# Every check CI runs, in this order; each also runs alone.
+check: secrets lint test synth checkov
+
+# Keys and secrets in the history and in the working tree, files not committed yet included.
+secrets:
+	$(CHECK) sh -c 'gitleaks git --no-banner --redact --config .gitleaks.toml . && \
+		gitleaks dir --no-banner --redact --config .gitleaks.toml .'
+
+# ruff with the bandit rules (S) of pyproject.toml.
 lint:
-	$(RUN) sh -c 'ruff check . && ruff format --check .'
+	$(CHECK) sh -c 'ruff check . && ruff format --check .'
 
 # The infrastructure tests synthesize the agent stack, which needs the agent package.
 test: build/agent/main.py
-	$(RUN) pytest -p no:cacheprovider -q
+	$(CHECK) pytest -p no:cacheprovider -q
 
 flow:
 	$(RUN) python -m scripts.flow
 
-# cdk.out is the only writable mount; no AWS credentials are passed, synth needs none.
+# cdk.out is the only writable mount; no AWS credentials are passed, synth needs none. cdk-nag
+# (AwsSolutions, infra/app.py) fails the synth on a finding not acknowledged on its resource.
 synth: build/agent/main.py
 	mkdir -p cdk.out
-	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
+	$(DOCKER) --network none -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
 		cdk synth --quiet --no-notices $(CHECK_CONTEXT)
-	$(DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
+	$(DOCKER) --network none -v $(CURDIR):/work:ro -v $(CURDIR)/cdk.out:/work/cdk.out $(IMAGE) \
 		cdk synth --quiet --no-notices --output cdk.out/prod $(CHECK_CONTEXT_PROD)
-	$(RUN) sh -c 'cfn-lint cdk.out/*.template.json cdk.out/prod/*.template.json infra/bootstrap/*.yaml'
+	$(CHECK) sh -c 'cfn-lint cdk.out/*.template.json cdk.out/prod/*.template.json infra/bootstrap/*.yaml'
+
+# checkov on the templates of both release stages and on the bootstrap templates; a finding is
+# skipped only on its resource, with a reason (checkov metadata), never in a config file.
+checkov: synth
+	$(CHECK) sh -c 'test ! -e .checkov.yaml && test ! -e .checkov.yml && \
+		checkov --quiet --compact --skip-download --framework cloudformation \
+			-d cdk.out -d infra/bootstrap'
 
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py
 # at the root. build/ is the only writable mount. Runtime refuses Python cache files, and a

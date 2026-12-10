@@ -114,7 +114,7 @@ def role_exists(iam, name: str) -> bool:
 
 def run(cmd: list[str], cwd: str | None = None) -> None:
     print("+ " + " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, cwd=cwd)
+    subprocess.run(cmd, check=True, cwd=cwd)  # noqa: S603 - argument list, no shell
 
 
 # Account role -> (setting in local.mk and the environment, parameter of account.yaml).

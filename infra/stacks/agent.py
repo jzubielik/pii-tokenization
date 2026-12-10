@@ -10,7 +10,7 @@ from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
-from infra.naming import PROJECT, Names
+from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, Names
 from infra.stacks.encryption import (
     READ,
     guardrail_key,
@@ -19,6 +19,7 @@ from infra.stacks.encryption import (
     use_statement,
 )
 from infra.stacks.keys import retention
+from infra.stacks.nag import acknowledge, acknowledge_wildcard
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "build" / "agent"
@@ -118,10 +119,15 @@ class AgentStack(Stack):
         self.memory_id = self.memory.attr_memory_id
         self.memory_arn = self.memory.attr_memory_arn
 
+        self.role = self._agent_role(guardrail_arn)
         self.runtime = agentcore.Runtime(
             self,
             "Runtime",
             runtime_name=self.n.runtime,
+            # Read-only for the construct: its own grants cover the log groups of every Runtime
+            # in the account, the default workload identity directory and the whole asset
+            # bucket; _agent_role states the narrower set.
+            execution_role=self.role.without_policy_updates(),
             agent_runtime_artifact=agentcore.AgentRuntimeArtifact.from_code_asset(
                 path=str(PACKAGE),
                 runtime=agentcore.AgentCoreRuntime.PYTHON_3_13,
@@ -153,7 +159,6 @@ class AgentStack(Stack):
             "AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration",
             {"HostingEnvironments": [{"Arn": gateway.attr_gateway_arn}]},
         )
-        self._grant_agent(guardrail_arn)
 
         provider = self._exchange_provider(discovery_url, exchange_client, exchange_secret)
         target = self._agent_target(gateway, provider)
@@ -188,38 +193,87 @@ class AgentStack(Stack):
         }.items():
             CfnOutput(self, name, value=value)
 
-    def _grant_agent(self, guardrail_arn: str) -> None:
-        # The actions of Memory.grant_write of the L2 construct; the stack uses CfnMemory.
-        self.runtime.add_to_role_policy(
+    def _agent_role(self, guardrail_arn: str) -> iam.Role:
+        """The Runtime's role: the model, the guardrail, writing Memory events, its own log
+        group and spans, its workload identity and its code package; nothing that holds data.
+        Trust: AgentCore in this account, for this Runtime only (runtime-permissions.html)."""
+        runtime = self.n.runtime
+        role = iam.Role(
+            self,
+            "AgentRole",
+            assumed_by=iam.ServicePrincipal(
+                "bedrock-agentcore.amazonaws.com",
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnLike": {
+                        "aws:SourceArn": self.format_arn(
+                            service="bedrock-agentcore", resource="runtime",
+                            resource_name=f"{runtime}*",
+                        )
+                    },
+                },
+            ),
+        )  # fmt: skip
+
+        def logs(name: str) -> str:
+            return self.format_arn(service="logs", resource="log-group", resource_name=name,
+                                   arn_format=ArnFormat.COLON_RESOURCE_NAME)  # fmt: skip
+
+        groups = logs(f"/aws/bedrock-agentcore/runtimes/{runtime}-*")
+        streams = logs(f"/aws/bedrock-agentcore/runtimes/{runtime}-*:log-stream:*")
+        directory = self.format_arn(
+            service="bedrock-agentcore",
+            resource="workload-identity-directory",
+            resource_name="default",
+        )
+        identities = f"{directory}/workload-identity/{runtime}-*"
+        assets = (f"arn:{self.partition}:s3:::cdk-{BOOTSTRAP_QUALIFIER}-assets-"
+                  f"{self.account}-{self.region}/*")  # fmt: skip
+        statements = [
+            # The actions of Memory.grant_write of the L2 construct; the stack uses CfnMemory.
             iam.PolicyStatement(actions=["bedrock-agentcore:CreateEvent"],
-                                resources=[self.memory_arn])
-        )  # fmt: skip
-        for statement in model_statements(self.model_route):
-            self.runtime.add_to_role_policy(statement)
-        self.runtime.add_to_role_policy(
-            iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
-        )
-        self.runtime.add_to_role_policy(guardrail_key(self, self.key.key_arn, self.guardrail_id))
-        self.runtime.add_to_role_policy(memory_key(self, self.memory_key_arn, self.memory_id))
-        self.runtime.add_to_role_policy(
+                                resources=[self.memory_arn]),
+            *model_statements(self.model_route),
+            iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn]),
+            guardrail_key(self, self.key.key_arn, self.guardrail_id),
+            memory_key(self, self.memory_key_arn, self.memory_id),
             own_log_group_key(self, self.key.key_arn,
-                              f"/aws/bedrock-agentcore/runtimes/{self.n.runtime}-*")
-        )  # fmt: skip
-        # AgentCore lets X-Ray deliver spans to the agent's log group with this.
-        # A prefix, because the runtime id is not known before the Runtime exists.
-        self.runtime.add_to_role_policy(
+                              f"/aws/bedrock-agentcore/runtimes/{runtime}-*"),
+            iam.PolicyStatement(actions=["logs:CreateLogGroup", "logs:DescribeLogStreams"],
+                                resources=[groups]),
+            iam.PolicyStatement(actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                                resources=[streams]),
+            # Lets X-Ray deliver spans into the agent's log group
+            # (UNIFIED_TRACES_DESTINATION_ENABLED).
+            iam.PolicyStatement(actions=["logs:PutResourcePolicy"], resources=[groups]),
             iam.PolicyStatement(
-                actions=["logs:PutResourcePolicy"],
-                resources=[
-                    self.format_arn(
-                        service="logs",
-                        resource="log-group",
-                        resource_name=f"/aws/bedrock-agentcore/runtimes/{self.n.runtime}-*",
-                        arn_format=ArnFormat.COLON_RESOURCE_NAME,
-                    )
-                ],
-            )
-        )
+                actions=["xray:PutTraceSegments", "xray:PutTelemetryRecords",
+                         "xray:GetSamplingRules", "xray:GetSamplingTargets"],
+                resources=["*"],
+            ),
+            iam.PolicyStatement(
+                actions=["cloudwatch:PutMetricData"],
+                resources=["*"],
+                conditions={"StringEquals": {"cloudwatch:namespace": "bedrock-agentcore"}},
+            ),
+            iam.PolicyStatement(
+                actions=["bedrock-agentcore:GetWorkloadAccessToken",
+                         "bedrock-agentcore:GetWorkloadAccessTokenForJWT"],
+                resources=[directory, identities],
+            ),
+            iam.PolicyStatement(actions=["s3:GetObject"], resources=[assets]),
+        ]  # fmt: skip
+        policy = iam.Policy(self, "AgentPolicy", roles=[role], statements=statements)
+        at_run_time = ("AgentCore names these after the Runtime id, known only after the Runtime "
+                       "is created; the prefix matches only this Runtime.")  # fmt: skip
+        for arn in (groups, streams, identities):
+            acknowledge_wildcard(policy, arn, at_run_time)
+        acknowledge_wildcard(policy, assets, "The Runtime reads its code package from the "
+                             "project's CDK asset bucket, by a name known at deploy.")  # fmt: skip
+        acknowledge(policy, "AwsSolutions-IAM5[Resource::*]",
+                    "X-Ray and PutMetricData support no resource-level permissions; "
+                    "PutMetricData is limited to the bedrock-agentcore namespace.")  # fmt: skip
+        return role
 
     def _exchange_provider(self, discovery_url, exchange_client, exchange_secret):
         P = agentcore.CfnOAuth2CredentialProvider
@@ -233,14 +287,14 @@ class AgentStack(Stack):
                     oauth_discovery=P.Oauth2DiscoveryProperty(discovery_url=discovery_url),
                     client_id=exchange_client.user_pool_client_id,
                     client_authentication_method="CLIENT_SECRET_POST",
-                    client_secret_source="EXTERNAL",
+                    client_secret_source="EXTERNAL",  # noqa: S106 - a source, no secret
                     client_secret_config=P.SecretReferenceProperty(
                         secret_id=exchange_secret.secret_arn, json_key="client_secret"
                     ),
                     on_behalf_of_token_exchange_config=P.OnBehalfOfTokenExchangeConfigProperty(
                         grant_type="TOKEN_EXCHANGE",
                         token_exchange_grant_type_config=P.TokenExchangeGrantTypeConfigProperty(
-                            actor_token_content="NONE"
+                            actor_token_content="NONE"  # noqa: S106 - no actor token
                         ),
                     ),
                 )
@@ -298,6 +352,7 @@ class AgentStack(Stack):
             )
 
         runtime_arn = self.runtime.agent_runtime_arn
+        identity = arn(f"workload-identity-directory/default/workload-identity/{self.n.gateway}-*")
         policy = iam.Policy(
             self,
             "GatewayAgentAccess",
@@ -317,9 +372,7 @@ class AgentStack(Stack):
                         arn("token-vault/default"),
                         provider.attr_credential_provider_arn,
                         arn("workload-identity-directory/default"),
-                        arn(
-                            f"workload-identity-directory/default/workload-identity/{self.n.gateway}-*"
-                        ),
+                        identity,
                     ],
                 ),
                 iam.PolicyStatement(
@@ -331,6 +384,12 @@ class AgentStack(Stack):
                 ),
             ],
         )
+        acknowledge_wildcard(policy, f"{runtime_arn}/runtime-endpoint/*", "The gateway invokes "
+                             "this Runtime through its endpoints; the wildcard covers only the "
+                             "endpoints of this Runtime.")  # fmt: skip
+        acknowledge_wildcard(policy, identity, "AgentCore names the gateway's workload identity "
+                             "after the gateway id, known only after it is created; the prefix "
+                             "matches only this gateway.")  # fmt: skip
         self.target.node.add_dependency(policy)
 
     def _alarm(self, agent_log_group: str) -> None:
@@ -401,6 +460,20 @@ class AgentStack(Stack):
                 )  # fmt: skip
             if unmask:
                 role.add_to_policy(iam.PolicyStatement(actions=["logs:Unmask"], resources=groups))
+            for group in groups:
+                acknowledge_wildcard(
+                    role,
+                    group,
+                    "Log streams are named at run time; the "
+                    "wildcard covers only the streams of this one log group.",
+                )
+            if invocations in groups:
+                acknowledge_wildcard(role, self.format_arn(service="kms", resource="key",
+                                                           resource_name="*"),
+                                     "The invocation log's key belongs to the account layer and "
+                                     "its ARN is not known to the environment; the statement is "
+                                     "limited to keys tagged project and layer=account, used "
+                                     "through CloudWatch Logs.")  # fmt: skip
             if name == "developer":
                 # The actions of Memory.grant_read_short_term_memory of the L2 construct.
                 role.add_to_policy(iam.PolicyStatement(

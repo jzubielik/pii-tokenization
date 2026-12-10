@@ -285,10 +285,21 @@ Without an AWS account:
 
 ```
 make image      # the tools image
-make lint test  # linters and unit tests
-make synth      # CDK templates of both release stages, checked with cfn-lint
+make check      # every check CI runs, without network and without AWS credentials
 make flow       # the whole chain in one process, with every hop printed
 ```
+
+| Check | Tool | Fails on |
+| --- | --- | --- |
+| `make secrets` | gitleaks, history and working tree | a key or a secret; exceptions only for synthetic test values, with the reason in `.gitleaks.toml` |
+| `make lint` | ruff, with the security rules (`S`) | style, imports, insecure calls; an exception only on its line, with the reason |
+| `make test` | pytest | the unit tests and the template assertions |
+| `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions), then cfn-lint | a finding not acknowledged on its resource with a reason (`infra/stacks/nag.py`) |
+| `make checkov` | checkov on the templates and the bootstrap templates | a finding not skipped on its resource with a reason; a checkov configuration file |
+
+cdk-nag and checkov have no rules for AgentCore resources; for those, the template assertions
+in `tests/` are the check. Changes to the key stack, the account bootstrap and the CI
+configuration require a review by the code owner (`.github/CODEOWNERS`).
 
 On an AWS account the order is: configuration of `local.mk` from `local.mk.example`, account
 preparation, deployment, test users, a question to the agent, verification, removal. Each

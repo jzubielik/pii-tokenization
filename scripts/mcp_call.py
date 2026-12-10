@@ -24,7 +24,7 @@ from pathlib import Path
 import boto3
 
 from infra.naming import validate_env
-from scripts.exchange import claims, exchanged_token
+from scripts.exchange import claims, exchanged_token, https_only
 
 TOKENS = Path(os.environ.get("TOKENS_DIR", "/tokens"))
 DEFAULT_ARGS = {
@@ -41,9 +41,11 @@ def post(url: str, token: str | None, body: dict, headers: dict | None = None) -
         **({"Authorization": f"Bearer {token}"} if token else {}),
         **(headers or {}),
     }
-    request = urllib.request.Request(url, json.dumps(body).encode(), all_headers, method="POST")
+    request = urllib.request.Request(  # noqa: S310 - https_only
+        https_only(url), json.dumps(body).encode(), all_headers, method="POST"
+    )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - https
+        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - https_only
             return {
                 "status": response.status,
                 "body": parse(response.read().decode()),

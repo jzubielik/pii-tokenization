@@ -44,7 +44,7 @@ from scripts.users import USERS
 ROOT = Path(__file__).resolve().parents[1]
 SESSION_HEADER = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
 SCRIPTED_ANSWER = "Jane Doe holds POL-77. Claim CLM-1001 is theirs."
-TOKEN_MARK = "NATIONAL_ID_"
+TOKEN_MARK = "NATIONAL_ID_"  # noqa: S105 - the prefix of a vault token
 SPANS_WAIT = 300
 
 

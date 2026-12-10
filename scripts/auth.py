@@ -145,10 +145,13 @@ def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT) -> str:
 
 def _post_form(url: str, fields: dict[str, str]) -> dict:
     """POST a form to the token endpoint. TokenError carries only the OAuth error code."""
+    # The form carries a code or a refresh token: any scheme but https is refused.
+    if not url.startswith("https://"):
+        raise ValueError("only https URLs are requested")
     data = urllib.parse.urlencode(fields).encode()
-    request = urllib.request.Request(url, data=data, method="POST")  # noqa: S310 - https URL
+    request = urllib.request.Request(url, data=data, method="POST")  # noqa: S310 - https above
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https above
             return json.load(response)
     except urllib.error.HTTPError as error:
         try:

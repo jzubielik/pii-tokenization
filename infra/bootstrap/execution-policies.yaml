@@ -481,6 +481,8 @@ Resources:
           - Sid: KeysThroughServices
             # Creating resources encrypted with the project and vault keys: the service uses the
             # key on behalf of this role (kms:ViaService; infra/stacks/encryption.py for sources).
+            # lambda: the functions' environment variables under the project key (schema; not
+            # yet used on an account).
             Effect: Allow
             Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
                      kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey, kms:CreateGrant]
@@ -490,7 +492,8 @@ Resources:
                 aws:ResourceTag/project: pii-tokenization
               StringLike:
                 kms:ViaService: [dynamodb.*.amazonaws.com, secretsmanager.*.amazonaws.com,
-                                 bedrock-agentcore.*.amazonaws.com, logs.*.amazonaws.com]
+                                 bedrock-agentcore.*.amazonaws.com, logs.*.amazonaws.com,
+                                 lambda.*.amazonaws.com]
           # Calls of this role outside kms:ViaService, measured in CloudTrail on create and delete
           # (2026-12-07): AgentCore Gateway, targets and Memory use the key with the role's own
           # session and no encryption context; guardrails with context aws:bedrock:guardrail-id;

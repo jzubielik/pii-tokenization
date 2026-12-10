@@ -28,7 +28,7 @@ def test_user_pool(app):
         "AWS::Cognito::UserPool",
         {
             "UserPoolName": "pii-token-test-users",
-            "UserPoolTier": "ESSENTIALS",
+            "UserPoolTier": "PLUS",
         },
     )
     t.has_resource_properties("AWS::Cognito::UserPoolDomain", {"ManagedLoginVersion": 2})

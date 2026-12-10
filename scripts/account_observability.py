@@ -234,7 +234,7 @@ def deploy_stack(session) -> str:
                "--template-file", str(path), "--capabilities", "CAPABILITY_NAMED_IAM",
                "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}"]  # fmt: skip
         print("+ " + " ".join(cmd), flush=True)
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True)  # noqa: S603 - fixed aws command, no shell
     outputs = session.client("cloudformation").describe_stacks(StackName=ACCOUNT_STACK)
     values = {o["OutputKey"]: o["OutputValue"] for o in outputs["Stacks"][0]["Outputs"]}
     return values["InvocationLogRoleArn"]

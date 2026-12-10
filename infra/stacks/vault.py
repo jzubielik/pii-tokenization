@@ -14,6 +14,10 @@ from infra.naming import ROLE_PATH, Names
 from infra.stacks.encryption import guardrail_key, own_log_group_key
 from infra.stacks.keys import retention
 from infra.stacks.masking import data_protection_policy
+from infra.stacks.nag import acknowledge, acknowledge_wildcard
+
+# Requests one function serves at the same time (reserved concurrency).
+CONCURRENCY = 10
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -142,19 +146,27 @@ class VaultStack(Stack):
             iam.PolicyStatement(
                 actions=["lambda:GetAlias", "lambda:UpdateAlias",
                          "lambda:GetProvisionedConcurrencyConfig"],
-                resources=[self.format_arn(service="lambda", resource="function",
-                                           resource_name=f"{self.n.resource('')}*",
-                                           arn_format=ArnFormat.COLON_RESOURCE_NAME)],
+                # The two functions and their versions and aliases: a name prefix would also
+                # match the functions of an environment whose name extends this one.
+                resources=[arn for f in (self.interceptor, self.tools)
+                           for arn in (f.function_arn, f"{f.function_arn}:*")],
             )
         )  # fmt: skip
+        for f in (self.interceptor, self.tools):
+            acknowledge_wildcard(role, f"{f.function_arn}:*", "CodeDeploy reads and moves the "
+                                 "alias of this one function; the wildcard covers its versions "
+                                 "and aliases only.")  # fmt: skip
+        alarms = self.format_arn(service="cloudwatch", resource="alarm", resource_name="*",
+                                 arn_format=ArnFormat.COLON_RESOURCE_NAME)  # fmt: skip
         # CodeDeploy calls DescribeAlarms without alarm names, authorized on alarm:* (CloudTrail
         # 2026-12-08: AccessDenied on alarm:* with a name-prefixed resource).
+        acknowledge_wildcard(role, alarms, "CodeDeploy calls DescribeAlarms without alarm "
+                             "names, which IAM authorizes on alarm:* only (measured in "
+                             "CloudTrail); the action reads alarm definitions.")  # fmt: skip
         role.add_to_policy(
             iam.PolicyStatement(
                 actions=["cloudwatch:DescribeAlarms"],
-                resources=[self.format_arn(service="cloudwatch", resource="alarm",
-                                           resource_name="*",
-                                           arn_format=ArnFormat.COLON_RESOURCE_NAME)],
+                resources=[alarms],
             )
         )  # fmt: skip
         return role
@@ -188,6 +200,10 @@ class VaultStack(Stack):
         # The construct attaches AWSCodeDeployRoleForLambdaLimited to the role it is given; the
         # role's own policy above replaces it (no managed policies in this project).
         role.node.default_child.add_property_deletion_override("ManagedPolicyArns")
+        acknowledge(role, "AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/"
+                    "service-role/AWSCodeDeployRoleForLambdaLimited]",
+                    "Removed from the template by the deletion override above; the role has "
+                    "only its own policy.")  # fmt: skip
         return alias
 
     def _function(
@@ -218,23 +234,21 @@ class VaultStack(Stack):
             role_name=name,
             assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
         )
+        streams = self.format_arn(service="logs", resource="log-group",
+                                  resource_name=f"/aws/lambda/{name}:log-stream:*",
+                                  arn_format=ArnFormat.COLON_RESOURCE_NAME)  # fmt: skip
         role.add_to_principal_policy(
             iam.PolicyStatement(
-                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
-                resources=[
-                    self.format_arn(
-                        service="logs",
-                        resource="log-group",
-                        resource_name=f"/aws/lambda/{name}:log-stream:*",
-                        arn_format=ArnFormat.COLON_RESOURCE_NAME,
-                    )
-                ],
+                actions=["logs:CreateLogStream", "logs:PutLogEvents"], resources=[streams]
             )
         )
+        acknowledge_wildcard(role, streams, "Lambda names a log stream per execution "
+                             "environment at run time; the wildcard covers only the streams of "
+                             "the function's own log group.")  # fmt: skip
         role.add_to_principal_policy(
             own_log_group_key(self, self.project_key.key_arn, f"/aws/lambda/{name}")
         )
-        return lambda_.Function(
+        function = lambda_.Function(
             self,
             construct_id,
             function_name=name,
@@ -247,4 +261,22 @@ class VaultStack(Stack):
             timeout=timeout,
             memory_size=256,
             environment=environment,
+            # Lambda decrypts the variables with its own grant on the key
+            # (lambda/latest/dg/configuration-envvars-encryption.html).
+            environment_encryption=self.project_key,
+            # Caps the calls one function serves at a time, so a flood of requests cannot use
+            # the account's concurrency, and keeps that capacity for the function.
+            reserved_concurrent_executions=CONCURRENCY,
         )
+        function.node.default_child.add_metadata("checkov", {"skip": [
+            {"id": "CKV_AWS_116", "comment": "Invoked synchronously by the gateway; a dead-letter "
+             "queue applies only to asynchronous invocations, and errors return to the caller."},
+            {"id": "CKV_AWS_117", "comment": "The function reaches only AWS APIs over IAM-signed "
+             "HTTPS; a VPC without NAT and its interface endpoints are not part of this "
+             "project (runbook, limitations)."},
+        ]})  # fmt: skip
+        acknowledge(function, "AwsSolutions-L1",
+                    "Python 3.13 is the version the tests run on (Dockerfile) and the version "
+                    "of the agent's Runtime, which shares the tokenizer; the three move "
+                    "together.")  # fmt: skip
+        return function

@@ -99,7 +99,7 @@ def test_an_environment_does_not_own_the_names_of_one_that_extends_its_name():
     for own in ("pii-token-qa", "pii-token-qa-vault",
                 "pii_token_qa_agent-Ab12", "pii_token_qa_agent-Ab12-DEFAULT",
                 "pii_token_qa_memory-Ab12", "PiiToken-qa-Vault",
-                "PiiToken-qa-Agent-RuntimeExecutionRole304CF3D8"):  # fmt: skip
+                "PiiToken-qa-Agent-AgentRoleF4A42D6B"):  # fmt: skip
         assert n.owns(own), own
     for other in ("pii-token-qa-2", "pii-token-qa-2-vault", "pii_token_qa_2_agent-Ab12",
                   "PiiToken-qa-2-Vault", "pii-token-qab-vault", "other",

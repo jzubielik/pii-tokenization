@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:
     print("+ " + " ".join(cmd[:4]) + (" ..." if len(cmd) > 4 else ""), flush=True)
-    subprocess.run(cmd, check=True, cwd=cwd)
+    subprocess.run(cmd, check=True, cwd=cwd)  # noqa: S603 - argument list, no shell
 
 
 def need_bootstrap(session) -> str:

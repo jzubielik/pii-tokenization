@@ -1,0 +1,7 @@
+# Changes here decide who manages the keys, what the deploy roles may do and what CI checks; a
+# review by the owner is required before a merge (branch protection: require code owner review).
+/infra/stacks/keys.py           @jzubielik
+/infra/bootstrap/               @jzubielik
+/.github/                       @jzubielik
+/.gitleaks.toml                 @jzubielik
+/pyproject.toml                 @jzubielik

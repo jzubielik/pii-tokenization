@@ -30,7 +30,7 @@ from infra.naming import validate_env
 from scripts.mcp_call import stack_outputs
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME_ROLE = "RuntimeExecutionRole304CF3D8"
+RUNTIME_ROLE = "AgentRoleF4A42D6B"
 
 
 def via(service: str, region: str) -> dict:
