@@ -1,3 +1,4 @@
+import functools
 import json
 import re
 from collections.abc import Callable
@@ -5,9 +6,6 @@ from typing import Any
 
 from piitoken.identifiers import Identifiers
 from piitoken.vault import TOKEN, Vault, set_apart, token_kind
-
-TOKEN_SPLIT = re.compile(f"({TOKEN.pattern})")
-
 
 # The parts of an MCP tools/call answer (measured on the gateway): anything else stops the answer.
 ANSWER = {"jsonrpc", "id", "result", "error"}
@@ -102,7 +100,7 @@ class Tokenizer:
         identifiers: Identifiers,
         vault: Vault,
         mask_free_text: Callable[[str], str],
-        find_pii: Callable[[str], list[tuple[str, str]]] = lambda text: [],
+        find_pii: Callable[[str], tuple[str, list[tuple[str, str]]]] = lambda text: (text, []),
     ) -> None:
         self.identifiers = identifiers
         self.vault = vault
@@ -165,26 +163,25 @@ class Tokenizer:
         return {"type": "text", "text": self._dump(data, None, count)}
 
     def tokenize_question(self, text: str) -> tuple[str, int]:
-        """A user's question: valid identifiers and every fragment find_pii reports (kind, text)
-        become tokens, so the answer can carry the values back. A reported fragment that is not
-        in the question cannot be replaced: that stops the question."""
+        """A user's question: valid identifiers, then every place the guardrail masked, become
+        tokens, so the answer can carry the values back. find_pii gives the masked text and the
+        detections (kind, text); the places come from the masked text laid over the question,
+        because a detection is a text and the same letters can stand elsewhere. What reaches the
+        agent is the masked text with tokens for its markers. A masked text that cannot be laid
+        over the question stops it."""
         count = [0]
         substitute = self._substitute(count)
-        text = source = self.identifiers.replace(text, substitute, mask_invalid=False)
-        # Longest first: a fragment inside a longer one is covered by the longer one's token.
-        for kind, match in sorted(set(self.find_pii(source)), key=lambda found: -len(found[1])):
-            if not match or match not in source:
-                raise ValueError("a detected fragment is not in the question")
-            # Text between tokens only: a token is never rewritten. A part's neighbours at its
-            # edges are the tokens around it.
-            parts = TOKEN_SPLIT.split(text)
-            for i in range(0, len(parts), 2):
-                if match in parts[i]:
-                    token = substitute(kind, match)
-                    left = parts[i - 1][-1:] if i else ""
-                    right = parts[i + 1][:1] if i + 1 < len(parts) else ""
-                    parts[i] = _replace_set_apart(parts[i], match, token, left, right)
-            text = "".join(parts)
+        source = self.identifiers.replace(text, substitute, mask_invalid=False)
+        masked, found = self.find_pii(source)
+        spans = _masked_spans(source, masked, found)
+        text, done = "", 0
+        for i, (start, end, kind) in enumerate(spans):
+            text += source[done:start]
+            # A span right after this one sets its own token apart from this one.
+            right = "" if i + 1 < len(spans) and spans[i + 1][0] == end else source[end : end + 1]
+            text += set_apart(text[-1:], substitute(kind, source[start:end]), right)
+            done = end
+        text += source[done:]
         return self.identifiers.replace(text, substitute), count[0]
 
     def detokenize(self, node: Any) -> tuple[Any, int]:
@@ -320,17 +317,115 @@ class Tokenizer:
         return node
 
 
-def _replace_set_apart(text: str, match: str, token: str, left: str, right: str) -> str:
-    """Every occurrence of match replaced by the token, set apart from a word it would touch;
-    left and right are the characters around text."""
+def _masked_spans(
+    source: str, masked: str, found: list[tuple[str, str]]
+) -> list[tuple[int, int, str]]:
+    """The places in source the guardrail masked, as (start, end, kind) in order. masked is
+    source with each masked place replaced by {KIND}; the text between markers must be source's
+    own, character for character, or ValueError. Only the kinds detected count as markers, so a
+    marker the user typed stays text. A place holds a detection of its kind or more (the guardrail
+    can mask overlapping detections as one place); adjacent markers are split only where each part
+    is a detection of its kind. The text between two markers can also stand inside a place (a
+    space between two names), so every way of laying the masked text over source is tried, and
+    exactly one must fit. A place inside a token is left to the token, a place across a token's
+    edge is ValueError: a token is never rewritten."""
+    matches: dict[str, set[str]] = {}
+    for kind, match in found:
+        if not match.strip():
+            raise ValueError("a detection has no text")
+        matches.setdefault(kind, set()).add(match.strip())
+    if not matches:
+        if masked != source:
+            raise ValueError("the masked text is not the question")
+        return []
+    marker = re.compile("\\{(" + "|".join(map(re.escape, sorted(matches))) + ")\\}")
+    pieces = marker.split(masked)
+    texts, kinds = pieces[0::2], pieces[1::2]
+    if not source.startswith(texts[0]):
+        raise ValueError("the masked text is not the question")
+    # Adjacent markers form one group, followed by the text up to the next marker.
+    groups: list[tuple[list[str], str]] = []
+    run: list[str] = []
+    for i, kind in enumerate(kinds):
+        run.append(kind)
+        if texts[i + 1] or i + 1 == len(kinds):
+            groups.append((run, texts[i + 1]))
+            run = []
 
-    def one(found: re.Match[str]) -> str:
-        start, end = found.start(), found.end()
-        before = text[start - 1 : start] if start else left
-        after = text[end : end + 1] if end < len(text) else right
-        return set_apart(before, token, after)
+    @functools.cache
+    def align(g: int, done: int) -> tuple[tuple[tuple[int, int, str], ...], ...]:
+        """The ways, up to two, of laying groups g onward over source[done:]."""
+        if g == len(groups):
+            return ((),) if done == len(source) else ()
+        group, after = groups[g]
+        if g + 1 == len(groups):
+            ends = [len(source) - len(after)] if source.endswith(after) else []
+        else:
+            ends, at = [], source.find(after, done + 1)
+            while at != -1:
+                ends.append(at)
+                at = source.find(after, at + 1)
+        ways: list[tuple[tuple[int, int, str], ...]] = []
+        for end in ends:
+            if end <= done:
+                continue
+            try:
+                here = tuple(_split_run(source, done, end, group, matches))
+            except ValueError:
+                continue
+            ways += [here + rest for rest in align(g + 1, end + len(after))]
+            if len(ways) > 1:
+                break
+        return tuple(ways[:2])
 
-    return re.sub(re.escape(match), one, text)
+    ways = align(0, len(texts[0]))
+    if len(ways) != 1:
+        raise ValueError("the masked text cannot be laid over the question in one way")
+    spans = ways[0]
+    places = [source[start:end] for start, end, _ in spans]
+    if any(not any(m in place for place in places) for ms in matches.values() for m in ms):
+        raise ValueError("a detection outside every masked place")
+    tokens = [m.span() for m in TOKEN.finditer(source)]
+    kept = []
+    for start, end, kind in spans:
+        if any(t_start <= start and end <= t_end for t_start, t_end in tokens):
+            continue
+        if any(start < t_end and t_start < end for t_start, t_end in tokens):
+            raise ValueError("a masked place crosses a token")
+        kept.append((start, end, kind))
+    return kept
+
+
+def _split_run(
+    source: str, start: int, end: int, run: list[str], matches: dict[str, set[str]]
+) -> list[tuple[int, int, str]]:
+    """The place source[start:end] under the adjacent markers run, as one span per marker."""
+
+    def stripped(a: int, b: int) -> tuple[int, int]:
+        text = source[a:b]
+        return a + len(text) - len(text.lstrip()), b - len(text) + len(text.rstrip())
+
+    if len(run) == 1:
+        a, b = stripped(start, end)
+        value = source[a:b]
+        if not any(m == value or m in value for m in matches[run[0]]):
+            raise ValueError("a masked place holds no detection of its kind")
+        return [(a, b, run[0])]
+
+    def splits(a: int, kinds: list[str]) -> list[list[tuple[int, int, str]]]:
+        if not kinds:
+            return [[]] if a == end else []
+        found = []
+        for b in range(a + 1, end + 1):
+            s, e = stripped(a, b)
+            if source[s:e] in matches[kinds[0]]:
+                found += [[(s, e, kinds[0]), *rest] for rest in splits(b, kinds[1:])]
+        return found
+
+    found = splits(start, run)
+    if len(found) != 1:
+        raise ValueError("adjacent masked places cannot be told apart")
+    return found[0]
 
 
 def _parse_json(text: str) -> Any:

@@ -198,8 +198,10 @@ flowchart TD
 | Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
 
 Values detected in the user's question become tokens because the answer has to return them
-to the user. Values the guardrail detects in the free text of a tool result become markers and
-cannot be restored.
+to the user. The places of those values come from the guardrail's masked text, not from a search
+for the detected text, so the same letters elsewhere in the question are left as they are
+([ADR 0003](docs/adr/0003-question-places-from-the-guardrails-masked-text.md)). Values the
+guardrail detects in the free text of a tool result become markers and cannot be restored.
 
 Tool arguments follow the opposite direction: a token is restored to its value only in an
 argument configured to accept its kind, an argument outside the tool's input schema refuses

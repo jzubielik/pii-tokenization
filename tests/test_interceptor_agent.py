@@ -249,13 +249,29 @@ def test_logs_contain_no_plain_values(handler, vault, caplog):
 PERSONAL = "Is Jane Doe (phone 12025550143, ID 12345678903) the holder of POL-77?"
 
 
-def detecting(found: list[tuple[str, str]]):
-    """Stands in for the guardrail's detections in a question."""
-    return lambda text: found
+def detecting(found: list[tuple[str, str]], masks: list[tuple[str, str]] | None = None):
+    """Stands in for the guardrail on a question: its detections, and its masked text made by
+    replacing each (fragment, masked form) once; by default each detection becomes its marker."""
+    masks = [(match, f"{{{kind}}}") for kind, match in found] if masks is None else masks
+
+    def find(text: str) -> tuple[str, list[tuple[str, str]]]:
+        for fragment, masked in masks:
+            text = text.replace(fragment, masked, 1)
+        return text, found
+
+    return find
 
 
 def question_handler(vault, find_pii):
     return make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text, find_pii))
+
+
+def prompt_of(out: dict) -> str:
+    return decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
+
+
+def ask(vault, question: str, find_pii) -> dict:
+    return question_handler(vault, find_pii)(request_event(encode({"prompt": question})), CONTEXT)
 
 
 def test_personal_data_in_the_question_reaches_the_agent_as_tokens(vault):
@@ -272,29 +288,97 @@ def test_personal_data_in_the_question_reaches_the_agent_as_tokens(vault):
 
 
 def test_a_detection_inside_a_longer_one_is_covered_by_it(vault):
-    handler = question_handler(vault, detecting([("NAME", "Jane"), ("NAME", "Jane Doe")]))
-    out = handler(request_event(encode({"prompt": PERSONAL})), CONTEXT)
-    prompt = decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
+    found = detecting([("NAME", "Jane"), ("NAME", "Jane Doe")], [("Jane Doe", "{NAME}")])
+    prompt = prompt_of(ask(vault, PERSONAL, found))
     assert "Jane" not in prompt and vault.tokenize("NAME", "Jane Doe") in prompt
 
 
 def test_a_detection_glued_to_a_word_or_a_token_becomes_a_token_set_apart(vault):
     question = "Ask JaneDoe and Jane12345678903 about it"
-    handler = question_handler(vault, detecting([("NAME", "Jane")]))
-    out = handler(request_event(encode({"prompt": question})), CONTEXT)
-    prompt = decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
+    found = detecting([("NAME", "Jane")], [("JaneDoe", "{NAME}Doe"), ("Jane ", "{NAME} ")])
+    prompt = prompt_of(ask(vault, question, found))
     name = vault.tokenize("NAME", "Jane")
     national_id = vault.tokenize("NATIONAL_ID", "12345678903")
     assert prompt == f"Ask {name} Doe and {name} {national_id} about it"
     assert TOKEN.findall(prompt) == [name, name, national_id]
 
 
-@pytest.mark.parametrize("found", [[("NAME", "John Roe")], [("NAME", "")]])
-def test_a_detection_that_cannot_be_replaced_is_503(vault, found):
-    out = question_handler(vault, detecting(found))(
-        request_event(encode({"prompt": PERSONAL})), CONTEXT
-    )
+def test_only_the_places_the_guardrail_masked_become_tokens(vault):
+    """The detection is a text, not a place: the same letters inside another word stay."""
+    question = "Ann asked about the Annual report"
+    prompt = prompt_of(ask(vault, question, detecting([("NAME", "Ann")])))
+    assert prompt == f"{vault.tokenize('NAME', 'Ann')} asked about the Annual report"
+
+
+def test_overlapping_detections_under_one_marker_leave_no_part_in_the_clear(vault):
+    question = "Write to Jane Doe Street 12, Springfield"
+    found = [("NAME", "Jane Doe"), ("ADDRESS", "Doe Street 12, Springfield")]
+    masks = [("Jane Doe Street 12, Springfield", "{ADDRESS}")]
+    prompt = prompt_of(ask(vault, question, detecting(found, masks)))
+    address = vault.tokenize("ADDRESS", "Jane Doe Street 12, Springfield")
+    assert prompt == f"Write to {address}"
+
+
+def test_adjacent_markers_are_split_where_each_part_is_a_detection(vault):
+    question = "Write to Jane Doe12 Main Street"
+    found = [("NAME", "Jane Doe"), ("ADDRESS", "12 Main Street")]
+    masks = [("Jane Doe12 Main Street", "{NAME}{ADDRESS}")]
+    prompt = prompt_of(ask(vault, question, detecting(found, masks)))
+    name, address = vault.tokenize("NAME", "Jane Doe"), vault.tokenize("ADDRESS", "12 Main Street")
+    assert prompt == f"Write to {name} {address}"
+
+
+def test_text_between_markers_that_also_stands_inside_a_place_is_laid_where_it_fits(vault):
+    question = "Ask Anna Nowak Jan Kowalski"
+    found = [("NAME", "Anna Nowak"), ("NAME", "Jan Kowalski")]
+    masks = [("Anna Nowak Jan Kowalski", "{NAME} {NAME}")]
+    prompt = prompt_of(ask(vault, question, detecting(found, masks)))
+    first, second = vault.tokenize("NAME", "Anna Nowak"), vault.tokenize("NAME", "Jan Kowalski")
+    assert prompt == f"Ask {first} {second}"
+
+
+def test_a_masked_text_that_fits_the_question_in_two_ways_is_503(vault):
+    found = [("NAME", "Jan"), ("NAME", "Jan Jan")]
+    out = ask(vault, "Ask Jan Jan Jan", detecting(found, [("Jan Jan Jan", "{NAME} {NAME}")]))
     assert reply(out) == (503, {"error": "tokenization unavailable"})
+
+
+def test_a_marker_the_user_typed_stays_text(vault):
+    question = "Fill {NAME} with Jane Doe"
+    prompt = prompt_of(ask(vault, question, detecting([("ADDRESS", "Jane Doe")])))
+    assert prompt == f"Fill {{NAME}} with {vault.tokenize('ADDRESS', 'Jane Doe')}"
+
+
+@pytest.mark.parametrize(
+    ("found", "masks"),
+    [
+        # The masked text says nothing was masked although a detection was made.
+        ([("NAME", "John Roe")], []),
+        ([("NAME", "")], []),
+        # The text outside the markers is not the question's.
+        ([("NAME", "Jane Doe")], [("Jane Doe", "{NAME}"), ("holder", "owner")]),
+        # The fragment under the marker holds none of the detections of its kind.
+        ([("NAME", "John Roe")], [("Jane Doe", "{NAME}")]),
+        # Adjacent markers with no split into detections.
+        (
+            [("NAME", "Jane Doe"), ("PHONE", "12025550143")],
+            [("Jane Doe (phone 12025550143", "{NAME}{PHONE}")],
+        ),
+        # A marker across the edge of a token.
+        ([("NAME", "ID NATIONAL")], [("ID NATIONAL", "{NAME}")]),
+    ],
+)
+def test_a_masked_text_that_cannot_be_laid_over_the_question_is_503(vault, found, masks):
+    out = ask(vault, PERSONAL, detecting(found, masks))
+    assert reply(out) == (503, {"error": "tokenization unavailable"})
+
+
+def test_a_marker_inside_a_token_leaves_the_token(vault):
+    """The guardrail sees the question with its identifiers already tokens; a token is never
+    rewritten."""
+    prompt = prompt_of(ask(vault, PERSONAL, detecting([("USERNAME", "NATIONAL_ID")])))
+    assert vault.tokenize("NATIONAL_ID", "12345678903") in prompt
+    assert "USERNAME_" not in prompt
 
 
 def test_a_failing_guardrail_is_503_and_the_question_is_not_forwarded(vault):

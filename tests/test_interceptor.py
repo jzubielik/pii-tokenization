@@ -253,7 +253,7 @@ def test_a_guardrail_that_did_not_evaluate_the_text_stops(make):
 @pytest.mark.parametrize("make", [guardrail_masker, guardrail_detector])
 def test_an_empty_text_is_not_sent_to_the_guardrail(make):
     bedrock = FakeBedrock(None)
-    assert make(bedrock, "gid", "1", TYPES)("  ") in ("  ", [])
+    assert make(bedrock, "gid", "1", TYPES)("  ") in ("  ", ("  ", []))
     assert bedrock.kwargs is None
 
 
@@ -355,14 +355,23 @@ def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guard
     assert guardrail.seen == []
 
 
-def test_guardrail_detector_returns_the_type_and_text_of_every_detection():
+def test_guardrail_detector_returns_the_masked_text_and_every_detection():
     text = "Jane Doe, 12025550143"
-    bedrock = FakeBedrock(evaluated(text, {"NAME": "Jane Doe", "PHONE": "12025550143"}))
-    found = guardrail_detector(bedrock, "gid", "1", TYPES)(text)
+    detected = {"NAME": "Jane Doe", "PHONE": "12025550143"}
+    bedrock = FakeBedrock(evaluated(text, detected, "{NAME}, {PHONE}"))
+    masked, found = guardrail_detector(bedrock, "gid", "1", TYPES)(text)
     # Only the detected entries: the full scope lists every type, the others with no match.
     assert sorted(found) == [("NAME", "Jane Doe"), ("PHONE", "12025550143")]
+    assert masked == "{NAME}, {PHONE}"
     assert bedrock.kwargs["source"] == "INPUT"
-    assert guardrail_detector(FakeBedrock(evaluated("plain")), "gid", "1", TYPES)("plain") == []
+    detector = guardrail_detector(FakeBedrock(evaluated("plain")), "gid", "1", TYPES)
+    assert detector("plain") == ("plain", [])
+
+
+def test_guardrail_detector_stops_on_a_detection_without_a_masked_text():
+    response = evaluated("Jane Doe", {"NAME": "Jane Doe"})
+    with pytest.raises(ValueError):
+        guardrail_detector(FakeBedrock(response), "gid", "1", TYPES)("Jane Doe")
 
 
 def test_guardrail_detector_stops_on_an_intervention_without_a_detection():

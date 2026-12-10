@@ -352,19 +352,24 @@ def guardrail_masker(
 
 def guardrail_detector(
     client, guardrail_id: str, version: str, types: list[str]
-) -> Callable[[str], list[tuple[str, str]]]:
-    """The guardrail's detections in a text as (type, detected text): what a question's tokens
-    are made from. An intervention that names no detection cannot be acted on and stops."""
+) -> Callable[[str], tuple[str, list[tuple[str, str]]]]:
+    """The guardrail's masked text and its detections as (type, detected text): what a
+    question's tokens are made from. The detections give no place in the text, the masked text
+    does. An intervention that names no detection, or gives no masked text, stops."""
 
-    def find(text: str) -> list[tuple[str, str]]:
+    def find(text: str) -> tuple[str, list[tuple[str, str]]]:
         if not text.strip():
-            return []
+            return text, []
         result = _assess(client, guardrail_id, version, types, text)
         # The full scope lists every type; the ones not detected carry no text.
         found = [(e["type"], e["match"]) for e in _entities(result) if e.get("detected")]
-        if result["action"] != "NONE" and not found:
+        if result["action"] == "NONE":
+            return text, found
+        if not found:
             raise ValueError("the guardrail intervened without a detection")
-        return found
+        if not result.get("outputs"):
+            raise ValueError("the guardrail intervened without a masked text")
+        return result["outputs"][0]["text"], found
 
     return find
 
