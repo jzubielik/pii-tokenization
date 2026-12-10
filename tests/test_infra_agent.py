@@ -176,7 +176,7 @@ def test_invocation_log_is_not_an_environment_resource(t):
 def test_alarm(t):
     alarm = one(t, "AWS::CloudWatch::Alarm")["Properties"]
     assert alarm["MetricName"] == "LogEventsWithFindings"
-    assert "AlarmActions" not in alarm
+    assert "Alerts" in json.dumps(alarm["AlarmActions"])
 
 
 def test_model_access_follows_the_route(t):

@@ -7,10 +7,12 @@ from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_secretsmanager as secretsmanager
+from aws_cdk import aws_sns as sns
 from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, Names
+from infra.stacks.alerts import notify
 from infra.stacks.encryption import (
     READ,
     guardrail_key,
@@ -92,11 +94,13 @@ class AgentStack(Stack):
         reader_principals: dict[str, list[str]],
         key: kms.IKey,
         memory_key_arn: str,
+        alerts: sns.ITopic,
         memory_expiry_days: int = 7,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.key = key
+        self.alerts = alerts
         self.guardrail_id = guardrail_id
         if not (PACKAGE / "main.py").exists():
             raise FileNotFoundError("build/agent is missing: run make package first")
@@ -393,11 +397,11 @@ class AgentStack(Stack):
         self.target.node.add_dependency(policy)
 
     def _alarm(self, agent_log_group: str) -> None:
-        cloudwatch.Alarm(
+        alarm = cloudwatch.Alarm(
             self,
             "FindingsInAgentLogs",
             alarm_name=self.n.resource("agent-log-findings"),
-            alarm_description="Sensitive data found in the agent's log group (no action)",
+            alarm_description="Sensitive data found in the agent's log group",
             metric=cloudwatch.Metric(
                 namespace="AWS/Logs",
                 metric_name="LogEventsWithFindings",
@@ -410,6 +414,7 @@ class AgentStack(Stack):
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
+        notify(alarm, self.alerts)
 
     def _readers(
         self, agent_log_group: str, gateway_log_group: str, principals: dict[str, list[str]]

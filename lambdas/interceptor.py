@@ -27,7 +27,8 @@ logger.setLevel(logging.INFO)
 OUTPUT_VERSION = "1.0"
 # What the agent gets when the interceptor itself cannot pass a call or a result on: a category
 # as JSON, like every other error it sees.
-WITHHELD = json.dumps({"error": "result_withheld"})
+RESULT_WITHHELD = "result_withheld"
+WITHHELD = json.dumps({"error": RESULT_WITHHELD})
 REJECTED = json.dumps({"error": "tool_failed"})
 MODES = {"model", "scripted"}
 
@@ -139,7 +140,10 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
                 )
             except Exception as exc:
                 new_body = _tool_error(body.get("id"), WITHHELD)
-                _log(request_id, "tool-response", 0, error=type(exc).__name__)
+                # The outcome is a fixed category: the metric filter of infra/stacks/alerts.py
+                # counts it by equality.
+                _log(request_id, "tool-response", 0, error=type(exc).__name__,
+                     outcome=RESULT_WITHHELD)  # fmt: skip
             else:
                 _log(request_id, "tool-response", count)
         return _output(
@@ -217,6 +221,7 @@ def _log(
     error: str | None = None,
     status: int | None = None,
     keys: list[str] | None = None,
+    outcome: str | None = None,
 ) -> None:
     record: dict[str, Any] = {
         "requestId": request_id,
@@ -229,6 +234,8 @@ def _log(
         record["keys"] = keys
     if error:
         record["error"] = error
+    if outcome:
+        record["outcome"] = outcome
     logger.info(json.dumps(record))
 
 

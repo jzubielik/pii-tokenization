@@ -156,11 +156,14 @@ Resources:
                      logs:DeleteDataProtectionPolicy, logs:CreateLogStream, logs:DeleteLogStream,
                      logs:DescribeLogStreams, logs:TagResource, logs:UntagResource, logs:ListTagsForResource,
                      logs:PutResourcePolicy, logs:DeleteResourcePolicy,
-                     logs:DescribeResourcePolicies, logs:DescribeIndexPolicies]
+                     logs:DescribeResourcePolicies, logs:DescribeIndexPolicies,
+                     logs:PutMetricFilter, logs:DeleteMetricFilter, logs:DescribeMetricFilters]
             # PutResourcePolicy/DeleteResourcePolicy: the Gateway log group's own policy
             # (ResourcePolicyDocument, handler of AWS::Logs::LogGroup), on these groups only.
             # DescribeResourcePolicies/DescribeIndexPolicies: the handler's create and read
             # (describe-type); refused on these groups at every deploy until 2026-12-07.
+            # *MetricFilter: the interceptor's outcome metrics (AWS::Logs::MetricFilter; schema;
+            # not yet used on an account).
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-*
@@ -170,14 +173,9 @@ Resources:
             Effect: Allow
             Action: logs:DescribeLogGroups
             Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
-          - Sid: Alarm
-            Effect: Allow
-            Action: [cloudwatch:PutMetricAlarm, cloudwatch:DescribeAlarms, cloudwatch:DeleteAlarms,
-                     cloudwatch:TagResource, cloudwatch:UntagResource, cloudwatch:ListTagsForResource]
-            Resource: !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:pii-token-*
 
   ExecutionRolesPolicy:
-    # IAM roles and every explicit Deny.
+    # IAM roles and every explicit Deny; CodeDeploy, alarms and alerts for the size limit.
     Type: AWS::IAM::ManagedPolicy
     Properties:
       ManagedPolicyName: PiiTokenCdkExecutionRoles
@@ -204,6 +202,30 @@ Resources:
               - !Sub arn:${AWS::Partition}:codedeploy:*:${AWS::AccountId}:application:pii-token-*
               - !Sub arn:${AWS::Partition}:codedeploy:*:${AWS::AccountId}:deploymentgroup:pii-token-*
               - !Sub arn:${AWS::Partition}:codedeploy:*:${AWS::AccountId}:deploymentconfig:CodeDeployDefault.Lambda*
+          # Alarms, the alerts topic and the key-change rule: in this policy for its size too.
+          - Sid: Alarm
+            Effect: Allow
+            Action: [cloudwatch:PutMetricAlarm, cloudwatch:DescribeAlarms, cloudwatch:DeleteAlarms,
+                     cloudwatch:TagResource, cloudwatch:UntagResource, cloudwatch:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:pii-token-*
+          - Sid: AlertsTopic
+            # The environment's alerts topic and its policy (handlers of AWS::SNS::Topic and
+            # ::TopicPolicy; schema; not yet used on an account). No Publish or Subscribe:
+            # subscriptions are made by the owner of the environment.
+            Effect: Allow
+            Action: [sns:CreateTopic, sns:DeleteTopic, sns:GetTopicAttributes, sns:SetTopicAttributes,
+                     sns:ListSubscriptionsByTopic, sns:GetDataProtectionPolicy,
+                     sns:TagResource, sns:UntagResource, sns:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:sns:*:${AWS::AccountId}:pii-token-*
+          - Sid: KeyChangesRule
+            # The rule on changes of the data keys (handler of AWS::Events::Rule; schema; not
+            # yet used on an account). Its target is the topic; no role is passed.
+            Effect: Allow
+            Action: [events:PutRule, events:DescribeRule, events:DeleteRule, events:EnableRule,
+                     events:DisableRule, events:PutTargets, events:RemoveTargets,
+                     events:ListTargetsByRule, events:TagResource, events:UntagResource,
+                     events:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:events:*:${AWS::AccountId}:rule/pii-token-*
           - Sid: AppRoles
             # No iam:UpdateAssumeRolePolicy: who may assume a role is fixed when it is created.
             Effect: Allow
@@ -246,7 +268,7 @@ Resources:
             Action: [bedrock:UntagResource, bedrock-agentcore:UntagResource, cognito-idp:UntagResource,
                      secretsmanager:UntagResource, dynamodb:UntagResource, lambda:UntagResource,
                      logs:UntagResource, cloudwatch:UntagResource, codedeploy:UntagResource,
-                     kms:UntagResource, iam:UntagRole]
+                     kms:UntagResource, sns:UntagResource, events:UntagResource, iam:UntagRole]
             Resource: "*"
             Condition:
               ForAnyValue:StringEquals:

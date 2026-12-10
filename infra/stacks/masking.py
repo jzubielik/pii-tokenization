@@ -3,9 +3,11 @@ import json
 
 from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_bedrock as bedrock
+from aws_cdk import aws_events as events
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_sns as sns
 from constructs import Construct
 
 from infra.config import (
@@ -15,7 +17,8 @@ from infra.config import (
     guardrail_types,
 )
 from infra.naming import PREFIX, Names
-from infra.stacks.encryption import guardrail_key, log_group_arns
+from infra.stacks.alerts import KEY_EVENTS, alarm_arns
+from infra.stacks.encryption import guardrail_key, kms_via, log_group_arns
 
 PII_TYPES = guardrail_types()
 # Set explicitly for both directions: with only Action set, the deployed guardrail returned no
@@ -41,10 +44,13 @@ def data_protection_policy() -> logs.DataProtectionPolicy:
 
 
 class MaskingStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
+    def __init__(
+        self, scope: Construct, construct_id: str, *, n: Names, watched_keys: list[str], **kwargs
+    ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         probe_group = n.probe_group
         self.key = self._project_key(n)
+        self.alerts = self._alerts(n, watched_keys)
 
         # Built-in types only. An identifier that fails its check digit is masked as
         # {INVALID_NATIONAL_ID} by the interceptor, exactly on the digit run; a guardrail regex
@@ -105,12 +111,72 @@ class MaskingStack(Stack):
             "ProjectKeyArn": self.key.key_arn,
             "GuardrailIdentifier": self.guardrail.attr_guardrail_id,
             "GuardrailVersionNumber": self.version.attr_version,
+            "AlertsTopic": self.alerts.topic_arn,
         }.items():
             CfnOutput(self, name, value=value)
 
+    def _alerts(self, n: Names, watched_keys: list[str]) -> sns.Topic:
+        """The alerts topic and the rule on changes of the data keys (infra/stacks/alerts.py).
+
+        The rule is here, in a stack the pipeline deploys, and not in KeysStack: in the prod
+        release stage the key administrator deploys KeysStack and is the principal whose key
+        changes the rule reports, so a rule there could be changed or removed by the principal
+        it watches. In the test release stage the execution role manages both, as it manages
+        the keys themselves (runbook, limitations)."""
+        topic = sns.Topic(
+            self,
+            "Alerts",
+            topic_name=n.resource("alerts"),
+            master_key=self.key,
+            enforce_ssl=True,
+        )
+        # A CfnRule: the SnsTopic target of aws_events_targets grants events.amazonaws.com
+        # publishing without a condition on the rule.
+        rule = events.CfnRule(
+            self,
+            "KeyChanges",
+            name=n.resource("key-changes"),
+            description=f"Policy changes, disabling and deletion of the {n.env} data keys",
+            state="ENABLED",
+            event_pattern={
+                "source": ["aws.kms"],
+                "detail-type": ["AWS API Call via CloudTrail"],
+                "detail": {
+                    "eventSource": ["kms.amazonaws.com"],
+                    "eventName": list(KEY_EVENTS),
+                    # The key ARN as CloudTrail records it, whichever key id the caller gave.
+                    "resources": {"ARN": watched_keys},
+                },
+            },
+            targets=[events.CfnRule.TargetProperty(id="Alerts", arn=topic.topic_arn)],
+        )
+        topic.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="KeyChangesRule",
+                principals=[iam.ServicePrincipal("events.amazonaws.com")],
+                actions=["sns:Publish"],
+                resources=[topic.topic_arn],
+                conditions={"ArnEquals": {"aws:SourceArn": rule.attr_arn}},
+            )
+        )
+        topic.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="EnvironmentAlarms",
+                principals=[iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+                actions=["sns:Publish"],
+                resources=[topic.topic_arn],
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnEquals": {"aws:SourceArn": alarm_arns(self, n)},
+                },
+            )
+        )
+        return topic
+
     def _project_key(self, n: Names) -> kms.Key:
         """The project key; the default key policy delegates to the account (IAM decides), plus
-        the two log services, which are not principals of this account."""
+        the services that are not principals of this account: the two log services, and the
+        alarms and the key-change rule that publish to the alerts topic."""
         key = kms.Key(
             self,
             "ProjectKey",
@@ -154,6 +220,33 @@ class MaskingStack(Stack):
                 resources=["*"],
                 conditions={"StringEquals": {"kms:EncryptionContext:SourceArn": account_logs}},
             )  # fmt: skip
+        )
+        # Publishing to the encrypted alerts topic: SNS uses the key on behalf of the service
+        # that publishes (SNS guide, "Managing Amazon SNS encryption keys and costs",
+        # compatibility with event sources). The alarms are bound by their source; source
+        # conditions are not supported for EventBridge to an encrypted topic (same page), so
+        # the rule's use is bound to SNS by kms:ViaService.
+        publish = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        key.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="AlarmsPublishAlerts",
+                principals=[iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+                actions=publish,
+                resources=["*"],
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnEquals": {"aws:SourceArn": alarm_arns(self, n)},
+                },
+            )
+        )
+        key.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="RulePublishesAlerts",
+                principals=[iam.ServicePrincipal("events.amazonaws.com")],
+                actions=publish,
+                resources=["*"],
+                conditions={"StringEquals": {"kms:ViaService": kms_via("sns", self.region)}},
+            )
         )
         return key
 

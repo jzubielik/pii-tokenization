@@ -20,6 +20,8 @@ stage (Names.release_stage) decides who else may manage them:
   but the key administrator: no template deployed by the pipeline can change a key.
 A pull request's environment (Names.ephemeral) deletes its keys with the stack (deletion
 scheduled, 7 days); every other environment retains them.
+Policy changes, disabling and scheduled deletion of the three keys are reported by a rule in
+MaskingStack (infra/stacks/masking.py), outside the stack the key administrator deploys.
 """
 
 from __future__ import annotations

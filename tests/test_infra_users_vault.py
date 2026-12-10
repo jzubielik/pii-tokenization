@@ -257,7 +257,9 @@ def test_both_functions_deploy_through_an_alias_with_codedeploy_and_rollback(app
         assert props["DeploymentConfigName"] == "CodeDeployDefault.LambdaAllAtOnce"
         assert props["AlarmConfiguration"]["Enabled"] is True
         assert "DEPLOYMENT_STOP_ON_ALARM" in props["AutoRollbackConfiguration"]["Events"]
-    t.resource_count_is("AWS::CloudWatch::Alarm", 2)
+    deploying = [a for a in t.find_resources("AWS::CloudWatch::Alarm").values()
+                 if a["Properties"].get("MetricName") == "Errors"]  # fmt: skip
+    assert len(deploying) == 2
 
 
 def test_gateway_calls_the_live_aliases(app):

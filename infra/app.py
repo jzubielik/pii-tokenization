@@ -105,7 +105,12 @@ def build(context: dict | None = None) -> App:
         }
 
     keys = KeysStack(app, n.stack("Keys"), **common())
-    masking = MaskingStack(app, n.stack("Masking"), **common())
+    masking = MaskingStack(
+        app,
+        n.stack("Masking"),
+        **common(),
+        watched_keys=[k.key_arn for k in (keys.vault_key, keys.hmac_key, keys.memory_key)],
+    )
     guardrail_version = str(app.node.try_get_context("guardrailVersion"))
     users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
     vault = VaultStack(
@@ -118,6 +123,7 @@ def build(context: dict | None = None) -> App:
         project_key=masking.key,
         vault_key_arn=keys.vault_key.key_arn,
         hmac_key_arn=keys.hmac_key.key_arn,
+        alerts=masking.alerts,
     )
     vault.add_stack_dependency(keys)  # the interceptor role, named by ARN
     gateway = GatewayStack(
@@ -152,6 +158,7 @@ def build(context: dict | None = None) -> App:
         reader_principals=reader_principals(app, n.account),
         key=masking.key,
         memory_key_arn=keys.memory_key.key_arn,
+        alerts=masking.alerts,
         # Days Memory keeps session events (CreateMemory: 3 to 3650); context memoryExpiryDays
         # (make deploy MEMORY_EXPIRY_DAYS=...), 7 by default.
         memory_expiry_days=int(app.node.try_get_context("memoryExpiryDays") or 7),

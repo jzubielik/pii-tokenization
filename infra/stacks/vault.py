@@ -8,9 +8,11 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_sns as sns
 from constructs import Construct
 
 from infra.naming import ROLE_PATH, Names
+from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
 from infra.stacks.encryption import guardrail_key, own_log_group_key
 from infra.stacks.keys import retention
 from infra.stacks.masking import data_protection_policy
@@ -49,12 +51,15 @@ class VaultStack(Stack):
         project_key: kms.IKey,
         vault_key_arn: str,
         hmac_key_arn: str,
+        alerts: sns.ITopic,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
         self.code = lambda_code()
         self.project_key = project_key
+        self.alerts = alerts
+        self.log_groups: dict[str, logs.LogGroup] = {}
         table_name = n.resource("vault")
 
         # The tokens' HMAC key, the vault key and the interceptor role belong to KeysStack: their
@@ -132,6 +137,35 @@ class VaultStack(Stack):
         self.interceptor_live = self._live("Interceptor", self.interceptor, application,
                                            deploy_role, config)  # fmt: skip
         self.tools_live = self._live("Tools", self.tools, application, deploy_role, config)
+        self._outcome_alarms(self.log_groups["Interceptor"])
+
+    def _outcome_alarms(self, group: logs.LogGroup) -> None:
+        """A metric and an alarm per outcome of the interceptor (infra/stacks/alerts.py)."""
+        for outcome in OUTCOMES:
+            metric_filter = logs.MetricFilter(
+                self,
+                f"{outcome.metric}Filter",
+                log_group=group,
+                filter_name=self.n.resource(outcome.alarm),
+                filter_pattern=filter_pattern(outcome.fields),
+                metric_namespace=metric_namespace(self.n),
+                metric_name=outcome.metric,
+                metric_value="1",
+            )
+            alarm = cloudwatch.Alarm(
+                self,
+                outcome.metric,
+                alarm_name=self.n.resource(outcome.alarm),
+                alarm_description=outcome.reason,
+                metric=metric_filter.metric(statistic="Sum", period=Duration.minutes(5)),
+                threshold=outcome.threshold,
+                evaluation_periods=1,
+                comparison_operator=(
+                    cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD
+                ),
+                treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+            )
+            notify(alarm, self.alerts)
 
     def _deploy_role(self) -> iam.Role:
         """CodeDeploy's role, the parts of AWSCodeDeployRoleForLambdaLimited this needs (no S3
@@ -184,6 +218,7 @@ class VaultStack(Stack):
             evaluation_periods=1,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
+        notify(alarm, self.alerts)
         codedeploy.LambdaDeploymentGroup(
             self,
             f"{name}Deployment",
@@ -228,6 +263,7 @@ class VaultStack(Stack):
             data_protection_policy=data_protection_policy(),
             removal_policy=RemovalPolicy.DESTROY,
         )
+        self.log_groups[construct_id] = group
         role = role or iam.Role(
             self,
             f"{construct_id}Role",

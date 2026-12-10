@@ -15,7 +15,8 @@ from tests.conftest import TEST_CONTEXT
 def template() -> Template:
     c = TEST_CONTEXT
     n = names(c["env"], c["account"], c["region"], c["loginSuffix"], c["releaseStage"])
-    return Template.from_stack(MaskingStack(App(), n.stack("Masking"), n=n))
+    keys = [f"arn:aws:kms:us-east-2:123456789012:key/{i}" for i in ("vault", "hmac", "memory")]
+    return Template.from_stack(MaskingStack(App(), n.stack("Masking"), n=n, watched_keys=keys))
 
 
 BOTH = {

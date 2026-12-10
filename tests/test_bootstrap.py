@@ -561,6 +561,22 @@ def test_execution_role_changes_only_this_projects_log_deliveries():
     }  # fmt: skip
 
 
+def test_execution_role_manages_alerts_of_this_project_only():
+    found = execution_statements()
+    assert found["AlertsTopic"]["Resource"].endswith(":sns:*:${AWS::AccountId}:pii-token-*")
+    assert {"sns:CreateTopic", "sns:DeleteTopic", "sns:SetTopicAttributes",
+            "sns:GetTopicAttributes"} <= set(found["AlertsTopic"]["Action"])  # fmt: skip
+    assert not {"sns:Publish", "sns:Subscribe"} & set(found["AlertsTopic"]["Action"])
+    rule = found["KeyChangesRule"]["Resource"]
+    assert rule.endswith(":events:*:${AWS::AccountId}:rule/pii-token-*")
+    assert {"events:PutRule", "events:DeleteRule", "events:PutTargets",
+            "events:RemoveTargets"} <= set(found["KeyChangesRule"]["Action"])  # fmt: skip
+    assert {"logs:PutMetricFilter", "logs:DeleteMetricFilter",
+            "logs:DescribeMetricFilters"} <= set(found["LogGroups"]["Action"])  # fmt: skip
+    for sid in ("AlertsTopic", "KeyChangesRule"):
+        assert "Condition" not in found[sid]
+
+
 def test_execution_role_touches_scalable_targets_of_dynamodb_only():
     st = execution_statements()["VaultScaling"]
     assert st["Condition"] == {
