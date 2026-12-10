@@ -13,8 +13,8 @@ records made ten MAC calls and ten reads, one after another, for one token.
 rate". The quota is per account and Region, shared by every application of the account that uses
 symmetric or HMAC keys, including calls that AWS services make on the account's behalf, and
 adjustable; its default is 10,000 requests per second, higher in some Regions (AWS Key Management
-Service Developer Guide, "Request quotas"). A throttled call stops the tool result or the question
-with HTTP 503.
+Service Developer Guide, "Request quotas"). A throttled call refuses the question with HTTP 503,
+or withholds the tool result (`result_withheld`).
 
 ## Decision
 
