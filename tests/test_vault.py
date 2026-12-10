@@ -2,6 +2,7 @@ import re
 
 import pytest
 
+from piitoken.identifiers import Identifiers
 from piitoken.vault import TOKEN, DynamoStore, MemoryStore, Vault, kms_mac, local_mac
 
 KEY = b"k" * 32
@@ -32,6 +33,15 @@ def test_token_format(vault):
 def test_no_token_matches_fallback_pattern(vault):
     tokens = [vault.tokenize("NATIONAL_ID", f"{i:011d}") for i in range(10_000)]
     assert not [t for t in tokens if re.search(r"[0-9]{11}", t)]
+
+
+def test_the_identifier_patterns_leave_every_token_as_it_is(vault):
+    """Also a token whose digest has eleven decimal digits around its hyphen."""
+    ids = Identifiers.load()
+    tokens = [vault.tokenize("NAME", f"{i}") for i in range(20_000)]
+    tokens += ["NAME_abcde123-45678903", "NAME_12345678-90123456", "NAME_a1234567-8903bcde"]
+    texts = [f"who is {token}?" for token in tokens]
+    assert [text for text in texts if ids.replace(text, lambda *_: "<ID>") != text] == []
 
 
 def test_detokenize_restores_known_and_keeps_unknown(vault):

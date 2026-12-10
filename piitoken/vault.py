@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 # Two 8-character groups: a run of hex digits can never reach the 11 digits the
-# fallback pattern [0-9]{11} matches.
+# fallback pattern [0-9]{11} matches, and no stretch of whole groups has 11 digits.
 TOKEN = re.compile(r"\b[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}\b")
 
 

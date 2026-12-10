@@ -477,6 +477,35 @@ def test_a_number_that_is_an_identifier_is_tokenized_like_its_digits(vault, guar
     }
 
 
+def test_a_number_that_fails_the_check_digit_gets_the_marker_like_its_digits(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    out, _ = tokenizer.tokenize({"deductible": 12345678904, "description": 12025550143})
+    assert out == {"deductible": "{INVALID_NATIONAL_ID}", "description": "{INVALID_NATIONAL_ID}"}
+
+
+@pytest.mark.parametrize(
+    "document",
+    [["Jane Doe", "jane@example.com"], "Jane Doe", 12345678903, [["Jane Doe"]], [7]],
+)
+def test_a_value_under_no_field_stops_the_tokenizer(vault, guardrail, document):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    with pytest.raises(ValueError, match="under no field"):
+        tokenizer.tokenize(document)
+
+
+def test_structured_content_that_is_no_object_withholds_the_result(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    answer = {"jsonrpc": "2.0", "id": 1, "result": {"content": [], "structuredContent": "Jane Doe"}}
+    with pytest.raises(ValueError, match="under no field"):
+        tokenizer.tokenize_tool_result(answer, set())
+
+
+def test_a_list_of_objects_and_an_empty_list_pass(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    assert tokenizer.tokenize([{"policyId": "POL-77"}, []]) == ([{"policyId": "POL-77"}, []], 0)
+    assert tokenizer.tokenize({"policies": ["POL-77", 500]}) == ({"policies": ["POL-77", 500]}, 0)
+
+
 def test_a_field_on_no_list_stops_the_tokenizer(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     for document in ({"note": "x"}, {"policies": [{"policyId": "POL-77", "phone": "x"}]},

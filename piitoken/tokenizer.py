@@ -92,8 +92,9 @@ class Tokenizer:
     A tool's data is JSON. Every field in it is on one of three lists (identifiers.json): a
     field with a kind becomes a token of that kind, with everything below it; a free-text field
     goes through the guardrail, with everything below it that has no kind of its own; a plain
-    field passes. A field on no list stops the result: an unlisted field is not known to hold
-    no personal data. Strings that hold JSON are parsed and walked by the same rules.
+    field passes. A field on no list stops the result, and so does a text or a number that is
+    under no field at all: neither is known to hold no personal data. Strings that hold JSON
+    are parsed and walked by the same rules.
     """
 
     def __init__(
@@ -232,8 +233,10 @@ class Tokenizer:
         return substitute
 
     def _data(self, node: Any, rule: str | None, count: list[int]) -> Any:
-        """rule is what the fields above decided for this node: None (a plain field or the
-        top: every field below must be on a list), "free", or the kind of a tokenized field."""
+        """rule is what the fields above decided for this node: None (the top, under no field),
+        "plain", "free", or the kind of a tokenized field. Under None and "plain" every field
+        must be on a list; a text or a number under None belongs to no field, so nothing says
+        what it holds, and it stops the result."""
         if isinstance(node, dict):
             return {
                 key: self._data(value, self._rule(key, rule), count) for key, value in node.items()
@@ -242,9 +245,11 @@ class Tokenizer:
             return [self._data(value, rule, count) for value in node]
         if isinstance(node, bool) or node is None:
             return node
+        if rule is None:
+            raise ValueError("a value of the result is under no field")
         if isinstance(node, int | float):
             return self._number(node, rule, count)
-        if rule not in (None, "free"):
+        if rule not in ("plain", "free"):
             return self._substitute(count)(rule, node)
         data = _parse_json(node)
         if data is not None:
@@ -257,7 +262,7 @@ class Tokenizer:
         """The rule for a field's value. Below a tokenized field everything is that kind; below
         free text only a field with a kind of its own is not free text; elsewhere the field
         must be on a list."""
-        if above not in (None, "free"):
+        if above not in (None, "plain", "free"):
             return above
         found = self.identifiers.classify(field)
         if found == "token":
@@ -266,15 +271,17 @@ class Tokenizer:
             return "free"
         if found is None:
             raise ValueError("a field of the result is not classified")
-        return None
+        return "plain"
 
-    def _number(self, number: int | float, rule: str | None, count: list[int]) -> Any:
-        """A number is its digits: below a tokenized field a token of them, elsewhere a token
-        when the digits are a valid identifier. Other numbers pass as numbers."""
+    def _number(self, number: int | float, rule: str, count: list[int]) -> Any:
+        """A number is its digits: below a tokenized field a token of them, elsewhere what the
+        identifier patterns make of them, a token or the marker of a failed check digit. Other
+        numbers pass as numbers. The guardrail is not asked about a number in free text: it
+        judges text by its context, and a number has none."""
         digits = json.dumps(number)
-        if rule not in (None, "free"):
+        if rule not in ("plain", "free"):
             return self._substitute(count)(rule, digits)
-        new = self.identifiers.replace(digits, self._substitute(count), mask_invalid=False)
+        new = self.identifiers.replace(digits, self._substitute(count))
         return number if new == digits else new
 
     def _dump(self, data: Any, rule: str | None, count: list[int]) -> str:

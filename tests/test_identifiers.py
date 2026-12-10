@@ -57,6 +57,34 @@ def test_replace_touches_exactly_eleven_digit_runs(ids, text, expected):
     assert ids.replace(text, lambda kind, _: f"<{kind}>") == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # Another number before or after the identifier, joined to it by a separator.
+        ("policy 77 123 456 789 03", "policy 77 <ID>"),
+        ("Is claim CLM-1001 123-456-789-03's?", "Is claim CLM-1001 <ID>'s?"),
+        ("ID 123 456 789 03 5 times", "ID <ID> 5 times"),
+        ("IDs 123 456 789 03 123-456-789-03", "IDs <ID> <ID>"),
+    ],
+)
+def test_an_identifier_with_separators_next_to_another_number_is_found(ids, text, expected):
+    assert ids.replace(text, lambda kind, _: "<ID>") == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("ref 123 456 789 01.", "ref {INVALID_NATIONAL_ID}."),
+        ("ID 123-456-789-04", "ID {INVALID_NATIONAL_ID}"),
+    ],
+)
+def test_eleven_digits_with_separators_that_fail_the_check_digit_get_the_marker(
+    ids, text, expected
+):
+    assert ids.replace(text, lambda kind, _: "<ID>") == expected
+    assert ids.replace(text, lambda kind, _: "<ID>", mask_invalid=False) == text
+
+
 def test_field_kinds(ids):
     assert ids.field_kind("claimantName") == "NAME"
     assert ids.field_kind("claimantAddress") == "ADDRESS"
@@ -92,7 +120,6 @@ def test_an_identifier_written_with_spaces_or_hyphens_is_the_same_identifier(ids
 @pytest.mark.parametrize(
     "text",
     [
-        "Reported 2026-12-09 10:30, ref 123 456 789 01.",  # the check digit fails
         "Call 555 0143 and 202 555.",
         "Account 6110 9010 1400 0007 1219 8128 74",
         "Range 123456 - 78903",  # separators with spaces around them join nothing

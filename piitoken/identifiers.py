@@ -44,21 +44,28 @@ def _pattern(entry: dict) -> Pattern:
     return Pattern(entry["name"], regex, lambda value: check(value, **params))
 
 
-DIGITS = "0123456789"
 # Written between the digits of an identifier: 123 456 789 03, 123-456-789-03.
 SEPARATORS = " -"
+# Groups of digits joined by single separators, with no letter or digit on either side: a
+# token's digest has letters next to its digits or groups of eight, so no chain in it can be
+# an identifier.
+CHAIN = re.compile(rf"(?<![0-9A-Za-z])[0-9]+(?:[{re.escape(SEPARATORS)}][0-9]+)+(?![0-9A-Za-z])")
+GROUP = re.compile("[0-9]+")
 
 
-def _without_separators(text: str) -> tuple[str, list[int]]:
-    """The text without the single separators that stand between two digits, and for each
-    character left its position in the text."""
-    kept, positions = [], []
-    for i, char in enumerate(text):
-        between = 0 < i < len(text) - 1 and text[i - 1] in DIGITS and text[i + 1] in DIGITS
-        if not (char in SEPARATORS and between):
-            kept.append(char)
-            positions.append(i)
-    return "".join(kept), positions
+def _windows(chain: re.Match[str]) -> list[tuple[int, int, str, bool]]:
+    """(start, end, digits, whole) of every stretch of two or more whole groups of a chain;
+    whole says that the stretch is the entire chain."""
+    groups = [(g.start() + chain.start(), g.end() + chain.start()) for g in
+              GROUP.finditer(chain.group())]  # fmt: skip
+    text = chain.string
+    return [
+        (groups[first][0], groups[last][1],
+         "".join(text[a:b] for a, b in groups[first : last + 1]),
+         first == 0 and last == len(groups) - 1)
+        for first in range(len(groups))
+        for last in range(first + 1, len(groups))
+    ]  # fmt: skip
 
 
 class Identifiers:
@@ -100,18 +107,18 @@ class Identifiers:
 
     def _runs(self, text: str) -> list[tuple[int, int, Pattern, str]]:
         """(start, end, pattern, value) of every run a pattern matches, by position: the runs
-        written as they are, and those written with separators between the digits. A separated
-        run counts only when its validator passes, with the value free of separators, so both
-        spellings of an identifier are one value; unseparated runs come first, because
-        removing the separators joins neighbouring identifiers into one longer run."""
+        written as they are, and those written with separators between groups of digits, with
+        the value free of separators, so both spellings of an identifier are one value. In a
+        chain of groups a valid identifier may stand next to other numbers (77 123 456 789 03);
+        a stretch that fails its validator counts only when it is the whole chain, as a run
+        written together counts only with no digit on either side."""
         found = [(m.start(), m.end(), p, m.group()) for p in self.patterns
                  for m in p.regex.finditer(text)]  # fmt: skip
-        compact, positions = _without_separators(text)
-        for p in self.patterns:
-            for m in p.regex.finditer(compact):
-                start, end = positions[m.start()], positions[m.end() - 1] + 1
-                if end - start > len(m.group()) and p.validate(m.group()):
-                    found.append((start, end, p, m.group()))
+        for chain in CHAIN.finditer(text):
+            for start, end, digits, whole in _windows(chain):
+                for p in self.patterns:
+                    if p.regex.fullmatch(digits) and (whole or p.validate(digits)):
+                        found.append((start, end, p, digits))
         return sorted(found, key=lambda run: (run[0], run[1] - run[0]))
 
     def find(self, text: str) -> list[Match]:
@@ -127,8 +134,7 @@ class Identifiers:
         """Valid identifiers become substitute(kind, value); a run that matches a pattern but
         fails its validator becomes the {INVALID_KIND} marker, so it reaches no one in clear
         (mask_invalid=False leaves it, for a caller that masks it later). An identifier
-        written with separators is replaced as a whole; digits with separators that form no
-        valid identifier are left as they are."""
+        written with separators is replaced as a whole."""
         out, pos = [], 0
         for start, end, pattern, value in self._runs(text):
             if start < pos:
