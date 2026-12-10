@@ -32,6 +32,7 @@ defaults:
 | Log retention | 1 day | one of the periods CloudWatch Logs accepts |
 | Vault retention | 30 days | longer than the reissue window below |
 | Runtime idle timeout, maximum lifetime | 300 s, 28800 s | 60–28800 s, idle not above lifetime |
+| Model invocation log (one per account) | 1 day | one of the periods CloudWatch Logs accepts |
 
 ## Decision
 
@@ -90,9 +91,6 @@ defaults:
   needs its own erasure.
 - A question that tokenizes the value again after an erasure creates a new entry; the erasure
   removes what existed at its time.
-- Entries written before this decision have no `expiresAt`. They are no longer restored, TTL
-  does not delete them and an erasure does not find them. An environment that holds such entries
-  deletes its vault data once at the upgrade (runbook, section 18.1).
 
 Not yet measured on an account: TTL deletion of the entries, the conditional replacement of the
 index entry under concurrency, and the eraser's permissions (`GenerateMac` through the key

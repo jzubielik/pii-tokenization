@@ -33,6 +33,7 @@ from infra.naming import (
     PROJECT,
     ROLE_PATH,
 )
+from infra.retention import LOG_PERIODS
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "state" / "account" / "preflight.json"
@@ -42,6 +43,7 @@ ROOT_PRINCIPAL = "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
 LOGS = "arn:" + HERE.replace("{service}", "logs") + ":log-group:"
 XRAY = "arn:" + HERE.replace("{service}", "xray") + ":*"
 BEDROCK = "arn:" + HERE.replace("{service}", "bedrock") + ":*"
+INVOCATION_LOG_RETENTION_DAYS = 1
 
 
 MANAGED_IDENTIFIER = "arn:aws:dataprotection::aws:data-identifier/"
@@ -67,7 +69,21 @@ def protection_policy() -> dict:
     }  # fmt: skip
 
 
-def template() -> dict:
+def invocation_log_retention(environ) -> int:
+    """INVOCATION_LOG_RETENTION_DAYS of the account: one of the periods CloudWatch Logs accepts;
+    1 when not set. One value for the account, because every environment shares the group."""
+    given = environ.get("INVOCATION_LOG_RETENTION_DAYS", "")
+    if not given:
+        return INVOCATION_LOG_RETENTION_DAYS
+    if not given.isdigit() or int(given) not in LOG_PERIODS:
+        raise SystemExit(
+            f"INVOCATION_LOG_RETENTION_DAYS: one of {', '.join(map(str, LOG_PERIODS))}; "
+            "nothing changed"
+        )
+    return int(given)
+
+
+def template(retention_days: int = INVOCATION_LOG_RETENTION_DAYS) -> dict:
     tags = [{"Key": "project", "Value": PROJECT}]
     # The resource policy that lets X-Ray write spans to CloudWatch Logs (Transaction Search).
     xray_policy = {
@@ -145,7 +161,7 @@ def template() -> dict:
                 "DeletionPolicy": "Delete",
                 "Properties": {
                     "LogGroupName": INVOCATION_LOG_GROUP,
-                    "RetentionInDays": 1,
+                    "RetentionInDays": retention_days,
                     "DataProtectionPolicy": protection_policy(),
                     "KmsKeyId": {"Fn::GetAtt": ["InvocationLogKey", "Arn"]},
                     "Tags": tags,
@@ -226,10 +242,10 @@ def template() -> dict:
     }
 
 
-def deploy_stack(session) -> str:
+def deploy_stack(session, retention_days: int) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "account-observability.json"
-        path.write_text(json.dumps(template(), indent=2))
+        path.write_text(json.dumps(template(retention_days), indent=2))
         cmd = ["aws", "cloudformation", "deploy", "--stack-name", ACCOUNT_STACK,
                "--template-file", str(path), "--capabilities", "CAPABILITY_NAMED_IAM",
                "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}"]  # fmt: skip
@@ -259,6 +275,7 @@ def state(session) -> dict:
 
 
 def apply(session) -> None:
+    retention_days = invocation_log_retention(os.environ)
     if not PREFLIGHT.exists():
         raise SystemExit(f"{PREFLIGHT.relative_to(ROOT)} is missing: make preflight first, "
                          "so that make unbootstrap can restore the account")  # fmt: skip
@@ -266,7 +283,7 @@ def apply(session) -> None:
     if current and not ours(current):
         raise SystemExit("the model invocation log is already set outside this project "
                          f"({json.dumps(current, default=str)}); nothing changed")  # fmt: skip
-    role = deploy_stack(session)
+    role = deploy_stack(session, retention_days)
     if ours(current):
         print(f"invocation log: already {INVOCATION_LOG_GROUP}")
     else:

@@ -95,6 +95,7 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `GW_OPERATOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
 | `AUDITOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
 | `ERASER_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
+| `INVOCATION_LOG_RETENTION_DAYS_<name>` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account, not per environment. |
 | `SEPARATION_PROFILES_<name>` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,
@@ -875,7 +876,7 @@ the next `make deploy`.
 | The alerts topic has no subscription after a deployment. | Alarms and key changes of the environment are published to `pii-token-<env>-alerts` and reach no one until a subscription is confirmed. | The owner of the environment subscribes the people who respond and tests the delivery (section 8.1). |
 | Key changes are reported only from CloudTrail, and only for three operations. | Without a trail with logging enabled, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires; the project creates no trail. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | A trail of the account or of the organisation, outside the scope of the project. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |
 | The rule and the topic are managed by the pipeline. | The CloudFormation execution role can change or remove the rule, the topic and the project key's statements for them, and such a change raises no alert. On an account in the `test` release stage the same role also manages the data keys. | In the `prod` release stage the principal that manages the keys, `pii-token-key-admin`, cannot change the rule, and the pipeline cannot change the keys. Changes of the rule are recorded in CloudTrail (`PutRule`, `DeleteRule`, `RemoveTargets`). |
-| The log groups of an environment retain entries for one day by default. | Events older than the retention cannot be investigated. | `LOG_RETENTION_DAYS_<env>` sets the retention of every log group of the environment (section 18.1); in production it follows the audit requirements of the organisation. The model invocation log is an account resource and keeps one day (`scripts/account_observability.py`). |
+| The log groups of an environment retain entries for one day by default. | Events older than the retention cannot be investigated. | `LOG_RETENTION_DAYS_<env>` sets the retention of every log group of the environment (section 18.1); in production it follows the audit requirements of the organisation. The model invocation log serves every environment of the account; its retention is `INVOCATION_LOG_RETENTION_DAYS_<account>`, applied by `make account-observability`. |
 
 ## 17. Troubleshooting
 
@@ -912,7 +913,7 @@ the retention schedule of the organisation.
 | Memory | Questions and answers, with tokens | 7 days from the event | `MEMORY_EXPIRY_DAYS_<env>` |
 | Log groups | Log entries, with tokens and masked values | 1 day | `LOG_RETENTION_DAYS_<env>` |
 | Runtime session | The question being answered | 5 minutes without a request, 8 hours at most | `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` |
-| Model invocation log (account) | The model's requests and answers, with tokens | 1 day | not configurable; an account resource (`scripts/account_observability.py`) |
+| Model invocation log (account) | The model's requests and answers, with tokens | 1 day | `INVOCATION_LOG_RETENTION_DAYS_<account>`, one value for every environment of the account, applied by `make account-observability` |
 | Recovery points (`prod` release stage) | Copies of the vault table | 35 days | backup plan (section 11) |
 | Point-in-time recovery of the vault table | Changes of the vault table | 35 days | not configurable in the project |
 
@@ -921,12 +922,6 @@ an expired entry within a few days; until then the restorer ignores it. A token 
 less than the Memory expiry plus the Runtime lifetime remains before its expiry, so a token held
 by a Memory event is always restorable; the vault retention must therefore exceed that sum, and
 `make deploy` refuses other values (ADR 0004).
-
-**Upgrade of an environment deployed before the vault retention.** Entries written earlier have
-no `expiresAt`: they are not restored after the upgrade, they are not deleted by time to live,
-and `make erase` does not find them. On such an environment, remove the vault data once with
-section 9.2 (stacks and data) and deploy again (section 6). The removal also deletes the user
-pool and Memory; the test users are then created again (section 7).
 
 ### 18.2 Erasing a person's data
 

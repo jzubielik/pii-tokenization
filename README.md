@@ -286,8 +286,8 @@ fails when an identity is admitted to more than one role.
 
 ## Retention and erasure
 
-Every store of an environment keeps data for a period set per environment in `local.mk`; the
-defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-retention)):
+Every store keeps data for a period set in `local.mk`, per environment or, for the model
+invocation log, per account; the defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-retention)):
 
 | Store | Default | Setting |
 | --- | --- | --- |
@@ -295,6 +295,7 @@ defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-r
 | Memory event | 7 days | `MEMORY_EXPIRY_DAYS_<env>` |
 | Log groups of the environment | 1 day | `LOG_RETENTION_DAYS_<env>` |
 | Runtime session | 5 minutes idle, 8 hours at most | `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` |
+| Model invocation log, shared by the account's environments | 1 day | `INVOCATION_LOG_RETENTION_DAYS_<account>` |
 
 A token is reissued when less than the Memory expiry plus the Runtime lifetime remains before
 its expiry, so a token held by a Memory event can always be restored. `make deploy` refuses a
