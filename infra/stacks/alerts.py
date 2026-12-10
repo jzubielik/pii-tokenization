@@ -25,6 +25,8 @@ from infra.naming import PREFIX, Names
 class Outcome:
     metric: str
     alarm: str
+    # The interceptor function that logs the outcome: its filter is on that log group only.
+    function: str
     fields: dict[str, str | int]
     threshold: int
     reason: str
@@ -34,6 +36,7 @@ OUTCOMES = (
     Outcome(
         "TokenizationUnavailable",
         "tokenization-unavailable",
+        "tokenizer",
         {"direction": "agent-reply", "status": 503},
         1,
         "A question was refused with 503: the vault, the HMAC key or the guardrail failed. No "
@@ -42,6 +45,7 @@ OUTCOMES = (
     Outcome(
         "ResultWithheld",
         "result-withheld",
+        "tokenizer",
         {"direction": "tool-response", "outcome": "result_withheld"},
         1,
         "A tool result was withheld: a field is not classified or the guardrail failed. A "
@@ -50,6 +54,7 @@ OUTCOMES = (
     Outcome(
         "ArgumentsRefused",
         "arguments-refused",
+        "restorer",
         {"direction": "tool-request", "error": "ArgumentsRefused"},
         5,
         "Tool calls were refused for their arguments. The agent corrects a single refusal "
@@ -62,7 +67,8 @@ OUTCOMES = (
 # the topic and the project key accept notifications from exactly these.
 ALARMS = (
     "agent-log-findings",
-    "interceptor-errors",
+    "tokenizer-errors",
+    "restorer-errors",
     "tools-errors",
     *(o.alarm for o in OUTCOMES),
 )

@@ -18,6 +18,7 @@ from infra.stacks.encryption import guardrail_key, own_log_group_key
 from infra.stacks.keys import retention
 from infra.stacks.masking import data_protection_policy
 from infra.stacks.nag import acknowledge, acknowledge_wildcard
+from piitoken.vault import INDEX
 
 # Requests one function serves at the same time (reserved concurrency).
 CONCURRENCY = 10
@@ -38,7 +39,7 @@ def lambda_code() -> lambda_.Code:
 
 
 class VaultStack(Stack):
-    """Token vault and the two Lambda functions behind the gateway."""
+    """Token vault, the two interceptor functions and the tools function."""
 
     def __init__(
         self,
@@ -63,34 +64,32 @@ class VaultStack(Stack):
         self.log_groups: dict[str, logs.LogGroup] = {}
         table_name = n.resource("vault")
 
-        # The tokens' HMAC key, the vault key and the interceptor role belong to KeysStack: their
-        # policies grant the interceptor. Imported by ARN, so nothing here can change them.
-        key_arn = hmac_key_arn
-
-        self.interceptor = self._function(
-            "Interceptor",
-            n.resource("interceptor"),
-            "lambdas.interceptor.lambda_handler",
-            role=iam.Role.from_role_arn(
-                self,
-                "InterceptorRole",
-                self.format_arn(
-                    service="iam",
-                    region="",
-                    resource="role",
-                    resource_name=f"{ROLE_PATH.strip('/')}/{n.resource('interceptor')}",
-                ),
-            ),
+        # The HMAC key, the vault key and the two interceptor roles belong to KeysStack: the key
+        # policies name the roles. Imported by ARN, so nothing here can change them.
+        # The two functions of lambdas/interceptor.py, one direction each: the tokenizer computes
+        # MACs and writes, the restorer reads values. Neither role can do the other's part.
+        self.tokenizer = self._function(
+            "Tokenizer",
+            n.resource("tokenizer"),
+            "lambdas.interceptor.tokenizer_handler",
+            role=self._keys_role("TokenizerRole", "tokenizer"),
             timeout=Duration.seconds(15),
             environment={
-                "KEY_ARN": key_arn,
+                "KEY_ARN": hmac_key_arn,
                 "VAULT_TABLE": table_name,
                 "REQUIRED_GROUP": REQUIRED_GROUP,
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
             },
         )
-        role = self.interceptor.role
+        self.restorer = self._function(
+            "Restorer",
+            n.resource("restorer"),
+            "lambdas.interceptor.restorer_handler",
+            role=self._keys_role("RestorerRole", "restorer"),
+            timeout=Duration.seconds(15),
+            environment={"VAULT_TABLE": table_name, "REQUIRED_GROUP": REQUIRED_GROUP},
+        )
         self.vault_key = kms.Key.from_key_arn(self, "VaultKey", vault_key_arn)
         self.table = dynamodb.TableV2(
             self,
@@ -109,16 +108,36 @@ class VaultStack(Stack):
             encryption=dynamodb.TableEncryptionV2.customer_managed_key(self.vault_key),
         )
 
-        role.add_to_principal_policy(
+        # Index entries have the key mac:<MAC>, tokens <KIND>_<random> (piitoken/vault.py).
+        # dynamodb:LeadingKeys holds the key of every item of a request, ForAllValues is
+        # required with it and holds for a request without keys, which the Null condition
+        # refuses (DynamoDB guide, "Specifying conditions").
+        present = {"Null": {"dynamodb:LeadingKeys": "false"}}
+        index = {"dynamodb:LeadingKeys": f"{INDEX}*"}
+        tokenizer = self.tokenizer.role
+        # One transaction writes a token and its index entry; DynamoDB authorizes each item as
+        # a PutItem (same section), so the write cannot be narrowed to one kind of key.
+        tokenizer.add_to_principal_policy(
+            iam.PolicyStatement(actions=["dynamodb:PutItem"], resources=[self.table.table_arn])
+        )
+        tokenizer.add_to_principal_policy(
             iam.PolicyStatement(
-                actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:BatchGetItem"],
+                actions=["dynamodb:GetItem"],
                 resources=[self.table.table_arn],
+                conditions={"ForAllValues:StringLike": index, **present},
             )
         )
-        role.add_to_principal_policy(
+        tokenizer.add_to_principal_policy(
             iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
         )
-        role.add_to_principal_policy(guardrail_key(self, project_key.key_arn, guardrail_id))
+        tokenizer.add_to_principal_policy(guardrail_key(self, project_key.key_arn, guardrail_id))
+        self.restorer.role.add_to_principal_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:BatchGetItem"],
+                resources=[self.table.table_arn],
+                conditions={"ForAllValues:StringNotLike": index, **present},
+            )
+        )
 
         self.tools = self._function(
             "Tools",
@@ -136,18 +155,35 @@ class VaultStack(Stack):
             self, "Deployments", application_name=n.resource("functions")
         )
         deploy_role = self._deploy_role()
-        self.interceptor_live = self._live("Interceptor", self.interceptor, application,
-                                           deploy_role, config)  # fmt: skip
-        self.tools_live = self._live("Tools", self.tools, application, deploy_role, config)
-        self._outcome_alarms(self.log_groups["Interceptor"])
+        self.tokenizer_live, self.restorer_live, self.tools_live = (
+            self._live(name, function, application, deploy_role, config)
+            for name, function in self.functions().items()
+        )
+        self._outcome_alarms()
 
-    def _outcome_alarms(self, group: logs.LogGroup) -> None:
-        """A metric and an alarm per outcome of the interceptor (infra/stacks/alerts.py)."""
+    def functions(self) -> dict[str, lambda_.Function]:
+        return {"Tokenizer": self.tokenizer, "Restorer": self.restorer, "Tools": self.tools}
+
+    def _keys_role(self, construct_id: str, component: str) -> iam.IRole:
+        return iam.Role.from_role_arn(
+            self,
+            construct_id,
+            self.format_arn(
+                service="iam",
+                region="",
+                resource="role",
+                resource_name=f"{ROLE_PATH.strip('/')}/{self.n.resource(component)}",
+            ),
+        )
+
+    def _outcome_alarms(self) -> None:
+        """A metric and an alarm per outcome of the interceptor functions, the filter on the log
+        group of the function that logs it (infra/stacks/alerts.py)."""
         for outcome in OUTCOMES:
             metric_filter = logs.MetricFilter(
                 self,
                 f"{outcome.metric}Filter",
-                log_group=group,
+                log_group=self.log_groups[outcome.function.capitalize()],
                 filter_name=self.n.resource(outcome.alarm),
                 filter_pattern=filter_pattern(outcome.fields),
                 metric_namespace=metric_namespace(self.n),
@@ -182,13 +218,13 @@ class VaultStack(Stack):
             iam.PolicyStatement(
                 actions=["lambda:GetAlias", "lambda:UpdateAlias",
                          "lambda:GetProvisionedConcurrencyConfig"],
-                # The two functions and their versions and aliases: a name prefix would also
-                # match the functions of an environment whose name extends this one.
-                resources=[arn for f in (self.interceptor, self.tools)
+                # The functions and their versions and aliases: a name prefix would also match
+                # the functions of an environment whose name extends this one.
+                resources=[arn for f in self.functions().values()
                            for arn in (f.function_arn, f"{f.function_arn}:*")],
             )
         )  # fmt: skip
-        for f in (self.interceptor, self.tools):
+        for f in self.functions().values():
             acknowledge_wildcard(role, f"{f.function_arn}:*", "CodeDeploy reads and moves the "
                                  "alias of this one function; the wildcard covers its versions "
                                  "and aliases only.")  # fmt: skip

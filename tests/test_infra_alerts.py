@@ -80,16 +80,19 @@ def test_every_alarm_is_listed_and_notifies_the_topic(templates):
         assert "(no action)" not in props.get("AlarmDescription", "")
 
 
-def test_each_outcome_has_a_metric_filter_on_the_interceptor_log_group(templates):
+def test_each_outcome_has_a_metric_filter_on_the_log_group_of_its_function(templates):
     vault = of(templates, "Vault")
     filters = typed(vault, "AWS::Logs::MetricFilter")
     assert len(filters) == len(OUTCOMES)
-    interceptor = "/aws/lambda/pii-token-test-interceptor"
-    (group,) = [k for k, r in typed(vault, "AWS::Logs::LogGroup").items()
-                if r["Properties"]["LogGroupName"] == interceptor]  # fmt: skip
+    groups = {r["Properties"]["LogGroupName"]: k
+              for k, r in typed(vault, "AWS::Logs::LogGroup").items()}  # fmt: skip
+    assert {o.function for o in OUTCOMES} == {"tokenizer", "restorer"}
     by_metric = {}
     for f in filters.values():
         props = f["Properties"]
+        (outcome,) = [o for o in OUTCOMES
+                      if o.metric == props["MetricTransformations"][0]["MetricName"]]  # fmt: skip
+        group = groups[f"/aws/lambda/pii-token-test-{outcome.function}"]
         assert props["LogGroupName"] == {"Ref": group}
         (transformation,) = props["MetricTransformations"]
         assert transformation["MetricNamespace"] == "pii-token/test"

@@ -1,3 +1,4 @@
+import importlib
 import json
 
 import pytest
@@ -101,12 +102,30 @@ def test_vault_table(app):
     [replica] = props["Replicas"]
 
 
+HANDLERS = [
+    ("pii-token-test-tokenizer", "lambdas.interceptor.tokenizer_handler"),
+    ("pii-token-test-restorer", "lambdas.interceptor.restorer_handler"),
+    ("pii-token-test-tools", "lambdas.tools.lambda_handler"),
+]
+
+
+def function(t: Template, name: str) -> dict:
+    functions = t.find_resources("AWS::Lambda::Function").values()
+    (found,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
+    return found
+
+
+def test_each_handler_names_a_function_of_its_module(app):
+    t = template(app, "PiiToken-test-Vault")
+    for name, _ in HANDLERS:
+        module, attribute = function(t, name)["Properties"]["Handler"].rsplit(".", 1)
+        assert callable(getattr(importlib.import_module(module), attribute)), name
+
+
 def test_functions(app):
     t = template(app, "PiiToken-test-Vault")
-    for name, handler in [
-        ("pii-token-test-interceptor", "lambdas.interceptor.lambda_handler"),
-        ("pii-token-test-tools", "lambdas.tools.lambda_handler"),
-    ]:
+    assert len(t.find_resources("AWS::Lambda::Function")) == len(HANDLERS)
+    for name, handler in HANDLERS:
         t.has_resource_properties(
             "AWS::Lambda::Function",
             {
@@ -145,37 +164,66 @@ def actions(stmts: list[dict]) -> set[str]:
     }
 
 
+LOGS = {"logs:CreateLogStream", "logs:PutLogEvents", "kms:GenerateDataKey"}
+
+
+def vault_statements(role: list[dict]) -> list[dict]:
+    return [s for s in role if any(a.startswith("dynamodb:") for a in actions([s]))]
+
+
 def test_roles_are_narrow(app):
     t = template(app, "PiiToken-test-Vault")
-    interceptor = statements(t, "pii-token-test-interceptor")
+    tokenizer = statements(t, "pii-token-test-tokenizer")
+    restorer = statements(t, "pii-token-test-restorer")
     tools = statements(t, "pii-token-test-tools")
-    assert actions(interceptor) == {
-        "logs:CreateLogStream",
-        "logs:PutLogEvents",
+    assert actions(tokenizer) == LOGS | {
         "dynamodb:PutItem",
         "dynamodb:GetItem",
-        "dynamodb:BatchGetItem",
         "bedrock:ApplyGuardrail",
         "kms:Decrypt",
-        "kms:GenerateDataKey",
     }
-    (guardrail,) = [s for s in interceptor if s.get("Sid") == "GuardrailKey"]
+    assert actions(restorer) == LOGS | {"dynamodb:BatchGetItem"}
+    assert actions(tools) == LOGS
+    (guardrail,) = [s for s in tokenizer if s.get("Sid") == "GuardrailKey"]
     assert set(guardrail["Condition"]["StringEquals"]) == {
         "kms:ViaService",
         "kms:EncryptionContext:aws:bedrock:guardrail-id",
     }
-    for name, role in (("interceptor", interceptor), ("tools", tools)):
+    for name, role in (("tokenizer", tokenizer), ("restorer", restorer), ("tools", tools)):
         (own,) = [s for s in role if s.get("Sid") == "OwnLogGroupKey"]
         assert own["Action"] == "kms:GenerateDataKey"
         assert "kms:ViaService" in own["Condition"]["StringEquals"]
         group = json.dumps(own["Condition"]["ArnEquals"]["kms:EncryptionContext:aws:logs:arn"])
         assert f':log-group:/aws/lambda/pii-token-test-{name}"' in group
-    assert actions(tools) == {"logs:CreateLogStream", "logs:PutLogEvents", "kms:GenerateDataKey"}
-    for s in interceptor + tools:
+    for s in tokenizer + restorer + tools:
         assert s["Resource"] != "*"
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
-    assert "kms:GenerateMac" not in actions(interceptor), "granted by the HMAC key's policy"
+    for role in (tokenizer, restorer):
+        assert "kms:GenerateMac" not in actions(role), "granted by the HMAC key's policy"
+
+
+def test_the_tokenizer_reads_only_the_index_and_the_restorer_only_tokens(app):
+    """dynamodb:LeadingKeys needs ForAllValues, which holds for a request without keys: the Null
+    condition refuses one (DynamoDB guide, "Specifying conditions")."""
+    t = template(app, "PiiToken-test-Vault")
+    present = {"Null": {"dynamodb:LeadingKeys": "false"}}
+    tokenizer = vault_statements(statements(t, "pii-token-test-tokenizer"))
+    (read,) = [s for s in tokenizer if "dynamodb:GetItem" in actions([s])]
+    assert actions([read]) == {"dynamodb:GetItem"}
+    assert read["Condition"] == {
+        "ForAllValues:StringLike": {"dynamodb:LeadingKeys": "mac:*"},
+        **present,
+    }
+    (write,) = [s for s in tokenizer if s is not read]
+    # One transaction writes the token and its index entry, each authorized as a PutItem.
+    assert actions([write]) == {"dynamodb:PutItem"}
+    (restore,) = vault_statements(statements(t, "pii-token-test-restorer"))
+    assert actions([restore]) == {"dynamodb:BatchGetItem"}
+    assert restore["Condition"] == {
+        "ForAllValues:StringNotLike": {"dynamodb:LeadingKeys": "mac:*"},
+        **present,
+    }
 
 
 def imported_from_keys(value: dict, construct_id: str) -> bool:
@@ -183,28 +231,29 @@ def imported_from_keys(value: dict, construct_id: str) -> bool:
     return name.startswith("PiiToken-test-Keys:") and construct_id in name
 
 
-def test_interceptor_gets_the_hmac_key_of_the_keys_stack(app):
+def variables(t: Template, name: str) -> dict:
+    return function(t, name)["Properties"]["Environment"]["Variables"]
+
+
+def test_only_the_tokenizer_gets_the_hmac_key_and_the_guardrail(app):
     t = template(app, "PiiToken-test-Vault")
-    functions = t.find_resources("AWS::Lambda::Function").values()
-    name = "pii-token-test-interceptor"
-    (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
-    key = interceptor["Properties"]["Environment"]["Variables"]["KEY_ARN"]
-    assert imported_from_keys(key, "HmacKey")
+    tokenizer = variables(t, "pii-token-test-tokenizer")
+    assert imported_from_keys(tokenizer["KEY_ARN"], "HmacKey")
+    assert {"GUARDRAIL_ID", "GUARDRAIL_VERSION"} <= set(tokenizer)
+    assert set(variables(t, "pii-token-test-restorer")) == {"VAULT_TABLE", "REQUIRED_GROUP"}
 
 
-def test_interceptor_knows_the_group_that_may_ask(app):
+def test_both_interceptor_functions_know_the_group_that_may_ask(app):
     t = template(app, "PiiToken-test-Vault")
-    functions = t.find_resources("AWS::Lambda::Function").values()
-    name = "pii-token-test-interceptor"
-    (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
-    assert interceptor["Properties"]["Environment"]["Variables"]["REQUIRED_GROUP"] == "adjusters"
+    for name in ("pii-token-test-tokenizer", "pii-token-test-restorer"):
+        assert variables(t, name)["REQUIRED_GROUP"] == "adjusters"
 
 
-def test_vault_stack_creates_no_key_and_not_the_interceptor_role(app):
+def test_vault_stack_creates_no_key_and_not_the_interceptor_roles(app):
     t = template(app, "PiiToken-test-Vault")
     assert not t.find_resources("AWS::KMS::Key")
     names = [r["Properties"].get("RoleName") for r in t.find_resources("AWS::IAM::Role").values()]
-    assert "pii-token-test-interceptor" not in names
+    assert not {"pii-token-test-tokenizer", "pii-token-test-restorer"} & set(names)
 
 
 def test_table_uses_the_vault_key_of_the_keys_stack(app):
@@ -216,15 +265,13 @@ def test_table_uses_the_vault_key_of_the_keys_stack(app):
     assert imported_from_keys(key, "VaultKey")
 
 
-def test_interceptor_runs_with_the_keys_stack_role(app):
+def test_interceptor_functions_run_with_the_keys_stack_roles(app):
     t = template(app, "PiiToken-test-Vault")
-    functions = t.find_resources("AWS::Lambda::Function").values()
-    name = "pii-token-test-interceptor"
-    (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
-    assert f"role/pii-token/{name}" in json.dumps(interceptor["Properties"]["Role"])
     policies = t.find_resources("AWS::IAM::Policy").values()
-    attached = [p for p in policies if p["Properties"].get("Roles") == [name]]
-    assert attached, "the interceptor's permissions stay in the Vault stack"
+    for name in ("pii-token-test-tokenizer", "pii-token-test-restorer"):
+        assert f"role/pii-token/{name}" in json.dumps(function(t, name)["Properties"]["Role"])
+        attached = [p for p in policies if p["Properties"].get("Roles") == [name]]
+        assert attached, f"the permissions of {name} stay in the Vault stack"
 
 
 RETAIN = {"DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain"}
@@ -252,14 +299,14 @@ def test_group_is_retained_with_its_members(app):
     assert {k: group.get(k) for k in RETAIN} == RETAIN
 
 
-def test_both_functions_deploy_through_an_alias_with_codedeploy_and_rollback(app):
+def test_every_function_deploys_through_an_alias_with_codedeploy_and_rollback(app):
     t = template(app, "PiiToken-test-Vault")
     aliases = t.find_resources("AWS::Lambda::Alias")
-    assert sorted(a["Properties"]["Name"] for a in aliases.values()) == ["live", "live"]
+    assert [a["Properties"]["Name"] for a in aliases.values()] == ["live"] * len(HANDLERS)
     for alias in aliases.values():
         assert "CodeDeployLambdaAliasUpdate" in alias["UpdatePolicy"]
     groups = t.find_resources("AWS::CodeDeploy::DeploymentGroup").values()
-    assert len(groups) == 2
+    assert len(groups) == len(HANDLERS)
     for g in groups:
         props = g["Properties"]
         assert props["DeploymentConfigName"] == "CodeDeployDefault.LambdaAllAtOnce"
@@ -267,15 +314,19 @@ def test_both_functions_deploy_through_an_alias_with_codedeploy_and_rollback(app
         assert "DEPLOYMENT_STOP_ON_ALARM" in props["AutoRollbackConfiguration"]["Events"]
     deploying = [a for a in t.find_resources("AWS::CloudWatch::Alarm").values()
                  if a["Properties"].get("MetricName") == "Errors"]  # fmt: skip
-    assert len(deploying) == 2
+    assert sorted(a["Properties"]["AlarmName"] for a in deploying) == [
+        "pii-token-test-restorer-errors",
+        "pii-token-test-tokenizer-errors",
+        "pii-token-test-tools-errors",
+    ]
 
 
 def test_gateway_calls_the_live_aliases(app):
     vault = template(app, "PiiToken-test-Vault")
     aliases = vault.find_resources("AWS::Lambda::Alias")
     t = template(app, "PiiToken-test-Gateway")
-    [gateway] = t.find_resources("AWS::BedrockAgentCore::Gateway").values()
-    interceptor = json.dumps(gateway["Properties"]["InterceptorConfigurations"][0]["Interceptor"])
-    assert any(f"ExportsOutputRef{logical}" in interceptor for logical in aliases)
+    gateways = t.find_resources("AWS::BedrockAgentCore::Gateway").values()
+    configured = json.dumps([g["Properties"]["InterceptorConfigurations"] for g in gateways])
+    assert sum(f"ExportsOutputRef{logical}" in configured for logical in aliases) == 2
     targets = json.dumps(t.find_resources("AWS::BedrockAgentCore::GatewayTarget"))
     assert sum(f"ExportsOutputRef{logical}" in targets for logical in aliases) == 1

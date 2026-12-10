@@ -125,7 +125,7 @@ def build(context: dict | None = None) -> App:
         hmac_key_arn=keys.hmac_key.key_arn,
         alerts=masking.alerts,
     )
-    vault.add_stack_dependency(keys)  # the interceptor role, named by ARN
+    vault.add_stack_dependency(keys)  # the interceptor roles, named by ARN
     gateway = GatewayStack(
         app,
         n.stack("Gateway"),
@@ -133,7 +133,8 @@ def build(context: dict | None = None) -> App:
         discovery_url=users.discovery_url,
         login_client_id=users.login_client.user_pool_client_id,
         exchange_client_id=users.exchange_client.user_pool_client_id,
-        interceptor=vault.interceptor_live,
+        tokenizer=vault.tokenizer_live,
+        restorer=vault.restorer_live,
         tools=vault.tools_live,
         key=masking.key,
     )

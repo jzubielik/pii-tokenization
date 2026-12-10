@@ -65,7 +65,8 @@ class GatewayStack(Stack):
         discovery_url: str,
         login_client_id: str,
         exchange_client_id: str,
-        interceptor: lambda_.IFunction,
+        tokenizer: lambda_.IFunction,
+        restorer: lambda_.IFunction,
         tools: lambda_.IFunction,
         key: kms.IKey,
         **kwargs,
@@ -97,7 +98,7 @@ class GatewayStack(Stack):
         self.role.add_to_policy(
             iam.PolicyStatement(
                 actions=["lambda:InvokeFunction"],
-                resources=[interceptor.function_arn, tools.function_arn],
+                resources=[f.function_arn for f in (tokenizer, restorer, tools)],
             )
         )
 
@@ -148,11 +149,9 @@ class GatewayStack(Stack):
             ),
             interceptor_configurations=[
                 G.GatewayInterceptorConfigurationProperty(
-                    interception_points=["REQUEST", "RESPONSE"],
+                    interception_points=[point],
                     interceptor=G.InterceptorConfigurationProperty(
-                        lambda_=G.LambdaInterceptorConfigurationProperty(
-                            arn=interceptor.function_arn
-                        )
+                        lambda_=G.LambdaInterceptorConfigurationProperty(arn=function.function_arn)
                     ),
                     # The interceptor reads the caller's groups from the Authorization header
                     # and refuses a caller outside the group before any transformation. It
@@ -161,6 +160,7 @@ class GatewayStack(Stack):
                         pass_request_headers=True
                     ),
                 )
+                for point, function in (("REQUEST", restorer), ("RESPONSE", tokenizer))
             ],
             policy_engine_configuration=G.GatewayPolicyEngineConfigurationProperty(
                 arn=self.engine.attr_policy_engine_arn, mode="ENFORCE"

@@ -2,14 +2,15 @@
 
 - Vault key: the token table, the only place holding plain personal data. Its policy names
   its users and does not delegate to the account, so no IAM policy can widen it.
-- HMAC key: the tokens. Losing or replacing it makes every stored token unverifiable, and HMAC
-  keys have no automatic or on-demand rotation (KMS guide, "Rotate AWS KMS keys"). Only the
-  interceptor computes MACs.
+- HMAC key: the vault's index of values. Losing or replacing it leaves every stored value
+  unfindable, so a value seen again gets a new token, and HMAC keys have no automatic or
+  on-demand rotation (KMS guide, "Rotate AWS KMS keys"). Only the tokenizer computes MACs.
 - Memory key: session history. Its users are roles of later stacks (Runtime, developer), and a
   key policy may name only roles that exist (KMS PutKeyPolicy), so it delegates to the account
   and IAM decides (infra/stacks/encryption.py memory_key).
-- Interceptor role: created here, without permissions, because the vault and HMAC key policies
-  name it; VaultStack attaches its permissions.
+- Tokenizer and restorer roles, of the two interceptor functions: created here, without
+  permissions, because the vault key policy names both and the HMAC key policy the tokenizer;
+  VaultStack attaches their permissions.
 
 Administrator of every key: pii-token-key-admin (infra/bootstrap/account.yaml). The release
 stage (Names.release_stage) decides who else may manage them:
@@ -71,13 +72,17 @@ class KeysStack(Stack):
         )
         self.removal = retention(n)
 
-        self.interceptor_role = iam.Role(
-            self,
-            "InterceptorRole",
-            role_name=n.resource("interceptor"),
-            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        self.tokenizer_role, self.restorer_role = (
+            iam.Role(
+                self,
+                f"{name.capitalize()}Role",
+                role_name=n.resource(name),
+                assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            )
+            for name in ("tokenizer", "restorer")
         )
-        interceptor = iam.ArnPrincipal(self.interceptor_role.role_arn)
+        tokenizer = iam.ArnPrincipal(self.tokenizer_role.role_arn)
+        restorer = iam.ArnPrincipal(self.restorer_role.role_arn)
         via_dynamodb = {"StringEquals": {"kms:ViaService": f"dynamodb.{self.region}.amazonaws.com"}}
 
         # A restore from a backup (make restore) creates the table again under this key: the
@@ -120,12 +125,18 @@ class KeysStack(Stack):
             f"Encryption of the {n.resource('vault')} table",
             [
                 *restore,
-                iam.PolicyStatement(
-                    sid="InterceptorThroughDynamoDB",
-                    principals=[interceptor],
-                    actions=DATA,
-                    resources=["*"],
-                    conditions=via_dynamodb,
+                # The permissions DynamoDB requires of a principal on the table's key (DynamoDB
+                # guide, "Key policy for a customer managed key"), reads and writes alike: which
+                # items each role reaches is decided by its DynamoDB permissions (VaultStack).
+                *(
+                    iam.PolicyStatement(
+                        sid=f"{sid}ThroughDynamoDB",
+                        principals=[principal],
+                        actions=DATA,
+                        resources=["*"],
+                        conditions=via_dynamodb,
+                    )
+                    for sid, principal in (("Tokenizer", tokenizer), ("Restorer", restorer))
                 ),
                 # The execution role creates and deletes the table with the key (grant to
                 # DynamoDB).
@@ -152,8 +163,8 @@ class KeysStack(Stack):
             f"HMAC key of the {n.resource('vault')} tokens",
             [
                 iam.PolicyStatement(
-                    sid="InterceptorMac",
-                    principals=[interceptor],
+                    sid="TokenizerMac",
+                    principals=[tokenizer],
                     actions=["kms:GenerateMac"],
                     resources=["*"],
                 )

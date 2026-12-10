@@ -26,10 +26,10 @@ def test_codedeploy_applications_and_alarms_of_the_environment_are_left():
     codedeploy = Client("list_applications",
                         [{"applications": ["pii-token-dev-functions", "other-app"]}])  # fmt: skip
     cloudwatch = Client("describe_alarms", [{"MetricAlarms": [
-        {"AlarmName": "pii-token-dev-interceptor-errors"}], "CompositeAlarms": []}])  # fmt: skip
+        {"AlarmName": "pii-token-dev-tokenizer-errors"}], "CompositeAlarms": []}])  # fmt: skip
     assert deployments_left(codedeploy, cloudwatch, Names("dev", "", "", "")) == [
         "pii-token-dev-functions",
-        "pii-token-dev-interceptor-errors",
+        "pii-token-dev-tokenizer-errors",
     ]
     assert cloudwatch.pager.kwargs == {"AlarmNamePrefix": "pii-token-dev-"}
 
@@ -38,7 +38,7 @@ def test_deployments_of_an_environment_that_extends_the_name_are_not_left():
     apps = ["pii-token-qa-functions", "pii-token-qa-2-functions"]
     codedeploy = Client("list_applications", [{"applications": apps}])
     cloudwatch = Client("describe_alarms", [{"MetricAlarms": [
-        {"AlarmName": "pii-token-qa-2-interceptor-errors"}], "CompositeAlarms": []}])  # fmt: skip
+        {"AlarmName": "pii-token-qa-2-tokenizer-errors"}], "CompositeAlarms": []}])  # fmt: skip
     assert deployments_left(codedeploy, cloudwatch, Names("qa", "", "", "")) == [
         "pii-token-qa-functions"
     ]

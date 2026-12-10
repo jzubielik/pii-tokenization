@@ -65,12 +65,13 @@ def test_functions_encrypt_their_variables_and_reserve_concurrency(templates):
         assert props["ReservedConcurrentExecutions"] == 10, name
 
 
-def test_codedeploy_reaches_only_the_two_functions(templates):
+def test_codedeploy_reaches_only_the_three_functions(templates):
     vault = next(t for name, t in templates.items() if name.endswith("-Vault"))
     policy = next(r for n, r in vault["Resources"].items() if n.startswith("DeployRoleDefault"))
     text = json.dumps(statements(policy)[0]["Resource"])
     assert "function:pii-token-test-*" not in text
-    assert text.count("Fn::GetAtt") == 4
+    # Each function and its versions and aliases.
+    assert text.count("Fn::GetAtt") == 6
 
 
 def test_users_need_a_strong_password(templates):

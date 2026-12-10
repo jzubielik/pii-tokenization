@@ -41,14 +41,18 @@ def principals(statement: dict) -> str:
 
 
 @pytest.mark.parametrize("env", ["pr-1", "dev", "prod"])
-def test_three_keys_and_the_interceptor_role_without_permissions(test_context, env):
+def test_three_keys_and_the_two_interceptor_roles_without_permissions(test_context, env):
     t = keys_template(test_context, env)
     assert len(resources(t, "AWS::KMS::Key")) == 3
-    (role,) = resources(t, "AWS::IAM::Role").values()
-    props = role["Properties"]
-    assert props["RoleName"] == f"pii-token-{env}-interceptor"
-    assert props["Path"] == ROLE_PATH
-    assert "Policies" not in props and "ManagedPolicyArns" not in props
+    roles = resources(t, "AWS::IAM::Role").values()
+    assert sorted(r["Properties"]["RoleName"] for r in roles) == [
+        f"pii-token-{env}-restorer",
+        f"pii-token-{env}-tokenizer",
+    ]
+    for role in roles:
+        props = role["Properties"]
+        assert props["Path"] == ROLE_PATH
+        assert "Policies" not in props and "ManagedPolicyArns" not in props
     assert not resources(t, "AWS::IAM::Policy")
 
 
@@ -86,10 +90,12 @@ def test_prod_stage_denies_key_management_to_all_but_the_key_administrator(test_
 
 
 @pytest.mark.parametrize("env", ["pr-1", "dev", "prod"])
-def test_hmac_key_used_only_by_the_interceptor(test_context, env):
+def test_hmac_key_used_only_by_the_tokenizer(test_context, env):
     found = statements(key(keys_template(test_context, env), "HmacKey"))
     users = {sid for sid, s in found.items() if "kms:GenerateMac" in json.dumps(s["Action"])}
-    assert users == {"InterceptorMac"}
+    assert users == {"TokenizerMac"}
+    assert '"TokenizerRole' in principals(found["TokenizerMac"])
+    assert "RestorerRole" not in json.dumps(found)
     assert_account_reads_only_the_state(found)
 
 
@@ -106,7 +112,10 @@ def test_vault_key_does_not_delegate_to_the_account(test_context, env):
     found = statements(key(keys_template(test_context, env), "VaultKey"))
     assert_account_reads_only_the_state(found)
     via = {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
-    assert found["InterceptorThroughDynamoDB"]["Condition"]["StringEquals"] == via
+    for role in ("Tokenizer", "Restorer"):
+        through = found[f"{role}ThroughDynamoDB"]
+        assert through["Condition"]["StringEquals"] == via
+        assert f'"{role}Role' in principals(through)
 
 
 @pytest.mark.parametrize(("env", "policy"), [("pr-1", "Delete"), ("dev", "Retain"),

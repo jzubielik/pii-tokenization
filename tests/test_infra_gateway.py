@@ -37,10 +37,11 @@ def test_gateway_without_protocol_type_and_with_jwt(t):
     ]
     assert len(jwt["AllowedClients"]) == 2
     assert props["PolicyEngineConfiguration"]["Mode"] == "ENFORCE"
-    [interceptor] = props["InterceptorConfigurations"]
-    assert interceptor["InterceptionPoints"] == ["REQUEST", "RESPONSE"]
-    # The interceptor reads the caller's groups from the Authorization header.
-    assert interceptor["InputConfiguration"] == {"PassRequestHeaders": True}
+    configured = props["InterceptorConfigurations"]
+    assert [c["InterceptionPoints"] for c in configured] == [["REQUEST"], ["RESPONSE"]]
+    for interceptor in configured:
+        # The interceptor reads the caller's groups from the Authorization header.
+        assert interceptor["InputConfiguration"] == {"PassRequestHeaders": True}
 
 
 def test_gateway_waits_for_engine_access(t):

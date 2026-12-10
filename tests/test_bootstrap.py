@@ -310,7 +310,10 @@ def test_pipeline_invokes_only_pull_request_interceptors():
     doc = policies_of(account_resources())[PIPELINE_POLICY]
     invokes = [st for st in doc["Statement"] if "lambda:InvokeFunction" in actions_of([st])]
     assert [st["Resource"] for st in invokes] == [
-        "arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-pr-*-interceptor"
+        [
+            f"arn:${{AWS::Partition}}:lambda:*:${{AWS::AccountId}}:function:pii-token-pr-*-{name}"
+            for name in ("tokenizer", "restorer")
+        ]
     ]
 
 
@@ -644,9 +647,15 @@ def test_key_admin_deploys_key_stacks_and_reads_no_data():
         for st in p["PolicyDocument"]["Statement"]
     }
     assert statements["KeyStacks"]["Resource"].endswith(":stack/PiiToken-*-Keys/*")
-    boundary = statements["InterceptorRole"]["Condition"]["StringEquals"]["iam:PermissionsBoundary"]
+    created = statements["InterceptorRoles"]
+    boundary = created["Condition"]["StringEquals"]["iam:PermissionsBoundary"]
     assert boundary.endswith(f":policy/{BOUNDARY_POLICY}")
-    assert statements["InterceptorRole"]["Resource"].endswith("pii-token-*-interceptor")
+    assert [r.rsplit("/", 1)[1] for r in created["Resource"]] == [
+        "pii-token-*-tokenizer",
+        "pii-token-*-restorer",
+    ]
+    lifecycle = statements["InterceptorRolesLifecycle"]["Resource"]
+    assert sorted(r.rsplit("-", 1)[1] for r in lifecycle) == ["restorer"] * 2 + ["tokenizer"] * 2
 
 
 def pipeline_conditional() -> list:
