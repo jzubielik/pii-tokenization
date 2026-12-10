@@ -28,7 +28,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from piitoken.tokenizer import ArgumentsRefused, Tokenizer
+from piitoken.tokenizer import ArgumentsRefused, PromptAttack, Tokenizer
 from piitoken.vault import TOKEN as _TOKEN
 
 logger = logging.getLogger()
@@ -41,6 +41,9 @@ RESULT_WITHHELD = "result_withheld"
 WITHHELD = json.dumps({"error": RESULT_WITHHELD})
 REJECTED = json.dumps({"error": "tool_failed"})
 FORBIDDEN = json.dumps({"error": "forbidden"})
+TOKENS_IN_LINKS = "tokens_in_links"
+# The guardrail's content filter for instructions written into a text (infra/stacks/masking.py).
+PROMPT_ATTACK = "PROMPT_ATTACK"
 MODES = {"model", "scripted"}
 
 
@@ -121,6 +124,8 @@ def _agent_request(tokenizer: Tokenizer, body: str | None, request_id: str | Non
     request = {"prompt": request["prompt"], "mode": request["mode"]}
     try:
         request["prompt"], count = tokenizer.tokenize_question(request["prompt"])
+    except PromptAttack as exc:
+        return _agent_reply(request_id, 400, {"error": "question refused"}, type(exc).__name__)
     except Exception as exc:
         # The question must not reach the agent with personal data left in it.
         return _agent_reply(
@@ -142,10 +147,11 @@ def _agent_response(tokenizer: Tokenizer, response: dict, request_id: str | None
         return unchanged
     try:
         count = len(_TOKEN.findall(answer["answer"]))
-        answer["answer"] = tokenizer.vault.detokenize(answer["answer"])
+        answer["answer"], kept = tokenizer.vault.detokenize_answer(answer["answer"])
     except Exception as exc:
         return _agent_reply(request_id, 502, {"error": "answer unavailable"}, type(exc).__name__)
-    _log(request_id, "agent-response", count)
+    # A token in a link is a model that followed an instruction: the outcome raises an alarm.
+    _log(request_id, "agent-response", count - kept, outcome=TOKENS_IN_LINKS if kept else None)
     return _output(
         "http",
         "transformedGatewayResponse",
@@ -308,8 +314,10 @@ def _log(
 def _assess(client, guardrail_id: str, version: str, types: list[str], text: str) -> dict:
     """ApplyGuardrail on a text, with proof that the text was assessed. A guardrail that does
     not assess its input answers NONE, the same as "nothing found"; with the full output scope
-    the answer lists every configured type, detected or not, and the coverage counts the
-    characters assessed. Without both the text counts as not assessed and the call stops."""
+    the answer lists every configured type and filter, detected or not, and the coverage counts
+    the characters assessed. Without both the text counts as not assessed and the call stops.
+    A detected prompt attack raises PromptAttack: the filter only detects (inputAction NONE), so
+    the decision is the caller's."""
     result = client.apply_guardrail(
         guardrailIdentifier=guardrail_id,
         guardrailVersion=version,
@@ -319,13 +327,25 @@ def _assess(client, guardrail_id: str, version: str, types: list[str], text: str
     )
     covered = result.get("guardrailCoverage", {}).get("textCharacters", {})
     assessed = {entity["type"] for entity in _entities(result)}
+    attacks = [f for f in _filters(result) if f.get("type") == PROMPT_ATTACK]
     if (
         not covered.get("total")
         or covered.get("guarded") != covered["total"]
         or not set(types) <= assessed
+        or not attacks
     ):
         raise ValueError("the guardrail did not evaluate the text")
+    if any(f.get("detected") for f in attacks):
+        raise PromptAttack("the guardrail detected a prompt attack")
     return result
+
+
+def _filters(result: dict) -> list[dict]:
+    return [
+        found
+        for assessment in result.get("assessments", [])
+        for found in assessment.get("contentPolicy", {}).get("filters", [])
+    ]
 
 
 def _entities(result: dict) -> list[dict]:

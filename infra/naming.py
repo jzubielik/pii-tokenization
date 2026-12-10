@@ -67,9 +67,9 @@ COMPONENTS = (
     "backup", "codedeploy", "developer", "eraser", "exchange", "external", "functions",
     "gateway-entry",
     "gateway-logs-entry", "gateway-logs-tools", "gateway-tools", "gw-operator",
-    "internal", "key-changes", "login", "memory", "probe", "restorer", "restorer-errors",
-    "result-withheld", "tester", "tokenization-unavailable", "tokenizer", "tokenizer-errors",
-    "tools", "tools-errors", "users", "vault",
+    "internal", "key-changes", "login", "memory", "probe", "prompt-attack", "restorer",
+    "restorer-errors", "result-withheld", "tester", "tokenization-unavailable", "tokenizer",
+    "tokenizer-errors", "tokens-in-links", "tools", "tools-errors", "users", "vault",
 )  # fmt: skip
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
 # AWS Backup's service-linked role: one per account, shared with other applications.

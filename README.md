@@ -18,12 +18,13 @@ the session memory and the logs hold tokens in place of the values.
 3. [Flow of one question](#flow-of-one-question)
 4. [What happens to each kind of data](#what-happens-to-each-kind-of-data)
 5. [Two layers of protection](#two-layers-of-protection)
-6. [Keys and separation of duties](#keys-and-separation-of-duties)
-7. [Retention and erasure](#retention-and-erasure)
-8. [Repository layout](#repository-layout)
-9. [Running the demonstration](#running-the-demonstration)
-10. [Verification](#verification)
-11. [Limitations](#limitations)
+6. [The model as an adversary](#the-model-as-an-adversary)
+7. [Keys and separation of duties](#keys-and-separation-of-duties)
+8. [Retention and erasure](#retention-and-erasure)
+9. [Repository layout](#repository-layout)
+10. [Running the demonstration](#running-the-demonstration)
+11. [Verification](#verification)
+12. [Limitations](#limitations)
 
 ## Problem
 
@@ -90,13 +91,13 @@ flowchart LR
 | --- | --- |
 | Entry gateway (AgentCore Gateway) | The only entry to the agent. Accepts the user's token only, calls the tokenizer with the question and the restorer with the answer, and evaluates the Cedar rule of the Agent target. |
 | Tools gateway (AgentCore Gateway) | The agent's only way to the tools. Accepts the token exchanged for the agent only, calls the restorer with a tool call and the tokenizer with its result, and evaluates the Cedar rules of the tools. |
-| Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results. The only role of the environment that uses the HMAC key; it reads the vault's index entries only, never a value. |
-| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer. Reads the vault's token entries only; computes no MAC and calls no guardrail. |
-| Agent (`agent/`) | A Strands agent on AgentCore Runtime. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. |
+| Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results, and refuses a question or withholds a result in which the guardrail detects an instruction to the agent. The only function that uses the HMAC key; it reads the vault's index entries only, never a value. |
+| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, except a token in a link, a URL or an HTML tag of the answer. Reads the vault's token entries only; computes no MAC and calls no guardrail. |
+| Agent (`agent/`) | A Strands agent on AgentCore Runtime with a system prompt that treats tool results as data. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. |
 | Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
 | Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
 | HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
-| Guardrail | Bedrock Guardrails, called by the tokenizer to find names, phone numbers, e-mail addresses and postal addresses in free text. |
+| Guardrail | Bedrock Guardrails, called by the tokenizer to find names, phone numbers, e-mail addresses and postal addresses in free text, and instructions meant to override the agent's own (prompt attack filter, detection only). |
 | Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
 
 ## Flow of one question
@@ -238,6 +239,25 @@ The second layer does not tokenize: CloudWatch Logs has no access to the HMAC ke
 vault, and nothing in a log is restored. When the first layer has replaced every value, the
 logs contain tokens and the second layer has nothing to mask.
 
+## The model as an adversary
+
+The agent reads text written outside the organisation, such as the description of a claim, and
+a model may follow an instruction it finds there. The [threat model](docs/threat-model.md)
+therefore treats the model as an adversary: every guarantee is enforced by code outside it.
+
+| The model, steered by data, tries to | Stopped by | Kind |
+| --- | --- | --- |
+| act on an instruction in a question or in a tool's free text | Prompt attack filter: the question is refused (HTTP 400), the tool result withheld whole | Probabilistic |
+| send a token to an argument that does not accept its kind | `argumentKinds`: the call is refused, nothing is restored | Deterministic |
+| add an argument, such as a callback URL | The tool's input schema: the call is refused | Deterministic |
+| put values into an image or a link that a rendering client would fetch | The restorer leaves a token in a link, a URL or an HTML tag unrestored, and raises an alarm | Deterministic |
+
+The system prompt tells the model that tool results are data and that tokens never go into a
+link; it lowers how often the model is steered, and nothing depends on it. `make injection`
+runs six scenarios with a scripted model that obeys the instruction of a planted claim and shows
+which barrier stops each; one, a token of another person restored for an adjuster, is an
+accepted residual risk.
+
 ## Keys and separation of duties
 
 An environment has four customer managed KMS keys, and a fifth on an account in the `prod`
@@ -321,6 +341,7 @@ the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md
 | `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, and the checks `verify-*`. |
 | `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
 | `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
+| `docs/threat-model.md` | The threat model of the agent: the model as an adversary, the controls and their evidence. |
 | `docs/adr/` | Architecture decision records: the decision, its consequences and the alternatives rejected. |
 
 ## Running the demonstration
@@ -335,6 +356,7 @@ Without an AWS account:
 make image      # the tools image
 make check      # every check CI runs, without network and without AWS credentials
 make flow       # the whole chain in one process, with every hop printed
+make injection  # prompt injection scenarios with a model that obeys, and the barrier for each
 ```
 
 | Check | Tool | Fails on |
@@ -414,6 +436,9 @@ of the demonstration:
   belongs in an account of its own.
 - The account administrator can change IAM and so bypass the separation of duties; on a
   production account this is restricted by the organisation, outside this project.
+- The prompt attack filter has not run on an account: its recall on instructions inside tool
+  data and its false positives are not measured. The deterministic barriers of the threat model
+  hold whatever it detects.
 - The CI workflow runs the linters and the tests only; no environment is deployed by CI.
 
 ## License

@@ -48,8 +48,9 @@ OUTCOMES = (
         "tokenizer",
         {"direction": "tool-response", "outcome": "result_withheld"},
         1,
-        "A tool result was withheld: a field is not classified or the guardrail failed. A "
-        "released tool never produces it, so one occurrence alarms.",
+        "A tool result was withheld: a field is not classified, the guardrail failed, or it "
+        "detected an instruction in the result. A released tool never produces it, so one "
+        "occurrence alarms.",
     ),
     Outcome(
         "ArgumentsRefused",
@@ -70,6 +71,24 @@ OUTCOMES = (
         "An answer was replaced with 502: its tokens could not be restored from the vault. "
         "The function answers instead of failing, so its error alarm does not see it; no rate "
         "is expected in normal operation, so one occurrence alarms.",
+    ),
+    Outcome(
+        "PromptAttack",
+        "prompt-attack",
+        "tokenizer",
+        {"direction": "agent-reply", "status": 400, "error": "PromptAttack"},
+        1,
+        "A question was refused with 400: the guardrail detected an instruction meant to "
+        "override the agent's own. One occurrence alarms.",
+    ),
+    Outcome(
+        "TokensInLinks",
+        "tokens-in-links",
+        "restorer",
+        {"direction": "agent-response", "outcome": "tokens_in_links"},
+        1,
+        "An answer held a token in a link, URL or HTML tag, which the restorer kept as a token: "
+        "the model followed an instruction to send data elsewhere. One occurrence alarms.",
     ),
 )
 

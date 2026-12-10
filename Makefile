@@ -139,7 +139,7 @@ CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(C
 CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),prod) \
 	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 
-.PHONY: image lock check secrets lint test flow synth checkov package regex-ref whoami model-route verify-role-separation \
+.PHONY: image lock check secrets lint test flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
@@ -182,6 +182,11 @@ test: build/agent/main.py
 
 flow:
 	$(RUN) python -m scripts.flow
+
+# Prompt injection scenarios with a model that obeys the instruction in the data, and the
+# barrier that stops each (scripts/injection.py, docs/threat-model.md). No AWS.
+injection:
+	$(CHECK) python -m scripts.injection
 
 # cdk.out is the only writable mount; no AWS credentials are passed, synth needs none. cdk-nag
 # (AwsSolutions, infra/app.py) fails the synth on a finding not acknowledged on its resource.

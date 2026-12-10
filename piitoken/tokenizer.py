@@ -83,6 +83,11 @@ class ArgumentsRefused(ValueError):
         self.reason = reason
 
 
+class PromptAttack(ValueError):
+    """The guardrail's prompt attack filter detected an instruction in a text: a question is
+    refused, a tool result is withheld whole (docs/threat-model.md)."""
+
+
 class Tokenizer:
     """Replaces sensitive values with tokens in what a tool returns, and tokens with values in
     what a tool is called with.

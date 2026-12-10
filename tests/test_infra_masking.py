@@ -44,6 +44,23 @@ def test_guardrail_has_builtin_types_and_no_regex(template):
     template.resource_count_is("AWS::Bedrock::GuardrailVersion", 1)
 
 
+def test_the_guardrail_detects_prompt_attacks_on_input_without_blocking(template):
+    """Detection only: the interceptor refuses the question or withholds the tool result, and
+    the agent's own model calls are not blocked by the filter."""
+    [guardrail] = template.find_resources("AWS::Bedrock::Guardrail").values()
+    assert guardrail["Properties"]["ContentPolicyConfig"]["FiltersConfig"] == [
+        {
+            "Type": "PROMPT_ATTACK",
+            "InputStrength": "HIGH",
+            "InputAction": "NONE",
+            "InputEnabled": True,
+            "InputModalities": ["TEXT"],
+            "OutputStrength": "NONE",
+            "OutputEnabled": False,
+        }
+    ]
+
+
 def test_probe_group_masks_the_same_patterns(template):
     [group] = template.find_resources("AWS::Logs::LogGroup").values()
     props = group["Properties"]

@@ -120,7 +120,10 @@ class LocalGateway:
         }
         out = self.handler({"interceptorInputVersion": "1.0", "mcp": mcp}, None)["mcp"]
         if "transformedGatewayResponse" in out:
-            return out["transformedGatewayResponse"]["body"]["result"]
+            # Refused before the tool: the interceptor's answer is what the agent receives.
+            refused = out["transformedGatewayResponse"]["body"]["result"]
+            self.hops.add(TOOLS, "agent", refused)
+            return refused
 
         args = out["transformedGatewayRequest"]["body"]["params"]["arguments"]
         self.hops.add(TOOLS, "tools", args)
@@ -183,16 +186,21 @@ def _reply(response: dict) -> tuple[int, dict]:
     return response["statusCode"], _decode(response["body"])
 
 
-def interceptors(vault: Vault) -> dict[str, Any]:
-    """The two functions on one vault: the restorer's without the MAC, as its role is."""
+def interceptors(
+    vault: Vault,
+    mask: Any = local_guardrail,
+    find: Any = lambda text: (text, []),
+) -> dict[str, Any]:
+    """The two functions on one vault: the restorer's without the MAC, as its role is. mask and
+    find stand in for the guardrail on a tool's free text and on the question."""
     ids = Identifiers.load()
     restoring = Vault(interceptor.without_mac, vault.store)
     return {
         interceptor.TOKENIZE: interceptor.make_handler(
-            Tokenizer(ids, vault, local_guardrail), REQUIRED_GROUP, interceptor.TOKENIZE
+            Tokenizer(ids, vault, mask, find), REQUIRED_GROUP, interceptor.TOKENIZE
         ),
         interceptor.RESTORE: interceptor.make_handler(
-            Tokenizer(ids, restoring, local_guardrail), REQUIRED_GROUP, interceptor.RESTORE
+            Tokenizer(ids, restoring, mask), REQUIRED_GROUP, interceptor.RESTORE
         ),
     }
 

@@ -21,6 +21,19 @@ PREVIOUS = "previous"
 VAULT_RETENTION = 30 * 86400
 REISSUE_WINDOW = 7 * 86400 + 28800
 PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
+# The parts of an answer a client may fetch or follow when it renders the answer: an HTML tag,
+# a Markdown link or image destination and a reference definition, a URL with a scheme, a
+# www. or mailto: address. A token in one of them stays a token (docs/threat-model.md): an
+# instruction in a tool result could otherwise send a restored value to another host.
+LINK = re.compile(
+    r"<[A-Za-z/!][^>]*>"
+    r"|\]\(\S*"
+    r"|^[ \t]*\[[^\]\n]+\]:[^\n]*"
+    r"|[A-Za-z][A-Za-z0-9+.-]*://\S*"
+    r"|\bwww\.\S*"
+    r"|\bmailto:\S*",
+    re.MULTILINE,
+)
 
 
 WORD = re.compile(r"\w")
@@ -288,3 +301,22 @@ class Vault:
             return text
         values = self.store.get_many(tokens, int(self._now()))
         return TOKEN.sub(lambda m: values.get(m.group(), m.group()), text)
+
+    def detokenize_answer(self, text: str) -> tuple[str, int]:
+        """The answer for the user with its tokens restored, except a token in a link (LINK),
+        which stays a token; and the number of tokens kept that way."""
+        links = [m.span() for m in LINK.finditer(text)]
+
+        def in_link(start: int, end: int) -> bool:
+            return any(start < b and a < end for a, b in links)
+
+        found = [(m, in_link(*m.span())) for m in TOKEN.finditer(text)]
+        kept = sum(1 for _, linked in found if linked)
+        tokens = {m.group() for m, linked in found if not linked}
+        if not tokens:
+            return text, kept
+        values = self.store.get_many(tokens, int(self._now()))
+        restored = TOKEN.sub(
+            lambda m: m.group() if in_link(*m.span()) else values.get(m.group(), m.group()), text
+        )
+        return restored, kept

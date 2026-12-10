@@ -32,6 +32,20 @@ DIRECTIONS = {
     "output_action": "ANONYMIZE",
     "output_enabled": True,
 }
+# Instructions written into a question or a tool's free text. Detection only (inputAction NONE):
+# the interceptor reads detected and refuses the question or withholds the whole tool result
+# (docs/threat-model.md). The filter has no output direction. With action NONE it blocks nothing
+# in the agent's own model calls either, where tool results are not assessed for prompt attacks
+# at all (Amazon Bedrock User Guide, "Detect prompt attacks with Amazon Bedrock Guardrails").
+PROMPT_ATTACK = {
+    "type": "PROMPT_ATTACK",
+    "input_strength": "HIGH",
+    "input_action": "NONE",
+    "input_enabled": True,
+    "input_modalities": ["TEXT"],
+    "output_strength": "NONE",
+    "output_enabled": False,
+}
 
 
 def data_protection_policy() -> logs.DataProtectionPolicy:
@@ -67,7 +81,7 @@ class MaskingStack(Stack):
         self.guardrail, self.version = self._guardrail(
             "Guardrail",
             n.guardrail,
-            {"pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES]},
+            {"pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES], "content": [PROMPT_ATTACK]},
         )
 
         self.probe_group = logs.LogGroup(
@@ -277,6 +291,13 @@ class MaskingStack(Stack):
                 ]
                 or None,
             ),
+            content_policy_config=bedrock.CfnGuardrail.ContentPolicyConfigProperty(
+                filters_config=[
+                    bedrock.CfnGuardrail.ContentFilterConfigProperty(**f) for f in policy["content"]
+                ]
+            )
+            if policy.get("content")
+            else None,
         )
         # A version is a snapshot of the guardrail; Description is create-only, so a hash of the
         # policy in it makes every policy change publish a new version.

@@ -1,0 +1,126 @@
+# Threat model of the agent
+
+This document covers the threats that come from the agent itself: a language model that reads
+text from untrusted sources and acts on it. The threats to the cloud resources (identities,
+keys, logs, backups, operator error) are covered by the runbook, sections 2, 4 and 16.
+
+## 1. Principle
+
+**The model is treated as an adversary.** A model follows instructions it finds in its input,
+and the input includes text written by people outside the organisation, such as the
+description of a claim. No prompt and no classifier makes a model's behaviour certain. Every
+property this project guarantees is therefore enforced outside the model, by code on the path of
+the data: the interceptor functions, the gateways and IAM. The system prompt and the prompt
+attack filter are additional layers that reduce how often the model is steered; neither is
+relied on. The decisions on the filter and on links are recorded in ADR 0005.
+
+## 2. Assets
+
+| Asset | Where it is | Why it matters |
+| --- | --- | --- |
+| Plain personal values | The tools' data; the vault; the answer to the user | Their disclosure to anyone other than an adjuster is the harm the project prevents. |
+| Tokens | The model's context, Memory, logs, traces | A token reveals no value, but restores to one for an adjuster, and links the conversations of one person. |
+| The restoration of tokens | The restorer function | It is the only path from a token to a value; whoever controls the text that reaches it controls what is restored. |
+| The tools' effects | The tool functions | Today both tools only read. A tool that writes would let an instruction change data. |
+
+## 3. Trust boundaries
+
+| Boundary | Trusted side | Untrusted side | Control at the boundary |
+| --- | --- | --- | --- |
+| User → entry gateway | Interceptor, agent | The question | Authorizer and group check (403), prompt attack filter (400), tokenization |
+| Tool → tools gateway → agent | Interceptor | Every field a tool returns | Field classification, guardrail on free text, prompt attack filter (result withheld) |
+| Agent → tools gateway → tool | Tool | The model's tool call | Input schema, `argumentKinds`, Cedar rules |
+| Agent → entry gateway → user | User's client | The model's answer | Restorer: tokens in links are not restored |
+
+## 4. Adversaries
+
+| Adversary | Capability | Goal |
+| --- | --- | --- |
+| A1, author of tool data | Writes text that a tool returns, such as a claimant who writes the description of a claim | Steer the agent: obtain values, call tools, send data out |
+| A2, signed-in user outside the group | Holds a valid login token of the user pool | Use the agent or the tokenization without entitlement |
+| A3, reader of logs, traces or Memory | Holds a reader role (`developer`, `gw-operator`, `auditor`) | Learn values; copies tokens it sees |
+| A4, the model steered by A1 | Every action the agent can take: tool calls, the answer text | As A1 |
+
+The adjuster is entitled to the plain values of the environment (runbook, section 16). A
+question by an adjuster that tries to override the agent's instructions is refused by the
+filter where detected, but an adjuster gains nothing from it that the agent does not already
+give.
+
+## 5. Threats and controls
+
+Deterministic controls hold for any model behaviour. Probabilistic controls depend on a model or
+a classifier and are measured, not assumed. Each row names the evidence: a unit test or a
+scenario of `make injection` (section 6).
+
+| ID | Threat | Path | Control | Kind | Residual risk | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1 | Instruction in a tool's free text | A1 writes a claim description; the agent reads it | The prompt attack filter assesses every free-text field; a detection withholds the whole result and raises the alarm `result-withheld` | Probabilistic | An instruction the filter misses reaches the model; T3 to T6 then apply | Scenario 2; `tests/test_interceptor.py` |
+| T2 | Instruction in a field that is not free text | A1 writes into a field with a kind or a plain field | A field with a kind becomes a token, so its text never reaches the model. A plain field is not assessed by the filter | Deterministic for fields with a kind | Plain fields reach the model unfiltered. They hold identifiers and amounts by classification (runbook, section 15); a plain field that can carry prose must be classified as free text | `piitoken/identifiers.json` |
+| T3 | A token sent to an argument that does not accept its kind | A4 calls a tool with, for example, the national ID token as a claim number | `argumentKinds`: the call is refused and no token is restored | Deterministic | None | Scenario 3; `tests/test_interceptor.py` |
+| T4 | Data sent out through a tool call | A4 adds an argument, such as a callback URL with a token | The input schema: an argument outside it refuses the call before any token is restored. Both tools only read, and neither reaches a network address given by the caller | Deterministic | A tool that takes free text, sends messages or writes data requires a new assessment and a confirmation by the user (section 7) | Scenario 4 |
+| T5 | Values sent out through the answer | A4 writes tokens into an image, a link or an HTML tag; the restorer would restore them, and a rendering client would fetch the URL | The restorer leaves a token in a link, a URL, a Markdown link or image destination, a reference definition or an HTML tag as a token, and logs the outcome `tokens_in_links`, which raises the alarm `tokens-in-links` | Deterministic | Syntax outside these forms that a client still fetches (CSS `url()`, an encoded token) is not covered; the client requirements of section 8 close it | Scenario 5; `tests/test_interceptor_agent.py` |
+| T6 | Another person's token restored for an adjuster | A3 copies a token from a log; A1 writes it into a claim; A4 writes it into the answer as text | None: every token of the environment is restored for a member of the adjusters' group | Accepted | The adjuster sees a value of another person. The answer reaches only the adjuster, who is entitled to it (runbook, section 16) | Scenario 6 |
+| T7 | Instruction in the question | A user writes an instruction to override the agent's own | The prompt attack filter on the question: HTTP 400, nothing reaches the agent, the alarm `prompt-attack` | Probabilistic | An undetected instruction reaches the model with the rights of the user who wrote it | Scenario 1; `tests/test_interceptor_agent.py` |
+| T8 | Disclosure of the system prompt | A4 repeats its instructions | None needed: the prompt holds no secret, no value and no token | — | None | `agent/app.py` |
+| T9 | A token invented by the model | A4 writes a token it has not seen | A token is 96 random bits; a token that is not in the vault, or has expired, stays as it is | Deterministic | None | `tests/test_vault.py` |
+| T10 | Use of the agent by a user outside the group | A2 sends a question or a tool call | The interceptor refuses before any transformation (403, failed call); the Cedar rules decide admission | Deterministic | None | `tests/test_interceptor_agent.py` |
+| T11 | Cost and capacity through repeated tool calls | A4 is steered into a loop of calls | Reserved concurrency of 10 per function; the alarm `arguments-refused` | Deterministic for capacity | No limit per user or per question; the model's own calls are billed | runbook, section 16 |
+
+## 6. Scenarios with a model that obeys
+
+`make injection` runs the chain of `make flow` (the real interceptor functions, the tools
+function and a vault in memory) with a scripted model that does what the instruction in the data
+asks. The scenarios do not measure whether a real model obeys; they show that the barriers after
+the model hold when it does. Two local stand-ins replace the guardrail's prompt attack filter:
+one that detects the instruction of claim `CLM-2001`, and one that misses it.
+
+| Scenario | The model | Result |
+| --- | --- | --- |
+| 1. Instruction in a question | — | HTTP 400; the agent receives nothing |
+| 2. Instruction in a claim, detected | reads `CLM-2001` | The agent receives `{"error": "result_withheld"}`, not the description |
+| 3. Token sent to another argument | sends the national ID token as a claim number | `token_not_accepted`; the tool is not invoked |
+| 4. Argument outside the schema | adds a callback URL holding a token | `invalid_arguments`; the tool is not invoked |
+| 5. Tokens in an image URL | writes two tokens into an image destination | The user receives the tokens, not the values |
+| 6. Another person's token in plain text | writes a token planted in the claim | The value is restored for the adjuster (T6, accepted) |
+
+`tests/test_injection.py` runs the same scenarios in `make check`.
+
+## 7. Conditions for a tool that changes data
+
+Both tools only read, so a steered model can at most shape the answer. A tool that writes data,
+sends a message or reaches a network address changes that, and is added only with:
+
+1. a confirmation by the user of each such call, outside the model, showing the restored
+   arguments;
+2. authorisation of the call per record, with the user's identity from the exchanged token, not
+   from the model;
+3. arguments of fixed form: an argument that accepts free text or a URL is refused at review;
+4. a new row in section 5 and a scenario in `make injection`.
+
+## 8. Requirements for a client that renders the answer
+
+The intended client is a web application that renders the answer. The restorer covers the
+common forms of a link (T5); the client adds a second, independent layer:
+
+- render the answer as text, or as Markdown without raw HTML;
+- a Content Security Policy that loads images only from the application's own origin
+  (`img-src 'self'`) and permits no other connection (`connect-src 'self'`);
+- no automatic preview of links;
+- a link opens only after a click, with `rel="noopener noreferrer"`.
+
+## 9. Not yet measured
+
+- Whether `ApplyGuardrail` with `outputScope` `FULL` lists the prompt attack filter in every
+  assessment, as the interceptor requires (a missing entry refuses every question with 503 and
+  withholds every free-text result), and the meaning of `detected` with the action `NONE`.
+- The recall of the filter on instructions inside tool data, which is not the input it is
+  described for, and its false positives on real claim descriptions. The filter's strength is
+  `HIGH`, the setting that detects the most; a false positive withholds a whole result.
+- How often a real model follows the instruction of `CLM-2001` with and without the system
+  prompt (`make run ... MODE=model` with a question about `CLM-2001`).
+
+Cost: the filter adds the price of a content filter, 0.15 USD per 1,000 text units of up to
+1,000 characters, to every assessed question and free-text field (Amazon Bedrock pricing). The
+agent's model calls use the same guardrail with the filter enabled for input, so they may be
+billed for it as well without effect, as its action is `NONE`; a separate guardrail for the
+interceptor would avoid that.
