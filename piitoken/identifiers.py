@@ -50,8 +50,9 @@ def _pattern(entry: dict) -> Pattern:
 
 # Written between the digits of an identifier: 123 456 789 03, 123-456-789-03, 123.456.789.03.
 SEPARATORS = " ./-"
-# Groups of digits joined by single separators, with no letter or digit on either side.
-CHAIN = re.compile(rf"(?<![0-9A-Za-z])[0-9]+(?:[{re.escape(SEPARATORS)}][0-9]+)+(?![0-9A-Za-z])")
+# Groups of digits joined by single separators. A letter may stand on either side, as next to
+# a run written together: an identifier glued to a word is still an identifier.
+CHAIN = re.compile(rf"(?<![0-9])[0-9]+(?:[{re.escape(SEPARATORS)}][0-9]+)+(?![0-9])")
 GROUP = re.compile("[0-9]+")
 # No stretch of groups with more digits is read as one value: the work per chain stays
 # proportional to its length.

@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from piitoken.identifiers import DEFAULT_CONFIG, Identifiers
+from piitoken.identifiers import CHAIN, DEFAULT_CONFIG, MAX_DIGITS, Identifiers, _stretches
 from piitoken.vault import TOKEN
 
 
@@ -131,13 +131,13 @@ def test_an_identifier_after_a_token_is_still_found(ids):
     assert ids.replace(text, lambda kind, _: "<ID>") == "NAME_abcdef12-12345678 <ID>"
 
 
-def test_a_long_chain_of_groups_is_handled_in_linear_time(ids):
-    import time
-
-    text = " ".join(["1"] * 5_000)
-    started = time.perf_counter()
-    assert ids.replace(text, lambda kind, _: "<ID>") == text
-    assert time.perf_counter() - started < 2
+def test_the_stretches_of_a_chain_grow_with_its_length_not_with_its_square():
+    """Counted, not timed: without the limit on a stretch this would be 44850 stretches, and
+    a chain of a few thousand groups would not fit in memory."""
+    [chain] = CHAIN.finditer(" ".join(["1"] * 300))
+    stretches = _stretches(chain)
+    assert len(stretches) <= 300 * MAX_DIGITS
+    assert max(len(digits) for _, _, digits, _ in stretches) == MAX_DIGITS
 
 
 def test_the_reading_with_separators_applies_only_to_patterns_with_a_validator():
@@ -181,6 +181,19 @@ def test_only_a_token_of_a_configured_kind_is_kept_out_of_the_search(ids):
     assert ids.replace(text, lambda kind, _: "<ID>") == "A_00000000-<ID>"
     kept = "NAME_00000000-12345678 903"
     assert ids.replace(kept, lambda kind, _: "<ID>") == kept
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("ID 123 456 789 03kg", "ID <ID>kg"),
+        ("nr123 456 789 03", "nr<ID>"),
+        ("abc123-456-789-03def", "abc<ID>def"),
+        ("ID12345678903", "ID<ID>"),
+    ],
+)
+def test_an_identifier_glued_to_a_word_is_found_in_either_spelling(ids, text, expected):
+    assert ids.replace(text, lambda kind, _: "<ID>") == expected
 
 
 def test_field_kinds(ids):

@@ -90,7 +90,8 @@ require_account = $(if $(ENV),$(error '$@' is an account target: ACCOUNT=<name>,
 # ---- Containers ----------------------------------------------------------------------------
 # A terminal only when there is one: CI runs without, and docker -t fails there.
 TTY := $(shell [ -t 0 ] && echo -it || echo -i)
-DOCKER := docker run --rm \
+# A memory limit without swap: a check that runs away is stopped, not the workstation.
+DOCKER := docker run --rm --memory 4g --memory-swap 4g \
 	--user $(shell id -u):$(shell id -g) --cap-drop ALL --security-opt no-new-privileges \
 	-e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e RUFF_CACHE_DIR=/tmp/ruff \
 	-e CDK_DISABLE_CLI_TELEMETRY=true
