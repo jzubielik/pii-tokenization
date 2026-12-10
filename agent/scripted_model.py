@@ -13,7 +13,7 @@ from typing import Any
 from strands.models import Model
 
 CLAIM_ID = re.compile(r"\bCLM-[0-9]+\b")
-NATIONAL_ID_TOKEN = re.compile(r"\bNATIONAL_ID_[0-9a-f]{8}-[0-9a-f]{8}\b")
+NATIONAL_ID_TOKEN = re.compile(r"\bNATIONAL_ID_[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}\b")
 
 
 class ScriptedModel(Model):

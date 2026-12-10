@@ -115,10 +115,10 @@ def test_two_readings_of_one_chain_leave_no_part_of_it_in_clear(ids):
 @pytest.mark.parametrize(
     "text",
     [
-        "Did NATIONAL_ID_49ac4298-74777660 123 times call?",
-        "NAME_abcdef12-12345678 123",
-        "NAME_abcdef12-12345678.123",
-        "NAME_12345678-90123456 123 456 789 0",
+        "Did NATIONAL_ID_49ac4298-74777660-0b1c2d3e 123 times call?",
+        "NAME_abcdef12-abcdef12-12345678 123",
+        "NAME_abcdef12-abcdef12-12345678.123",
+        "NAME_12345678-90123456-78901234 123 456 789 0",
     ],
 )
 def test_digits_after_a_token_do_not_change_the_token(ids, text):
@@ -127,8 +127,8 @@ def test_digits_after_a_token_do_not_change_the_token(ids, text):
 
 
 def test_an_identifier_after_a_token_is_still_found(ids):
-    text = "NAME_abcdef12-12345678 123 456 789 03"
-    assert ids.replace(text, lambda kind, _: "<ID>") == "NAME_abcdef12-12345678 <ID>"
+    text = "NAME_abcdef12-abcdef12-12345678 123 456 789 03"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "NAME_abcdef12-abcdef12-12345678 <ID>"
 
 
 def test_the_stretches_of_a_chain_grow_with_its_length_not_with_its_square():
@@ -177,9 +177,9 @@ def test_a_chain_in_which_every_stretch_is_valid_is_handled_in_linear_time(ids):
 
 
 def test_only_a_token_of_a_configured_kind_is_kept_out_of_the_search(ids):
-    text = "A_00000000-12345678 903"
-    assert ids.replace(text, lambda kind, _: "<ID>") == "A_00000000-<ID>"
-    kept = "NAME_00000000-12345678 903"
+    text = "A_00000000-00000000-12345678 903"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "A_00000000-00000000-<ID>"
+    kept = "NAME_00000000-00000000-12345678 903"
     assert ids.replace(kept, lambda kind, _: "<ID>") == kept
 
 

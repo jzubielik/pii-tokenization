@@ -23,7 +23,8 @@ def test_find_by_national_id():
 
 def test_find_with_token_or_other_value_finds_nothing():
     ctx = context("Policies___find_by_national_id")
-    assert lambda_handler({"nationalId": "NATIONAL_ID_0a1b2c3d-4e5f6a7b"}, ctx) == {"policies": []}
+    token = "NATIONAL_ID_0a1b2c3d-4e5f6a7b-8c9d0e1f"
+    assert lambda_handler({"nationalId": token}, ctx) == {"policies": []}
     assert lambda_handler({"nationalId": "00000000000"}, ctx) == {"policies": []}
 
 

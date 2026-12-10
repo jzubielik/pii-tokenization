@@ -6,7 +6,7 @@ from agent.scripted_model import ScriptedModel
 from scripts.flow import run
 
 SPECS = [{"name": "Claims___get_claim"}, {"name": "Policies___find_by_national_id"}]
-TOKEN = "NATIONAL_ID_0a1b2c3d-4e5f6a7b"
+TOKEN = "NATIONAL_ID_0a1b2c3d-4e5f6a7b-8c9d0e1f"
 
 
 def user(text):

@@ -2,7 +2,7 @@
 useDefault = true
 
 [allowlist]
-description = "Git internals (the history is scanned by gitleaks git), generated output built from scanned sources and caches; vault tokens (KIND_ and a 64-bit digest), which replace a value and are not secrets; the sample user pool and key IDs of the tests (the key ID is the example of the AWS KMS documentation)"
-paths = ['''(^|/)\.git/''', '''^(\./)?cdk\.out/''', '''^(\./)?build/''', '''(^|/)\.ruff_cache/''', '''(^|/)__pycache__/''']
+description = "Git internals (the history is scanned by gitleaks git), generated output built from scanned sources and caches; git worktrees of the editor's agents, each checked by its own make check; vault tokens (KIND_ and 96 random bits; KIND_ and a 64-bit digest in the history), which replace a value and are not secrets; the sample user pool and key IDs of the tests (the key ID is the example of the AWS KMS documentation)"
+paths = ['''(^|/)\.git/''', '''^(\./)?cdk\.out/''', '''^(\./)?build/''', '''(^|/)\.ruff_cache/''', '''(^|/)__pycache__/''', '''^(\./)?\.claude/worktrees/''']
 regexTarget = "match"
-regexes = ['''[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}''', '''us-east-2_AbCdEf123''', '''1234abcd-12ab-34cd-56ef-1234567890ab''']
+regexes = ['''[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}''', '''[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}\b''', '''us-east-2_AbCdEf123''', '''1234abcd-12ab-34cd-56ef-1234567890ab''']

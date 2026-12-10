@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from piitoken.identifiers import Identifiers
-from piitoken.vault import TOKEN, Vault
+from piitoken.vault import TOKEN, Vault, token_kind
 
 TOKEN_SPLIT = re.compile(f"({TOKEN.pattern})")
 
@@ -222,8 +222,7 @@ class Tokenizer:
             for value in node:
                 self._argument_tokens(value, field, fields, found)
         elif isinstance(node, str):
-            # A token is KIND_ and 17 characters of digest.
-            found += [(field or "", token[:-18]) for token in TOKEN.findall(node)]
+            found += [(field or "", token_kind(token)) for token in TOKEN.findall(node)]
 
     def _substitute(self, count: list[int]) -> Callable[[str, str], str]:
         def substitute(kind: str, value: str) -> str:

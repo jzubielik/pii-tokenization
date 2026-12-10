@@ -47,7 +47,7 @@ def response_event(status: int, body: str | None) -> dict:
 
 
 class BrokenStore(MemoryStore):
-    def put(self, token, kind, value):
+    def add(self, index, token, kind, value):
         raise ConnectionError("dynamodb unreachable 12345678903")
 
     def get_many(self, tokens):
@@ -129,7 +129,7 @@ def test_tokenization_failure_is_503_and_question_is_not_forwarded(caplog):
 def test_detokenization_failure_is_502():
     vault = Vault(local_mac(b"k" * 32), BrokenStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
-    body = encode({"answer": "NAME_0a1b2c3d-4e5f6a7b holds POL-77."})
+    body = encode({"answer": "NAME_0a1b2c3d-4e5f6a7b-8c9d0e1f holds POL-77."})
     assert reply(handler(response_event(200, body), CONTEXT)) == (
         502,
         {"error": "answer unavailable"},
@@ -139,7 +139,7 @@ def test_detokenization_failure_is_502():
 @pytest.mark.parametrize(
     "status, body",
     [
-        (500, encode({"answer": "NAME_0a1b2c3d-4e5f6a7b"})),
+        (500, encode({"answer": "NAME_0a1b2c3d-4e5f6a7b-8c9d0e1f"})),
         (200, None),
         (200, encode("plain text")),
         (200, encode({"result": "no answer field"})),

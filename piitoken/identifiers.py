@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from piitoken.vault import TOKEN
+from piitoken.vault import TOKEN, token_kind
 
 DEFAULT_CONFIG = Path(__file__).with_name("identifiers.json")
 
@@ -151,13 +151,13 @@ class Identifiers:
         of groups a valid identifier may stand next to other numbers (77 123 456 789 03); a
         stretch that fails the validator counts only when no group continues it, as a run
         written together counts only with no digit on either side. Tokens are left out of the
-        search: the digits of a token are no part of any run. A token is KIND_ and a digest,
+        search: the digits of a token are no part of any run. A token is KIND_ and random digits,
         KIND being one of the configured kinds; a text of another shape is searched."""
         kinds = self.kinds()
 
         def without_token(found: re.Match[str]) -> str:
             token = found.group()
-            return "x" * len(token) if token[:-18] in kinds else token
+            return "x" * len(token) if token_kind(token) in kinds else token
 
         shielded = TOKEN.sub(without_token, text)
         found: list[Run] = [

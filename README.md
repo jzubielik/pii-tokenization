@@ -78,7 +78,7 @@ flowchart LR
 | Agent (`agent/`) | A Strands agent on AgentCore Runtime. Reachable only through the gateway, with a token the gateway exchanges for it. |
 | Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
 | Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
-| HMAC key | A KMS key that computes the token from the kind and the value. |
+| HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
 | Guardrail | Bedrock Guardrails, called by the interceptor to find names, phone numbers, e-mail addresses and postal addresses in free text. |
 | Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
 
@@ -173,7 +173,7 @@ flowchart TD
 
 | Term | Meaning |
 | --- | --- |
-| Token | A string such as `NAME_4bf35eaa-013deb1e`. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind always gives the same token within an environment. |
+| Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind always gives the same token within an environment, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). |
 | Marker | A fixed string in braces, such as `{PHONE}`. It states only the kind of the value that was removed, has no entry in the vault and cannot be restored. |
 | `{INVALID_NATIONAL_ID}` | The marker for a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on; it is not a valid national ID, so it does not become a token. |
 | Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
@@ -224,7 +224,7 @@ release stage; the account has one more, shared by its environments.
 | Key | Protects | Cryptographic use | Administration |
 | --- | --- | --- | --- |
 | HMAC | Computes the tokens | The interceptor role only (`kms:GenerateMac`) | `pii-token-key-admin` |
-| Vault | The token table with the plain values | The interceptor role through DynamoDB; the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
+| Vault | The token table with the plain values and the index of issued tokens by MAC | The interceptor role through DynamoDB; the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
 | Memory | Session history, with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
 | Project | Guardrail, client secret, gateway, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
@@ -274,6 +274,7 @@ fails when an identity is admitted to more than one role.
 | `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, and the checks `verify-*`. |
 | `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
 | `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
+| `docs/adr/` | Architecture decision records: the decision, its consequences and the alternatives rejected. |
 
 ## Running the demonstration
 
