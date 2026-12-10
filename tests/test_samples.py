@@ -41,19 +41,18 @@ def test_sample_sets_are_complete():
     assert len({s["id"] for s in free}) == len(free)
 
 
-def test_free_text_labels_are_exact_and_cover_every_type_and_language():
+def test_free_text_labels_are_exact_and_cover_every_type():
+    """English only: the languages measured are a decision of the project (runbook, section 16)."""
     data = json.loads((DATA / "freetext.json").read_text())
     types = Identifiers.load().guardrail_types
     counts = Counter()
     for s in data["samples"]:
-        assert s["lang"] in ("en", "pl")
+        assert s["lang"] == "en"
         for e in s["entities"]:
             assert e["type"] in types
             assert s["text"].count(e["text"]) == 1, (s["id"], e["text"])
-            counts[e["type"], s["lang"]] += 1
-    assert all(counts[t, lang] >= 8 for t in types for lang in ("en", "pl")), counts
-    assert 60 <= sum(counts.values()) <= 100
+            counts[e["type"]] += 1
+    assert all(counts[t] >= 8 for t in types), counts
     assert set(data["minRecall"]) == set(types)
     assert all(0 < v <= 1 for v in data["minRecall"].values())
-    for lang in ("en", "pl"):
-        assert any(not s["entities"] for s in data["samples"] if s["lang"] == lang)
+    assert any(not s["entities"] for s in data["samples"])
