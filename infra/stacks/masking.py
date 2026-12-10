@@ -46,10 +46,10 @@ class MaskingStack(Stack):
         probe_group = n.probe_group
         self.key = self._project_key(n)
 
-        # Built-in types only. An identifier that fails its check digit is masked as {NATIONAL_ID}
-        # by the interceptor, exactly on the digit run; a guardrail regex cannot express the
-        # boundary without lookaround and missed the second of two IDs joined by a comma
-        # (make probe-patterns, 2026-12-06).
+        # Built-in types only. An identifier that fails its check digit is masked as
+        # {INVALID_NATIONAL_ID} by the interceptor, exactly on the digit run; a guardrail regex
+        # cannot express the boundary without lookaround and missed the second of two IDs joined
+        # by a comma (make probe-patterns, 2026-12-06).
         self.guardrail, self.version = self._guardrail(
             "Guardrail",
             n.guardrail,

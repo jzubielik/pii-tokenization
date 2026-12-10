@@ -42,9 +42,9 @@ def test_invalid_pair_both_masked_by_the_local_handler():
 
 
 def test_invalid_pair_check_reports_a_leftover():
-    text = "IDs {NATIONAL_ID},12345678902 on file."
+    text = "IDs {INVALID_NATIONAL_ID},12345678902 on file."
     mcp = {"transformedGatewayResponse": {"body": {"result": {"content": [{"text": text}]}}}}
     assert check_invalid_pair(mcp) == [
-        "1 {NATIONAL_ID} markers, expected 2",
+        "1 {INVALID_NATIONAL_ID} markers, expected 2",
         "a run of 11 digits is left",
     ]

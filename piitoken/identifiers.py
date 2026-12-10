@@ -125,7 +125,7 @@ class Identifiers:
         self, text: str, substitute: Callable[[str, str], str], *, mask_invalid: bool = True
     ) -> str:
         """Valid identifiers become substitute(kind, value); a run that matches a pattern but
-        fails its validator becomes the {KIND} marker, so it reaches no one in clear
+        fails its validator becomes the {INVALID_KIND} marker, so it reaches no one in clear
         (mask_invalid=False leaves it, for a caller that masks it later). An identifier
         written with separators is replaced as a whole; digits with separators that form no
         valid identifier are left as they are."""
@@ -136,7 +136,7 @@ class Identifiers:
             if pattern.validate(value):
                 new = substitute(pattern.name, value)
             elif mask_invalid:
-                new = f"{{{pattern.name}}}"
+                new = f"{{INVALID_{pattern.name}}}"
             else:
                 continue
             out += [text[pos:start], new]

@@ -295,7 +295,8 @@ def test_free_text_keeps_guardrail_markers_and_masks_what_it_leaves(vault, guard
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     text = "Phone 12025550143, typo ID 12345678901, ID 12345678903."
     out, _ = tokenizer.tokenize({"description": text})
-    assert out["description"].startswith("Phone {PHONE}, typo ID {NATIONAL_ID}, ID NATIONAL_ID_")
+    expected = "Phone {PHONE}, typo ID {INVALID_NATIONAL_ID}, ID NATIONAL_ID_"
+    assert out["description"].startswith(expected)
     [seen] = guardrail.seen
     assert "12345678903" not in seen
 
@@ -321,7 +322,7 @@ def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
 def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     out, _ = tokenizer.tokenize({"claimId": "Call 12025550143"})
-    assert out["claimId"] == "Call {NATIONAL_ID}"
+    assert out["claimId"] == "Call {INVALID_NATIONAL_ID}"
     assert guardrail.seen == []
 
 

@@ -36,19 +36,18 @@ def test_about_ten_percent_of_random_numbers_pass(ids):
 
 
 def test_replace_tokenizes_valid_ids_and_masks_the_rest(ids):
-    """A run that fails the check digit (a typo, or a phone number) gets the {KIND} marker and
-    no token: nothing to restore, and the model never sees it."""
+    """A run that fails the check digit (a typo, or a phone number) gets the {INVALID_KIND}
+    marker and no token: nothing to restore, and the model never sees it."""
     text = "ID 12345678903, phone 12025550143."
-    assert (
-        ids.replace(text, lambda kind, _: f"<{kind}>") == "ID <NATIONAL_ID>, phone {NATIONAL_ID}."
-    )
+    expected = "ID <NATIONAL_ID>, phone {INVALID_NATIONAL_ID}."
+    assert ids.replace(text, lambda kind, _: f"<{kind}>") == expected
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("IDs 12345678903,12345678901 match.", "IDs <NATIONAL_ID>,{NATIONAL_ID} match."),
-        ('{"nationalId": "12345678901"}', '{"nationalId": "{NATIONAL_ID}"}'),
+        ("IDs 12345678903,12345678901 match.", "IDs <NATIONAL_ID>,{INVALID_NATIONAL_ID} match."),
+        ('{"nationalId": "12345678901"}', '{"nationalId": "{INVALID_NATIONAL_ID}"}'),
         ('{"event_timestamp":1796548976773}', '{"event_timestamp":1796548976773}'),
         ("Account 61109010140000071219812874", "Account 61109010140000071219812874"),
         ("Reference 123456789031 only.", "Reference 123456789031 only."),

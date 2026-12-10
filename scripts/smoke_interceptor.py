@@ -7,7 +7,7 @@ the gateway exists; run by make smoke-interceptor:
    the function must restore 12345678903 from the vault;
 3. a tools/call response whose free-text field has two IDs with a wrong check digit separated
    by a comma only (the guardrail let the second one through): both must come back as
-   {NATIONAL_ID} and no run of 11 digits may be left.
+   {INVALID_NATIONAL_ID} and no run of 11 digits may be left.
 
 Exercises the HMAC key in KMS, the vault table and ApplyGuardrail with the function's own role.
 """
@@ -35,14 +35,15 @@ PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
 NATIONAL_ID = "12345678903"
 # Same digits as NATIONAL_ID with other check digits: not valid national IDs.
 INVALID_PAIR = "12345678901,12345678902"
+INVALID_MARKER = "{INVALID_NATIONAL_ID}"
 ELEVEN_DIGITS = re.compile(r"\d{11}")
 
 
 def check_invalid_pair(mcp: dict) -> list[str]:
     text = mcp["transformedGatewayResponse"]["body"]["result"]["content"][0]["text"]
     problems = []
-    if text.count("{NATIONAL_ID}") != 2:
-        problems.append(f"{text.count('{NATIONAL_ID}')} {{NATIONAL_ID}} markers, expected 2")
+    if text.count(INVALID_MARKER) != 2:
+        problems.append(f"{text.count(INVALID_MARKER)} {INVALID_MARKER} markers, expected 2")
     if ELEVEN_DIGITS.search(text):
         problems.append("a run of 11 digits is left")
     print(f"invalid pair: {text!r}")

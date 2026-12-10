@@ -314,7 +314,7 @@ and rolls back if the deployment fails or the function's error alarm is raised.
 
 | Command | Expected result |
 | --- | --- |
-| `make smoke-interceptor ENV=pr-<n>` | Three tokens are issued, the phone number is masked, the national ID is restored from the vault, and invalid IDs are returned as `{NATIONAL_ID}`. |
+| `make smoke-interceptor ENV=pr-<n>` | Three tokens are issued, the phone number is masked, the national ID is restored from the vault, and runs of 11 digits that fail the check digit are returned as `{INVALID_NATIONAL_ID}`. |
 
 The pipeline is permitted to invoke the interceptor of pull request environments only
 (section 16).
