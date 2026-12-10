@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from piitoken.identifiers import Identifiers
-from piitoken.vault import TOKEN, Vault, token_kind
+from piitoken.vault import TOKEN, Vault, set_apart, token_kind
 
 TOKEN_SPLIT = re.compile(f"({TOKEN.pattern})")
 
@@ -175,11 +175,15 @@ class Tokenizer:
         for kind, match in sorted(set(self.find_pii(source)), key=lambda found: -len(found[1])):
             if not match or match not in source:
                 raise ValueError("a detected fragment is not in the question")
-            # Text between tokens only: a token is never rewritten.
+            # Text between tokens only: a token is never rewritten. A part's neighbours at its
+            # edges are the tokens around it.
             parts = TOKEN_SPLIT.split(text)
             for i in range(0, len(parts), 2):
                 if match in parts[i]:
-                    parts[i] = parts[i].replace(match, substitute(kind, match))
+                    token = substitute(kind, match)
+                    left = parts[i - 1][-1:] if i else ""
+                    right = parts[i + 1][:1] if i + 1 < len(parts) else ""
+                    parts[i] = _replace_set_apart(parts[i], match, token, left, right)
             text = "".join(parts)
         return self.identifiers.replace(text, substitute), count[0]
 
@@ -314,6 +318,19 @@ class Tokenizer:
                 return json.dumps(self._walk(parsed, on_text), ensure_ascii=False)
             return on_text(node)
         return node
+
+
+def _replace_set_apart(text: str, match: str, token: str, left: str, right: str) -> str:
+    """Every occurrence of match replaced by the token, set apart from a word it would touch;
+    left and right are the characters around text."""
+
+    def one(found: re.Match[str]) -> str:
+        start, end = found.start(), found.end()
+        before = text[start - 1 : start] if start else left
+        after = text[end : end + 1] if end < len(text) else right
+        return set_apart(before, token, after)
+
+    return re.sub(re.escape(match), one, text)
 
 
 def _parse_json(text: str) -> Any:

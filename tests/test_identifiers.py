@@ -4,7 +4,7 @@ import random
 import pytest
 
 from piitoken.identifiers import CHAIN, DEFAULT_CONFIG, MAX_DIGITS, Identifiers, _stretches
-from piitoken.vault import TOKEN
+from piitoken.vault import TOKEN, MemoryStore, Vault, local_mac
 
 
 @pytest.fixture
@@ -124,6 +124,26 @@ def test_two_readings_of_one_chain_leave_no_part_of_it_in_clear(ids):
 def test_digits_after_a_token_do_not_change_the_token(ids, text):
     [token] = TOKEN.findall(text)
     assert token in ids.replace(text, lambda kind, _: "<ID>")
+
+
+@pytest.mark.parametrize(
+    ("text", "spaced"),
+    [
+        ("ID Jan12345678903 given", "ID Jan {} given"),
+        ("ID 12345678903kg given", "ID {} kg given"),
+        ("ID x12345678903y", "ID x {} y"),
+        ("ID (12345678903).", "ID ({})."),
+    ],
+)
+def test_a_token_next_to_a_letter_is_set_apart_and_found_again(ids, text, spaced):
+    """A token needs a word boundary on both sides; without one it would neither be restored nor
+    kept out of the identifier search."""
+    vault = Vault(local_mac(b"k" * 32), MemoryStore())
+    token = vault.tokenize("NATIONAL_ID", "12345678903")
+    once = ids.replace(text, vault.tokenize)
+    assert once == spaced.format(token)
+    assert TOKEN.findall(once) == [token]
+    assert ids.replace(once, vault.tokenize) == once
 
 
 def test_an_identifier_after_a_token_is_still_found(ids):

@@ -16,8 +16,20 @@ ATTEMPTS = 3
 PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
 
 
+WORD = re.compile(r"\w")
+
+
 def token_kind(token: str) -> str:
     return token.rsplit("_", 1)[0]
+
+
+def set_apart(left: str, new: str, right: str) -> str:
+    """new written between the character left and the character right, with a space wherever a
+    word character of new would touch one of theirs: TOKEN needs a word boundary on both sides,
+    so a token glued to a word would be neither restored nor kept out of the identifier search."""
+    before = " " if left and new and WORD.match(left) and WORD.match(new[0]) else ""
+    after = " " if right and new and WORD.match(right) and WORD.match(new[-1]) else ""
+    return before + new + after
 
 
 def normalize(kind: str, value: str) -> str:

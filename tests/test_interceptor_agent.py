@@ -10,7 +10,7 @@ import pytest
 from lambdas.interceptor import make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
-from piitoken.vault import MemoryStore, Vault, local_mac
+from piitoken.vault import TOKEN, MemoryStore, Vault, local_mac
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 CONTEXT = SimpleNamespace(aws_request_id="req-1")
@@ -192,6 +192,17 @@ def test_a_detection_inside_a_longer_one_is_covered_by_it(vault):
     out = handler(request_event(encode({"prompt": PERSONAL})), CONTEXT)
     prompt = decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
     assert "Jane" not in prompt and vault.tokenize("NAME", "Jane Doe") in prompt
+
+
+def test_a_detection_glued_to_a_word_or_a_token_becomes_a_token_set_apart(vault):
+    question = "Ask JaneDoe and Jane12345678903 about it"
+    handler = question_handler(vault, detecting([("NAME", "Jane")]))
+    out = handler(request_event(encode({"prompt": question})), CONTEXT)
+    prompt = decode(out["http"]["transformedGatewayRequest"]["body"])["prompt"]
+    name = vault.tokenize("NAME", "Jane")
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    assert prompt == f"Ask {name} Doe and {name} {national_id} about it"
+    assert TOKEN.findall(prompt) == [name, name, national_id]
 
 
 @pytest.mark.parametrize("found", [[("NAME", "John Roe")], [("NAME", "")]])

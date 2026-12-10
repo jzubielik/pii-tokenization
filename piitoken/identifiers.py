@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from piitoken.vault import TOKEN, token_kind
+from piitoken.vault import TOKEN, set_apart, token_kind
 
 DEFAULT_CONFIG = Path(__file__).with_name("identifiers.json")
 
@@ -195,7 +195,8 @@ class Identifiers:
             if start < pos:
                 continue
             if valid:
-                new = substitute(pattern.name, value)
+                new = set_apart(text[start - 1 : start], substitute(pattern.name, value),
+                                text[end : end + 1])  # fmt: skip
             elif mask_invalid:
                 new = f"{{INVALID_{pattern.name}}}"
             else:
