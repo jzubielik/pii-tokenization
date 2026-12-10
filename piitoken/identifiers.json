@@ -25,6 +25,12 @@
     "NAME",
     "ADDRESS"
   ],
+  "cloudwatchManaged": [
+    "Name",
+    "Address",
+    "EmailAddress",
+    "PhoneNumber-US"
+  ],
   "patterns": [
     {
       "name": "NATIONAL_ID",

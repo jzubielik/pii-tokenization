@@ -5,7 +5,7 @@ from aws_cdk import App
 from aws_cdk.assertions import Match, Template
 
 from infra.app import build
-from infra.config import cloudwatch_identifiers
+from infra.config import cloudwatch_identifiers, cloudwatch_managed_identifiers
 from infra.naming import names
 from infra.stacks.masking import MaskingStack
 from tests.conftest import TEST_CONTEXT
@@ -51,6 +51,9 @@ def test_probe_group_masks_the_same_patterns(template):
     policy = json.dumps(props["DataProtectionPolicy"])
     for rule in cloudwatch_identifiers():
         assert json.dumps(rule["regex"])[1:-1] in policy
+    assert cloudwatch_managed_identifiers() == ["Name", "Address", "EmailAddress", "PhoneNumber-US"]
+    for name in cloudwatch_managed_identifiers():
+        assert f':dataprotection::aws:data-identifier/{name}"' in policy
 
 
 def test_probe_role_is_narrow(template):

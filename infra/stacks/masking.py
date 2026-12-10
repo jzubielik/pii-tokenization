@@ -8,7 +8,12 @@ from aws_cdk import aws_kms as kms
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import PROBE_STREAM, cloudwatch_identifiers, guardrail_types
+from infra.config import (
+    PROBE_STREAM,
+    cloudwatch_identifiers,
+    cloudwatch_managed_identifiers,
+    guardrail_types,
+)
 from infra.naming import PREFIX, Names
 from infra.stacks.encryption import guardrail_key, log_group_arns
 
@@ -29,7 +34,8 @@ def data_protection_policy() -> logs.DataProtectionPolicy:
     return logs.DataProtectionPolicy(
         name="pii-token",
         identifiers=[
-            logs.CustomDataIdentifier(r["name"], r["regex"]) for r in cloudwatch_identifiers()
+            *(logs.DataIdentifier(name) for name in cloudwatch_managed_identifiers()),
+            *(logs.CustomDataIdentifier(r["name"], r["regex"]) for r in cloudwatch_identifiers()),
         ],
     )
 

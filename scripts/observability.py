@@ -57,8 +57,9 @@ def protect_agent_logs(session, env: str) -> None:
         logGroupIdentifier=group, policyDocument=json.dumps(protection_policy())
     )
     policy = logs.get_data_protection_policy(logGroupIdentifier=group)
-    identifiers = json.loads(policy["policyDocument"])["Configuration"]["CustomDataIdentifier"]
-    print(f"{group}: retention 1 day; data protection {[i['Name'] for i in identifiers]}")
+    [audit, _] = json.loads(policy["policyDocument"])["Statement"]
+    identifiers = [i.rsplit("/", 1)[-1] for i in audit["DataIdentifier"]]
+    print(f"{group}: retention 1 day; data protection {identifiers}")
     print("account settings: invocation log and trace segments point at this project")
 
 

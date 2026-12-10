@@ -1,6 +1,20 @@
 import json
 
-from scripts.account_observability import ours, template
+from infra.config import cloudwatch_identifiers, cloudwatch_managed_identifiers
+from scripts.account_observability import ours, protection_policy, template
+
+
+def test_protection_policy_audits_and_masks_managed_and_custom_identifiers():
+    policy = protection_policy()
+    managed = [
+        f"arn:aws:dataprotection::aws:data-identifier/{name}"
+        for name in cloudwatch_managed_identifiers()
+    ]
+    custom = [rule["name"] for rule in cloudwatch_identifiers()]
+    assert len(managed) == 4
+    for statement in policy["Statement"]:
+        assert statement["DataIdentifier"] == managed + custom
+    assert [i["Name"] for i in policy["Configuration"]["CustomDataIdentifier"]] == custom
 
 
 def test_invocation_log_group_has_no_environment():

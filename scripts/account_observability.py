@@ -24,7 +24,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
-from infra.config import cloudwatch_identifiers
+from infra.config import cloudwatch_identifiers, cloudwatch_managed_identifiers
 from infra.naming import (
     ACCOUNT_STACK,
     INVOCATION_LOG_GROUP,
@@ -44,9 +44,13 @@ XRAY = "arn:" + HERE.replace("{service}", "xray") + ":*"
 BEDROCK = "arn:" + HERE.replace("{service}", "bedrock") + ":*"
 
 
+MANAGED_IDENTIFIER = "arn:aws:dataprotection::aws:data-identifier/"
+
+
 def protection_policy() -> dict:
     """The data protection policy that the CDK stacks get from logs.DataProtectionPolicy."""
-    names = [r["name"] for r in cloudwatch_identifiers()]
+    names = [MANAGED_IDENTIFIER + name for name in cloudwatch_managed_identifiers()]
+    names += [r["name"] for r in cloudwatch_identifiers()]
     return {
         "Name": PREFIX,
         "Version": "2021-06-01",

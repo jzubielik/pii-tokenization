@@ -31,3 +31,9 @@ def cloudwatch_identifiers() -> list[dict]:
     a longer run such as a timestamp (make probe-patterns, 2026-12-06).
     """
     return [rule for p in identifier_patterns() for rule in p["cloudwatch"]]
+
+
+def cloudwatch_managed_identifiers() -> list[str]:
+    """CloudWatch Logs managed data identifiers, from identifiers.json: the mask for a name, an
+    address, an e-mail address or a phone number that reached a log group in plain form."""
+    return json.loads(DEFAULT_CONFIG.read_text())["cloudwatchManaged"]
