@@ -16,7 +16,7 @@ def test_expected_matches():
     assert found["digits_12"] == []
     assert found["glued_letters"] == ["12345678903"]
     assert len(found["two_in_line"]) == 2
-    for separated in ("spaced", "hyphenated", "spaced_wrong_check_digit"):
+    for separated in ("spaced", "hyphenated", "dotted", "slashed", "spaced_wrong_check_digit"):
         assert found[separated] == []  # no run of 11 digits; the tokenizer joins them
     assert found["token_new"] == []
     assert found["token_old"] == ["12345678903"]
@@ -28,5 +28,5 @@ def test_expected_matches():
 def test_sample_sets_are_complete():
     regex = json.loads((DATA / "regex_samples.json").read_text())
     free = json.loads((DATA / "freetext.json").read_text())
-    assert len(regex) == 21 and len({s["id"] for s in regex}) == 21
+    assert len(regex) == 23 and len({s["id"] for s in regex}) == 23
     assert len(free) == 11 and len({s["id"] for s in free}) == 11

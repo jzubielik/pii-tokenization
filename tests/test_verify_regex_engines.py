@@ -33,6 +33,8 @@ def test_the_rules_mask_what_the_tokenizer_finds_and_no_other_digit(sample):
 def test_an_identifier_written_with_separators_is_masked():
     assert cloudwatch_mask("ID 123 456 789 03 as written.") == "ID****************as written."
     assert cloudwatch_mask("ID 123-456-789-03 as written.") == "ID****************as written."
+    assert cloudwatch_mask("ID 123.456.789.03 as written.") == "ID****************as written."
+    assert cloudwatch_mask("ID 123/456/789/03 as written.") == "ID****************as written."
     assert cloudwatch_mask("123 456 789 03") == "**************"
 
 

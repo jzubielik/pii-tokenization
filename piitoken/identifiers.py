@@ -44,8 +44,8 @@ def _pattern(entry: dict) -> Pattern:
     return Pattern(entry["name"], regex, lambda value: check(value, **params))
 
 
-# Written between the digits of an identifier: 123 456 789 03, 123-456-789-03.
-SEPARATORS = " -"
+# Written between the digits of an identifier: 123 456 789 03, 123-456-789-03, 123.456.789.03.
+SEPARATORS = " ./-"
 # Groups of digits joined by single separators, with no letter or digit on either side: a
 # token's digest has letters next to its digits or groups of eight, so no chain in it can be
 # an identifier.

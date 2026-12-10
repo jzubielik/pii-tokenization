@@ -10,6 +10,8 @@
   {"id": "two_in_line", "text": "IDs 12345678903 and 98765432106 match."},
   {"id": "spaced", "text": "ID 123 456 789 03 as written."},
   {"id": "hyphenated", "text": "ID 123-456-789-03 as written."},
+  {"id": "dotted", "text": "ID 123.456.789.03 as written."},
+  {"id": "slashed", "text": "ID 123/456/789/03 as written."},
   {"id": "spaced_wrong_check_digit", "text": "ID 123 456 789 01 as written."},
   {"id": "token_new", "text": "Holder NATIONAL_ID_12345678-90123456 confirmed."},
   {"id": "token_old", "text": "Holder NATIONAL_ID_a12345678903bcde confirmed."},

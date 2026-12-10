@@ -45,6 +45,12 @@
   "hyphenated": {
     "NATIONAL_ID": []
   },
+  "dotted": {
+    "NATIONAL_ID": []
+  },
+  "slashed": {
+    "NATIONAL_ID": []
+  },
   "spaced_wrong_check_digit": {
     "NATIONAL_ID": []
   },

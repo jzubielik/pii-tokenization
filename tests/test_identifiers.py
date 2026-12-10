@@ -101,9 +101,16 @@ def test_new_identifier_needs_only_config():
 
 @pytest.mark.parametrize(
     "text",
-    ["ID 123 456 789 03.", "ID 123-456-789-03.", "ID 12345 678903.", "ID 1-2-3-4-5-6-7-8-9-0-3."],
+    [
+        "ID 123 456 789 03.",
+        "ID 123-456-789-03.",
+        "ID 123.456.789.03.",
+        "ID 123/456/789/03.",
+        "ID 12345 678903.",
+        "ID 1-2-3-4-5-6-7-8-9-0-3.",
+    ],
 )
-def test_an_identifier_written_with_spaces_or_hyphens_is_the_same_identifier(ids, text):
+def test_an_identifier_written_with_separators_is_the_same_identifier(ids, text):
     seen = []
 
     def substitute(kind, value):
