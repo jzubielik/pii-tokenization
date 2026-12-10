@@ -24,17 +24,12 @@ class UsersStack(Stack):
             self,
             "Pool",
             user_pool_name=n.resource("users"),
-            # Binding a token to an audience and token exchange need Essentials or Plus; Plus
-            # adds threat protection for sign-ins.
-            feature_plan=cognito.FeaturePlan.PLUS,
-            standard_threat_protection_mode=cognito.StandardThreatProtectionMode.FULL_FUNCTION,
+            # Binding a token to an audience and token exchange need Essentials or Plus.
+            feature_plan=cognito.FeaturePlan.ESSENTIALS,
             self_sign_up_enabled=False,
             sign_in_aliases=cognito.SignInAliases(username=True),
             # No e-mail or phone: nothing is sent, so no SES or SNS setup.
             account_recovery=cognito.AccountRecovery.NONE,
-            # Managed login asks each user to set up an authenticator app at the first sign-in.
-            mfa=cognito.Mfa.REQUIRED,
-            mfa_second_factor=cognito.MfaSecondFactor(otp=True, sms=False),
             # make users sets 24 characters of all four classes (scripts/users.py).
             password_policy=cognito.PasswordPolicy(
                 min_length=14,
@@ -48,6 +43,14 @@ class UsersStack(Stack):
             deletion_protection=not n.ephemeral,
             removal_policy=retention(n),
         )
+        # Test users of a test environment (runbook, limitations): production users sign in
+        # through the organisation's identity provider, which enforces MFA and sign-in risk.
+        acknowledge(self.pool, "AwsSolutions-COG2",
+                    "Deliberately off for the test users: a second factor at every login slows "
+                    "the checks; listed in the runbook's limitations.")  # fmt: skip
+        acknowledge(self.pool, "AwsSolutions-COG8",
+                    "Threat protection needs the Plus plan, which has no free tier; the test "
+                    "users do not need it. Listed in the runbook's limitations.")  # fmt: skip
         self.pool.add_domain(
             "LoginDomain",
             cognito_domain=cognito.CognitoDomainOptions(domain_prefix=n.domain_prefix),

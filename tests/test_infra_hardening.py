@@ -73,13 +73,9 @@ def test_codedeploy_reaches_only_the_two_functions(templates):
     assert text.count("Fn::GetAtt") == 4
 
 
-def test_users_need_a_second_factor_and_a_strong_password(templates):
+def test_users_need_a_strong_password(templates):
     (pool,) = resources(templates, "AWS::Cognito::UserPool").values()
     props = pool["Properties"]
-    assert props["MfaConfiguration"] == "ON"
-    assert props["EnabledMfas"] == ["SOFTWARE_TOKEN_MFA"]
-    assert props["UserPoolTier"] == "PLUS"
-    assert props["UserPoolAddOns"]["AdvancedSecurityMode"] == "ENFORCED"
     policy = props["Policies"]["PasswordPolicy"]
     assert policy["MinimumLength"] >= 14
     assert all(policy[k] for k in ("RequireLowercase", "RequireUppercase", "RequireNumbers",
