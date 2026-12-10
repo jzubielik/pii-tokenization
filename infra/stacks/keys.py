@@ -63,7 +63,15 @@ def retention(n: Names) -> RemovalPolicy:
 
 
 class KeysStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        n: Names,
+        eraser_principals: list[str],
+        **kwargs,
+    ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
         self.key_admin = self._role_arn(f"{ROLE_PATH.strip('/')}/{KEY_ADMIN_ROLE}")
@@ -81,8 +89,19 @@ class KeysStack(Stack):
             )
             for name in ("tokenizer", "restorer")
         )
+        # make erase: a person deletes the entries of one value (ADR 0004). Assumed only by the
+        # principals of ERASER_PRINCIPALS_<account>; the Vault stack attaches its permissions.
+        self.eraser_role = iam.Role(
+            self,
+            "EraserRole",
+            role_name=n.resource("eraser"),
+            assumed_by=iam.AccountRootPrincipal().with_conditions(
+                {"ArnLike": {"aws:PrincipalArn": eraser_principals}}
+            ),
+        )
         tokenizer = iam.ArnPrincipal(self.tokenizer_role.role_arn)
         restorer = iam.ArnPrincipal(self.restorer_role.role_arn)
+        eraser = iam.ArnPrincipal(self.eraser_role.role_arn)
         via_dynamodb = {"StringEquals": {"kms:ViaService": f"dynamodb.{self.region}.amazonaws.com"}}
 
         # A restore from a backup (make restore) creates the table again under this key: the
@@ -136,7 +155,11 @@ class KeysStack(Stack):
                         resources=["*"],
                         conditions=via_dynamodb,
                     )
-                    for sid, principal in (("Tokenizer", tokenizer), ("Restorer", restorer))
+                    for sid, principal in (
+                        ("Tokenizer", tokenizer),
+                        ("Restorer", restorer),
+                        ("Eraser", eraser),
+                    )
                 ),
                 # The execution role creates and deletes the table with the key (grant to
                 # DynamoDB).
@@ -167,7 +190,14 @@ class KeysStack(Stack):
                     principals=[tokenizer],
                     actions=["kms:GenerateMac"],
                     resources=["*"],
-                )
+                ),
+                # The eraser finds the index entry of a value by its MAC.
+                iam.PolicyStatement(
+                    sid="EraserMac",
+                    principals=[eraser],
+                    actions=["kms:GenerateMac"],
+                    resources=["*"],
+                ),
             ],
             key_spec=kms.KeySpec.HMAC_256,
             key_usage=kms.KeyUsage.GENERATE_VERIFY_MAC,

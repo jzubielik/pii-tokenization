@@ -5,7 +5,7 @@ import secrets
 import time
 import unicodedata
 from collections.abc import Callable
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 # 96 random bits in three 8-character groups: a run of hex digits can never reach the 11 digits
 # the fallback pattern [0-9]{11} matches, and no stretch of whole groups has 11 digits.
@@ -17,6 +17,7 @@ ATTEMPTS = 3
 # Both entries carry expiresAt, the table's TTL attribute (seconds since the epoch). The defaults
 # are the environment's (infra/retention.py); the tokenizer receives the configured ones.
 EXPIRES_AT = "expiresAt"
+PREVIOUS = "previous"
 VAULT_RETENTION = 30 * 86400
 REISSUE_WINDOW = 7 * 86400 + 28800
 PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
@@ -53,34 +54,46 @@ class TokenTaken(Exception):
     """The drawn token is already issued for another value."""
 
 
+class Entry(NamedTuple):
+    """An index entry: the token bound to it, its expiry (0 when it has none) and the earlier
+    tokens of the value that have not expired yet, each with its expiry."""
+
+    token: str
+    expires_at: int
+    previous: dict[str, int]
+
+
 class Store(Protocol):
-    def find(self, index: str) -> tuple[str, int] | None:
-        """The token bound to an index entry and the entry's expiry (0 when it has none)."""
+    def find(self, index: str) -> Entry | None: ...
 
     def add(
         self, index: str, token: str, kind: str, value: str, expires_at: int,
-        replacing: str | None = None,
+        replacing: str | None = None, previous: dict[str, int] | None = None,
     ) -> bool:  # fmt: skip
         """Binds the index entry to a new token holding the value, both or neither, to expire at
-        expires_at. The index entry must be unbound, or still bound to replacing: False
-        otherwise. TokenTaken when the token is."""
+        expires_at, with the earlier tokens previous. The index entry must be unbound, or still
+        bound to replacing: False otherwise. TokenTaken when the token is."""
 
     def get_many(self, tokens: set[str], now: int) -> dict[str, str]:
         """The values of the tokens whose entries expire after now."""
+
+    def remove(self, keys: list[str]) -> int:
+        """Deletes the entries with these keys, all or none; their number."""
 
 
 class MemoryStore:
     def __init__(self) -> None:
         # token: (kind, value, expires_at); index: ("ref", token, expires_at)
         self.items: dict[str, tuple[str, str, int]] = {}
+        self.previous: dict[str, dict[str, int]] = {}
 
-    def find(self, index: str) -> tuple[str, int] | None:
+    def find(self, index: str) -> Entry | None:
         found = self.items.get(index)
-        return (found[1], found[2]) if found else None
+        return Entry(found[1], found[2], self.previous.get(index, {})) if found else None
 
     def add(
         self, index: str, token: str, kind: str, value: str, expires_at: int,
-        replacing: str | None = None,
+        replacing: str | None = None, previous: dict[str, int] | None = None,
     ) -> bool:  # fmt: skip
         if index in self.items and (replacing is None or self.items[index][1] != replacing):
             return False
@@ -88,7 +101,14 @@ class MemoryStore:
             raise TokenTaken(token)
         self.items[token] = (kind, value, expires_at)
         self.items[index] = ("ref", token, expires_at)
+        self.previous[index] = dict(previous or {})
         return True
+
+    def remove(self, keys: list[str]) -> int:
+        for key in keys:
+            self.items.pop(key, None)
+            self.previous.pop(key, None)
+        return len(keys)
 
     def get_many(self, tokens: set[str], now: int) -> dict[str, str]:
         return {
@@ -107,14 +127,17 @@ class DynamoStore:
         self.table = resource.Table(table_name)
         self.table_name = table_name
 
-    def find(self, index: str) -> tuple[str, int] | None:
+    def find(self, index: str) -> Entry | None:
         # Consistent: an index entry written by a concurrent call a moment ago is found.
         item = self.table.get_item(Key={"token": index}, ConsistentRead=True).get("Item")
-        return (item["ref"], int(item.get(EXPIRES_AT, 0))) if item else None
+        if not item:
+            return None
+        previous = {t: int(e) for t, e in item.get(PREVIOUS, {}).items()}
+        return Entry(item["ref"], int(item.get(EXPIRES_AT, 0)), previous)
 
     def add(
         self, index: str, token: str, kind: str, value: str, expires_at: int,
-        replacing: str | None = None,
+        replacing: str | None = None, previous: dict[str, int] | None = None,
     ) -> bool:  # fmt: skip
         def put(item: dict[str, str], replaces: str | None = None) -> dict:
             put = {
@@ -130,12 +153,14 @@ class DynamoStore:
                 put["ExpressionAttributeValues"] = {":old": {"S": replaces}}
             return {"Put": put}
 
+        index_put = put({"token": index, "ref": token}, replacing)
+        if previous:
+            index_put["Put"]["Item"][PREVIOUS] = {
+                "M": {t: {"N": str(e)} for t, e in previous.items()}
+            }
         try:
             self.client.transact_write_items(
-                TransactItems=[
-                    put({"token": token, "kind": kind, "value": value}),
-                    put({"token": index, "ref": token}, replacing),
-                ]
+                TransactItems=[put({"token": token, "kind": kind, "value": value}), index_put]
             )
         except self.client.exceptions.TransactionCanceledException as cancelled:
             codes = [r.get("Code") for r in cancelled.response.get("CancellationReasons", [])]
@@ -160,8 +185,34 @@ class DynamoStore:
                 request = response.get("UnprocessedKeys") or {}
         return found
 
+    def remove(self, keys: list[str]) -> int:
+        # Each Delete of a transaction is authorized as a DeleteItem on its own key.
+        self.client.transact_write_items(
+            TransactItems=[
+                {"Delete": {"TableName": self.table_name, "Key": {"token": {"S": key}}}}
+                for key in keys
+            ]
+        )
+        return len(keys)
+
 
 Mac = Callable[[bytes], bytes]
+
+
+def index_of(mac: Mac, kind: str, value: str) -> str:
+    """The key of the index entry of a value: the MAC of its kind and normalized form."""
+    return INDEX + mac(f"{kind}:{normalize(kind, value)}".encode()).hex()
+
+
+def erase(mac: Mac, store: Store, kind: str, value: str) -> int:
+    """Deletes every entry that holds the value of the kind: its index entry, the token bound
+    to it and the earlier tokens the index lists. Reads no value. The number of entries deleted;
+    0 when the vault holds no entry for the value."""
+    index = index_of(mac, kind, value)
+    found = store.find(index)
+    if not found:
+        return 0
+    return store.remove([index, found.token, *found.previous])
 
 
 def local_mac(key: bytes) -> Mac:
@@ -202,21 +253,32 @@ class Vault:
         A token is returned only while more than the reissue window is left, the time a Memory
         event written now can still hold it; otherwise a new token replaces it in the index, and
         the old one restores until it expires."""
-        index = INDEX + self._mac(f"{kind}:{normalize(kind, value)}".encode()).hex()
+        index = self.index(kind, value)
         for _ in range(ATTEMPTS):
             now = int(self._now())
             found = self.store.find(index)
-            if found and found[1] - now > self.reissue_window:
-                return found[0]
+            if found and found.expires_at - now > self.reissue_window:
+                return found.token
             digits = secrets.token_hex(12)
             token = f"{kind}_{digits[:8]}-{digits[8:16]}-{digits[16:]}"
-            replacing = found[0] if found else None
+            # The index entry lists the earlier tokens that still live, so an erasure finds
+            # every entry that holds the value.
+            previous = {}
+            if found:
+                previous = {t: e for t, e in found.previous.items() if e > now}
+                if found.expires_at > now:
+                    previous[found.token] = found.expires_at
+            expires_at = now + self.retention
+            replacing = found.token if found else None
             try:
-                if self.store.add(index, token, kind, value, now + self.retention, replacing):
+                if self.store.add(index, token, kind, value, expires_at, replacing, previous):
                     return token
             except TokenTaken:
                 continue
         raise RuntimeError("no token could be issued")
+
+    def index(self, kind: str, value: str) -> str:
+        return index_of(self._mac, kind, value)
 
     def detokenize(self, text: str) -> str:
         """Replace tokens with their values; a token absent from the store, or expired, stays

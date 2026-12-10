@@ -48,11 +48,12 @@ def exit_code(plain: list[str], with_body: int) -> int:
     return 1 if plain or with_body else 0
 
 
-def role_session(session, account: str, env: str, name: str):
+def role_session(
+    session, account: str, env: str, name: str, session_name: str = "verify-gateway-logs"
+):
+    """A session of pii-token-<env>-<name>; CloudTrail records session_name with it."""
     role = f"arn:aws:iam::{account}:role/{PREFIX}/{PREFIX}-{env}-{name}"
-    c = session.client("sts").assume_role(RoleArn=role, RoleSessionName="verify-gateway-logs")[
-        "Credentials"
-    ]
+    c = session.client("sts").assume_role(RoleArn=role, RoleSessionName=session_name)["Credentials"]
     return boto3.Session(
         aws_access_key_id=c["AccessKeyId"],
         aws_secret_access_key=c["SecretAccessKey"],

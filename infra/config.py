@@ -10,12 +10,14 @@ REQUIRED_GROUP = "adjusters"
 MODEL = "amazon.nova-micro-v1:0"
 PROBE_STREAM = "probe"
 CALLBACK_URL = "http://localhost:8976/callback"
-# The roles a person assumes to read an environment's logs, and the setting of local.mk that
-# names who may assume each (context readerPrincipals).
+# The roles a person assumes in an environment, and the setting of local.mk that names who may
+# assume each (context readerPrincipals): three read its logs, the eraser deletes a person's
+# entries from the vault (make erase).
 READER_PRINCIPALS = {
     "developer": "DEVELOPER_PRINCIPALS",
     "gw-operator": "GW_OPERATOR_PRINCIPALS",
     "auditor": "AUDITOR_PRINCIPALS",
+    "eraser": "ERASER_PRINCIPALS",
 }
 
 

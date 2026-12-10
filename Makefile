@@ -24,7 +24,8 @@ endif
 #   KEY_ADMIN_PRINCIPALS_<name> and PIPELINE_PRINCIPALS_<name>, in the prod release stage also
 #   BACKUP_ADMIN_PRINCIPALS_<name> and RESTORE_PRINCIPALS_<name> (make bootstrap), and the
 #   principals each reader role of an environment trusts, DEVELOPER_PRINCIPALS_<name>,
-#   GW_OPERATOR_PRINCIPALS_<name> and AUDITOR_PRINCIPALS_<name> (make deploy);
+#   GW_OPERATOR_PRINCIPALS_<name> and AUDITOR_PRINCIPALS_<name> (make deploy), and those the
+#   eraser role trusts, ERASER_PRINCIPALS_<name> (make deploy; make keys in the prod stage);
 # - environment <env>: ACCOUNT_<env> (an account name), LOGIN_SUFFIX_<env>, optional
 #   retention periods MEMORY_EXPIRY_DAYS_<env>, LOG_RETENTION_DAYS_<env>,
 #   VAULT_RETENTION_DAYS_<env>, RUNTIME_IDLE_SECONDS_<env>, RUNTIME_MAX_LIFETIME_SECONDS_<env>
@@ -36,7 +37,7 @@ ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFI
 	BACKUP_ADMIN_PROFILE RESTORE_PROFILE \
 	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
 	RESTORE_PRINCIPALS SEPARATION_PROFILES DEVELOPER_PRINCIPALS GW_OPERATOR_PRINCIPALS \
-	AUDITOR_PRINCIPALS
+	AUDITOR_PRINCIPALS ERASER_PRINCIPALS
 RETENTION_VARS := MEMORY_EXPIRY_DAYS LOG_RETENTION_DAYS VAULT_RETENTION_DAYS RUNTIME_IDLE_SECONDS \
 	RUNTIME_MAX_LIFETIME_SECONDS
 ENV_VARS := ACCOUNT LOGIN_SUFFIX $(RETENTION_VARS)
@@ -55,7 +56,7 @@ ACCOUNT_TARGETS := preflight bootstrap account-observability unbootstrap verify-
 # Environment targets a person runs, with the admin profile: they create users, read Memory,
 # logs, keys and roles, or search the whole account, none of which the pipeline may do. The
 # pipeline profile is the default only for deploy, destroy, import and smoke-interceptor.
-ADMIN_TARGETS := $(ACCOUNT_TARGETS) verify-destroyed import-plan users login refresh-login \
+ADMIN_TARGETS := $(ACCOUNT_TARGETS) verify-destroyed import-plan users erase login refresh-login \
 	run run-direct mcp verify-free-text verify-regex-engines verify-gateway-logs verify-client-id \
 	verify-policy-order verify-read-access verify-model-log verify-key verify-kms-deny \
 	verify-span-values probe-patterns observability whoami model-route
@@ -118,6 +119,7 @@ AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DO
 	-e 'DEVELOPER_PRINCIPALS=$(DEVELOPER_PRINCIPALS)' \
 	-e 'GW_OPERATOR_PRINCIPALS=$(GW_OPERATOR_PRINCIPALS)' \
 	-e 'AUDITOR_PRINCIPALS=$(AUDITOR_PRINCIPALS)' \
+	-e 'ERASER_PRINCIPALS=$(ERASER_PRINCIPALS)' -e KIND=$(KIND) \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
@@ -129,7 +131,7 @@ cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 
 # only pass the naming rules; a deploy passes REGION and the route found there.
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
 CHECK_READER := ["arn:aws:iam::000000000000:role/check"]
-CHECK_READERS := {"developer":$(CHECK_READER),"gw-operator":$(CHECK_READER),"auditor":$(CHECK_READER)}
+CHECK_READERS := {"developer":$(CHECK_READER),"gw-operator":$(CHECK_READER),"auditor":$(CHECK_READER),"eraser":$(CHECK_READER)}
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),test) \
 	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 # The prod release stage has its own key policies and the Backup stack: checked as well.
@@ -137,7 +139,7 @@ CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,0000000
 	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 
 .PHONY: image lock check secrets lint test flow synth checkov package regex-ref whoami model-route verify-role-separation \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -340,6 +342,12 @@ restore:
 users:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.users
+
+# Deletes every vault entry of one value of KIND, as pii-token-<env>-eraser (scripts/erase.py):
+# the value is typed without echo, or piped on standard input; never on the command line.
+erase:
+	$(require_env)
+	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.erase
 
 # Browser login of USER with PKCE (scripts/auth.py). Runs on the host, not in Docker: the
 # browser and the listener on localhost:8976 must be on the same machine; standard library

@@ -156,7 +156,7 @@ Resources:
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/pii-token-*-gateway-*
           - Sid: Vault
             Effect: Allow
-            Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem]
+            Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:DeleteItem]
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
           - Sid: DataKeys
             # The keys of the environments (infra/stacks/encryption.py); each role's own policy
@@ -263,19 +263,21 @@ Resources:
                 Effect: Allow
                 Action: [kms:ListKeys, kms:ListAliases]
                 Resource: "*"
-              - Sid: InterceptorRoles
-                # The two roles the Keys stack creates, of the tokenizer and restorer functions:
-                # no policies (the Vault stack attaches them), the account's boundary. Lifecycle
-                # by name; IAM checks role/<name> for a role that does not exist yet.
+              - Sid: VaultRoles
+                # The three roles the Keys stack creates, named by the key policies: the
+                # tokenizer and restorer functions' and the eraser's. No policies (the Vault stack
+                # attaches them), the account's boundary. Lifecycle by name; IAM checks
+                # role/<name> for a role that does not exist yet.
                 Effect: Allow
                 Action: iam:CreateRole
                 Resource:
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-tokenizer
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-restorer
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-eraser
                 Condition:
                   StringEquals:
                     iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary
-              - Sid: InterceptorRolesLifecycle
+              - Sid: VaultRolesLifecycle
                 # TagRole requests carry no iam:PermissionsBoundary: it cannot share the
                 # CreateRole condition (AccessDenied 2026-12-08). These grant no permission.
                 Effect: Allow
@@ -286,6 +288,16 @@ Resources:
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token-*-tokenizer
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-restorer
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token-*-restorer
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-eraser
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token-*-eraser
+              - Sid: EraserTrust
+                # Who may erase is the eraser role's trust (ERASER_PRINCIPALS_<account>): it
+                # changes with make keys, as the key policies do.
+                Effect: Allow
+                Action: iam:UpdateAssumeRolePolicy
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-eraser
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token-*-eraser
 
   PipelinePolicy:
     # The one policy of both pipeline roles: a person deploys with exactly what the pipeline has.

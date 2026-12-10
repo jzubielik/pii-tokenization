@@ -1,7 +1,13 @@
 import pytest
 
 from infra.naming import names
-from scripts.keys import approved, destroyed_keys, require_key_admin, require_prod
+from scripts.keys import (
+    approved,
+    destroyed_keys,
+    principals_for,
+    require_key_admin,
+    require_prod,
+)
 
 
 def test_only_the_key_administrator_deploys_the_keys():
@@ -19,6 +25,18 @@ def test_make_keys_is_for_the_prod_release_stage():
     require_prod(names("prod", "111122223333", "us-east-2", "abcdef12", "prod"))
     with pytest.raises(SystemExit, match="make deploy"):
         require_prod(names("prod", "111122223333", "us-east-2", "abcdef12", "test"))
+
+
+def test_the_keys_stack_is_synthesized_with_the_erasers_own_principals():
+    n = names("prod", "111122223333", "us-east-2", "abcdef12", "prod")
+    eraser = "arn:aws:iam::111122223333:role/team/privacy"
+    found = principals_for(n, "Keys", {"ERASER_PRINCIPALS": eraser})
+    assert found["eraser"] == [eraser]
+    assert found["auditor"] == ["arn:aws:iam::111122223333:role/unused"]
+    # The Backup stack has no eraser role: a placeholder is enough.
+    assert principals_for(n, "Backup", {})["eraser"] == ["arn:aws:iam::111122223333:role/unused"]
+    with pytest.raises(SystemExit, match="ERASER_PRINCIPALS"):
+        principals_for(n, "Keys", {})
 
 
 CHANGE = [{"ResourceChange": {"Action": "Add", "ResourceType": "AWS::KMS::Key",

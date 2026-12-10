@@ -226,6 +226,24 @@ def test_the_tokenizer_reads_only_the_index_and_the_restorer_only_tokens(app):
     }
 
 
+def test_the_eraser_finds_by_the_index_and_deletes_but_reads_no_value(app):
+    t = template(app, "PiiToken-test-Vault")
+    eraser = vault_statements(statements(t, "pii-token-test-eraser"))
+    (find,) = [s for s in eraser if "dynamodb:GetItem" in actions([s])]
+    assert actions([find]) == {"dynamodb:GetItem"}
+    assert find["Condition"] == {
+        "ForAllValues:StringLike": {"dynamodb:LeadingKeys": "mac:*"},
+        "Null": {"dynamodb:LeadingKeys": "false"},
+    }
+    (delete,) = [s for s in eraser if s is not find]
+    # One transaction deletes the index entry and every token of the value.
+    assert actions([delete]) == {"dynamodb:DeleteItem"}
+    assert actions(statements(t, "pii-token-test-eraser")) == {
+        "dynamodb:GetItem",
+        "dynamodb:DeleteItem",
+    }
+
+
 def imported_from_keys(value: dict, construct_id: str) -> bool:
     name = value["Fn::ImportValue"]
     return name.startswith("PiiToken-test-Keys:") and construct_id in name

@@ -145,6 +145,20 @@ class VaultStack(Stack):
                 conditions={"ForAllValues:StringNotLike": index, **present},
             )
         )
+        # make erase: the index entry of a value, then one transaction deletes it and every
+        # token it lists; each Delete is authorized as a DeleteItem. No read of a token entry,
+        # so the eraser never sees a value.
+        eraser = self._keys_role("EraserRole", "eraser")
+        eraser.add_to_principal_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:GetItem"],
+                resources=[self.table.table_arn],
+                conditions={"ForAllValues:StringLike": index, **present},
+            )
+        )
+        eraser.add_to_principal_policy(
+            iam.PolicyStatement(actions=["dynamodb:DeleteItem"], resources=[self.table.table_arn])
+        )
 
         self.tools = self._function(
             "Tools",

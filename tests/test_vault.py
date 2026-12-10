@@ -10,6 +10,7 @@ from piitoken.vault import (
     MemoryStore,
     TokenTaken,
     Vault,
+    erase,
     kms_mac,
     local_mac,
     token_kind,
@@ -122,9 +123,10 @@ def test_both_entries_are_written_with_the_expiry_of_the_retention():
     vault = timed(clock=clock)
     token = vault.tokenize("NAME", "Jane Doe")
     assert {entry[2] for entry in vault.store.items.values()} == {clock.now + RETENTION}
-    assert vault.store.find(next(k for k in vault.store.items if k != token)) == (
+    assert vault.store.find(vault.index("NAME", "Jane Doe")) == (
         token,
         clock.now + RETENTION,
+        {},
     )
 
 
@@ -151,6 +153,33 @@ def test_a_token_with_less_than_the_window_left_is_reissued_and_the_old_one_live
     assert vault.detokenize(f"{old} {new}") == f"{old} Jane Doe"
 
 
+def test_the_index_entry_keeps_the_earlier_tokens_that_still_live():
+    clock = Clock()
+    vault = timed(clock=clock)
+    vault.tokenize("NAME", "Jane Doe")
+    clock.now += RETENTION - WINDOW
+    second = vault.tokenize("NAME", "Jane Doe")
+    clock.now += RETENTION - WINDOW
+    third = vault.tokenize("NAME", "Jane Doe")
+    entry = vault.store.find(vault.index("NAME", "Jane Doe"))
+    # first expired before the second reissue: no longer listed.
+    assert entry.token == third and set(entry.previous) == {second}
+
+
+def test_erasing_a_value_removes_every_token_of_it_and_its_index_entry():
+    clock = Clock()
+    vault = timed(clock=clock)
+    first = vault.tokenize("NAME", "Jane Doe")
+    clock.now += RETENTION - WINDOW
+    second = vault.tokenize("NAME", "Jane Doe")
+    other = vault.tokenize("NAME", "John Roe")
+    # Any spelling the normalization joins finds the entries.
+    assert erase(local_mac(KEY), vault.store, "NAME", "JANE  DOE") == 3
+    assert vault.detokenize(f"{first} {second} {other}") == f"{first} {second} John Roe"
+    assert len(vault.store.items) == 2
+    assert erase(local_mac(KEY), vault.store, "NAME", "Jane Doe") == 0
+
+
 def test_an_expired_entry_is_neither_restored_nor_found_before_ttl_removes_it():
     """TTL deletes an expired item within days; until then it can still be read."""
     clock = Clock()
@@ -167,6 +196,7 @@ def test_an_entry_without_an_expiry_counts_as_expired():
     index = INDEX + local_mac(KEY)(b"NAME:jane doe").hex()
     store.items["NAME_00000000-00000000-00000000"] = ("NAME", "Jane Doe", 0)
     store.items[index] = ("ref", "NAME_00000000-00000000-00000000", 0)
+    store.previous[index] = {}
     assert vault.detokenize("NAME_00000000-00000000-00000000") == "NAME_00000000-00000000-00000000"
     assert vault.tokenize("NAME", "Jane Doe") != "NAME_00000000-00000000-00000000"
 
@@ -177,12 +207,12 @@ def test_a_reissue_that_another_call_made_meanwhile_returns_its_token():
 
         raced = False
 
-        def add(self, index, token, kind, value, expires_at, replacing=None):
+        def add(self, index, token, kind, value, expires_at, replacing=None, previous=None):
             if replacing and not self.raced:
                 self.raced = True
                 super().add(index, "NAME_aaaaaaaa-bbbbbbbb-cccccccc", kind, value, expires_at,
-                            replacing)  # fmt: skip
-            return super().add(index, token, kind, value, expires_at, replacing)
+                            replacing, previous)  # fmt: skip
+            return super().add(index, token, kind, value, expires_at, replacing, previous)
 
     clock = Clock()
     vault = timed(Racing(), clock)
@@ -226,7 +256,7 @@ def test_a_value_bound_meanwhile_by_another_call_gets_that_token():
 
 def test_a_store_that_always_refuses_stops_the_tokenization(monkeypatch):
     class Full(MemoryStore):
-        def add(self, index, token, kind, value, expires_at, replacing=None):
+        def add(self, index, token, kind, value, expires_at, replacing=None, previous=None):
             raise TokenTaken(token)
 
     with pytest.raises(RuntimeError):
@@ -276,16 +306,26 @@ class FakeClient:
         old = put.get("ExpressionAttributeValues", {}).get(":old")
         return found is None or (old is not None and found.get("ref") == old["S"])
 
+    @staticmethod
+    def plain(value: dict):
+        if "S" in value:
+            return value["S"]
+        if "N" in value:
+            return int(value["N"])
+        return {k: FakeClient.plain(v) for k, v in value["M"].items()}
+
     def transact_write_items(self, TransactItems):
         self.requests.append(TransactItems)
+        if all("Delete" in t for t in TransactItems):
+            for t in TransactItems:
+                self.items.pop(t["Delete"]["Key"]["token"]["S"], None)
+            return
         puts = [t["Put"] for t in TransactItems]
         codes = ["None" if self.allowed(p) else "ConditionalCheckFailed" for p in puts]
         if "ConditionalCheckFailed" in codes:
             raise Cancelled(codes)
         for p in puts:
-            self.items[p["Item"]["token"]["S"]] = {
-                k: v["S"] if "S" in v else int(v["N"]) for k, v in p["Item"].items()
-            }
+            self.items[p["Item"]["token"]["S"]] = {k: self.plain(v) for k, v in p["Item"].items()}
 
 
 class FakeTable:
@@ -355,20 +395,31 @@ def test_dynamo_store_tells_a_taken_token_from_a_bound_value():
     with pytest.raises(TokenTaken):
         store.add("mac:2", "NAME_a", "NAME", "John Roe", 2_000_000_000)
     assert store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000_000_000) is False
-    assert store.find("mac:1") == ("NAME_a", 2_000_000_000)
+    assert store.find("mac:1") == ("NAME_a", 2_000_000_000, {})
 
 
 def test_dynamo_store_replaces_an_index_entry_only_while_it_holds_the_old_token():
     resource = FakeResource()
     store = DynamoStore(resource, "vault")
     store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 1_000)
-    assert store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000, replacing="NAME_c") is False
-    assert store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000, replacing="NAME_a") is True
+    earlier = {"NAME_a": 1_000}
+    assert store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000, "NAME_c", earlier) is False
+    assert store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000, "NAME_a", earlier) is True
     index = resource.client.requests[-1][1]["Put"]
     assert index["ConditionExpression"] == "attribute_not_exists(#k) OR #r = :old"
     assert index["ExpressionAttributeValues"] == {":old": {"S": "NAME_a"}}
-    assert store.find("mac:1") == ("NAME_b", 2_000)
+    assert index["Item"]["previous"] == {"M": {"NAME_a": {"N": "1000"}}}
+    assert store.find("mac:1") == ("NAME_b", 2_000, {"NAME_a": 1_000})
     assert store.get_many({"NAME_a", "NAME_b"}, 1_500) == {"NAME_b": "Jane Doe"}
+
+
+def test_dynamo_store_removes_the_entries_in_one_transaction():
+    resource = FakeResource()
+    store = DynamoStore(resource, "vault")
+    store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000)
+    assert store.remove(["mac:1", "NAME_a"]) == 2
+    assert resource.items == {}
+    assert [list(t) for t in resource.client.requests[-1]] == [["Delete"], ["Delete"]]
 
 
 def test_dynamo_store_passes_on_other_cancellations():

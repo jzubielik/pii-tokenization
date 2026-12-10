@@ -41,11 +41,12 @@ def principals(statement: dict) -> str:
 
 
 @pytest.mark.parametrize("env", ["pr-1", "dev", "prod"])
-def test_three_keys_and_the_two_interceptor_roles_without_permissions(test_context, env):
+def test_three_keys_and_the_three_vault_roles_without_permissions(test_context, env):
     t = keys_template(test_context, env)
     assert len(resources(t, "AWS::KMS::Key")) == 3
     roles = resources(t, "AWS::IAM::Role").values()
     assert sorted(r["Properties"]["RoleName"] for r in roles) == [
+        f"pii-token-{env}-eraser",
         f"pii-token-{env}-restorer",
         f"pii-token-{env}-tokenizer",
     ]
@@ -90,13 +91,27 @@ def test_prod_stage_denies_key_management_to_all_but_the_key_administrator(test_
 
 
 @pytest.mark.parametrize("env", ["pr-1", "dev", "prod"])
-def test_hmac_key_used_only_by_the_tokenizer(test_context, env):
+def test_hmac_key_used_only_by_the_tokenizer_and_the_eraser(test_context, env):
     found = statements(key(keys_template(test_context, env), "HmacKey"))
     users = {sid for sid, s in found.items() if "kms:GenerateMac" in json.dumps(s["Action"])}
-    assert users == {"TokenizerMac"}
+    assert users == {"TokenizerMac", "EraserMac"}
     assert '"TokenizerRole' in principals(found["TokenizerMac"])
+    assert '"EraserRole' in principals(found["EraserMac"])
+    assert found["EraserMac"]["Action"] == "kms:GenerateMac"
     assert "RestorerRole" not in json.dumps(found)
     assert_account_reads_only_the_state(found)
+
+
+@pytest.mark.parametrize("env", ["pr-1", "prod"])
+def test_the_eraser_is_assumed_only_by_its_own_principals(test_context, env):
+    t = keys_template(test_context, env)
+    (eraser,) = [r for r in resources(t, "AWS::IAM::Role").values()
+                 if r["Properties"]["RoleName"].endswith("-eraser")]  # fmt: skip
+    (trust,) = eraser["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+    assert trust["Condition"] == {
+        "ArnLike": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/team/privacy"]}
+    }
+    assert ":root" in json.dumps(trust["Principal"])
 
 
 def assert_account_reads_only_the_state(found: dict) -> None:
@@ -112,7 +127,7 @@ def test_vault_key_does_not_delegate_to_the_account(test_context, env):
     found = statements(key(keys_template(test_context, env), "VaultKey"))
     assert_account_reads_only_the_state(found)
     via = {"kms:ViaService": "dynamodb.us-east-2.amazonaws.com"}
-    for role in ("Tokenizer", "Restorer"):
+    for role in ("Tokenizer", "Restorer", "Eraser"):
         through = found[f"{role}ThroughDynamoDB"]
         assert through["Condition"]["StringEquals"] == via
         assert f'"{role}Role' in principals(through)

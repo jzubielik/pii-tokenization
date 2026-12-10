@@ -33,6 +33,9 @@ PIPELINE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.
 DEVELOPER_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeveloperPermissionSet>_????????????????
 GW_OPERATOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<OperatorPermissionSet>_????????????????
 AUDITOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AuditorPermissionSet>_????????????????
+# Who may assume pii-token-<env>-eraser and delete a person's vault entries (make erase, run with
+# PROFILE= of one of them). Read by make deploy, and by make keys in the prod release stage.
+ERASER_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PrivacyPermissionSet>_????????????????
 # For make verify-role-separation: the profiles of the identities to try against every account
 # role, separated by spaces: one for each person who holds a role, and the account
 # administrator's. Each must be let in exactly where the settings above name it.

@@ -106,7 +106,8 @@ def build(context: dict | None = None) -> App:
             "n": n,
         }
 
-    keys = KeysStack(app, n.stack("Keys"), **common())
+    principals = reader_principals(app, n.account)
+    keys = KeysStack(app, n.stack("Keys"), **common(), eraser_principals=principals["eraser"])
     masking = MaskingStack(
         app,
         n.stack("Masking"),
@@ -163,7 +164,7 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=guardrail_version,
         model_route=model_route(app),
-        reader_principals=reader_principals(app, n.account),
+        reader_principals=principals,
         key=masking.key,
         memory_key_arn=keys.memory_key.key_arn,
         alerts=masking.alerts,

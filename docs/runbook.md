@@ -92,6 +92,7 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `DEVELOPER_PRINCIPALS_<name>` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
 | `GW_OPERATOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
 | `AUDITOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
+| `ERASER_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 12.1), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
 | `SEPARATION_PROFILES_<name>` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,

@@ -647,15 +647,33 @@ def test_key_admin_deploys_key_stacks_and_reads_no_data():
         for st in p["PolicyDocument"]["Statement"]
     }
     assert statements["KeyStacks"]["Resource"].endswith(":stack/PiiToken-*-Keys/*")
-    created = statements["InterceptorRoles"]
+    created = statements["VaultRoles"]
     boundary = created["Condition"]["StringEquals"]["iam:PermissionsBoundary"]
     assert boundary.endswith(f":policy/{BOUNDARY_POLICY}")
     assert [r.rsplit("/", 1)[1] for r in created["Resource"]] == [
         "pii-token-*-tokenizer",
         "pii-token-*-restorer",
+        "pii-token-*-eraser",
     ]
-    lifecycle = statements["InterceptorRolesLifecycle"]["Resource"]
-    assert sorted(r.rsplit("-", 1)[1] for r in lifecycle) == ["restorer"] * 2 + ["tokenizer"] * 2
+    lifecycle = statements["VaultRolesLifecycle"]["Resource"]
+    assert sorted(r.rsplit("-", 1)[1] for r in lifecycle) == (
+        ["eraser"] * 2 + ["restorer"] * 2 + ["tokenizer"] * 2
+    )
+    # Who may erase is the eraser role's trust: the key administrator changes it.
+    trust = statements["EraserTrust"]
+    assert trust["Action"] == "iam:UpdateAssumeRolePolicy"
+    assert [r.rsplit("/", 1)[1] for r in trust["Resource"]] == ["pii-token-*-eraser"] * 2
+
+
+def test_the_boundary_lets_a_role_delete_vault_entries():
+    doc = policies_of(account_resources())[BOUNDARY_POLICY]
+    (vault,) = [s for s in doc["Statement"] if s.get("Sid") == "Vault"]
+    assert set(vault["Action"]) == {
+        "dynamodb:PutItem",
+        "dynamodb:GetItem",
+        "dynamodb:BatchGetItem",
+        "dynamodb:DeleteItem",
+    }
 
 
 def pipeline_conditional() -> list:

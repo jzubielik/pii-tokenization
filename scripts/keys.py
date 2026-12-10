@@ -33,6 +33,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import WaiterError
 
+from infra.bootstrap_template import role_principals
 from infra.config import READER_PRINCIPALS
 from infra.naming import KEY_ADMIN_ROLE, PROJECT, STACK_PARTS
 from scripts.deploy import (
@@ -69,11 +70,26 @@ def require_prod(n) -> None:
                          f"deploys its Keys stack; make keys is for prod")  # fmt: skip
 
 
+def principals_for(n, part: str, environ) -> dict[str, list[str]]:
+    """The principals of the people's roles for the synthesis of one stack: placeholders for the
+    log readers, which neither the Keys nor the Backup stack uses; the eraser's own for the Keys
+    stack, whose eraser role trusts them (ERASER_PRINCIPALS_<account>)."""
+    found = {role: [f"arn:aws:iam::{n.account}:role/unused"] for role in READER_PRINCIPALS}
+    if part == "Keys":
+        try:
+            found["eraser"] = role_principals(
+                "ERASER_PRINCIPALS", environ.get("ERASER_PRINCIPALS", ""), n.account
+            )
+        except ValueError as e:
+            raise SystemExit(f"{e} (local.mk); nothing done") from None
+    return found
+
+
 def stack_template(n, part: str) -> str:
-    """The template of one stack, synthesized with placeholder model route, guardrail version
-    and reader principals: neither the Keys nor the Backup stack uses them, and their
-    administrators have no Bedrock permissions to find the real route."""
-    readers = {role: [f"arn:aws:iam::{n.account}:role/unused"] for role in READER_PRINCIPALS}
+    """The template of one stack, synthesized with placeholder model route and guardrail version:
+    neither the Keys nor the Backup stack uses them, and their administrators have no Bedrock
+    permissions to find the real route."""
+    readers = principals_for(n, part, os.environ)
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",

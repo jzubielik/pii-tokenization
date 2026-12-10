@@ -20,6 +20,7 @@ TEST_CONTEXT = {
                 "arn:aws:iam::123456789012:role/team/auditor",
                 "arn:aws:iam::123456789012:user/audit",
             ],
+            "eraser": ["arn:aws:iam::123456789012:role/team/privacy"],
         }
     ),
     "modelRoute": json.dumps(
