@@ -89,6 +89,12 @@ def from_context(get) -> Retention:
     return Retention(**given)
 
 
+def from_environ(environ) -> Retention:
+    """The periods set for the environment in local.mk, for the scripts that act outside CDK."""
+    setting = {CONTEXT[name]: SETTINGS[name] for name in CONTEXT}
+    return from_context(lambda key: environ.get(setting[key]))
+
+
 def retention_context(environ) -> list[str]:
     """The context arguments for the periods set for the environment (make deploy)."""
     args = []

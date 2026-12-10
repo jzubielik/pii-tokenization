@@ -31,6 +31,7 @@ another identity.
 | Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE_<account>` | deployment of the `Keys` stack of a `prod` environment; removal of the keys of any environment (`make keys-destroy`) | access to data; cryptographic use of keys |
 | Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE_<account>` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
 | Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE_<account>` | start of a restore job of the vault table | management of backups, keys and stacks |
+| Eraser, `pii-token-<env>-eraser` (person appointed by the data controller) | `PROFILE=` of a principal in `ERASER_PRINCIPALS_<account>` | deletion of the vault entries of one value (`make erase`, section 18.2) | reading a value or a token entry; any other change |
 
 The backup administrator and the restore operator exist on an account in the `prod` release
 stage only.
@@ -52,6 +53,7 @@ on the command line overrides the selection.
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
 | `RESTORE_PROFILE_<account>` | `restore` |
 | `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `verify-role-separation`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `whoami`, `model-route` |
+| `PROFILE=<profile>` of the person who erases | `erase`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS_<account>` names it |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
 keys or roles, or search the entire account. The pipeline is not permitted to perform these
@@ -92,7 +94,7 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `DEVELOPER_PRINCIPALS_<name>` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
 | `GW_OPERATOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
 | `AUDITOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
-| `ERASER_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 12.1), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
+| `ERASER_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
 | `SEPARATION_PROFILES_<name>` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,
@@ -275,7 +277,10 @@ states that the duties are not separated. The result is written to
 **Purpose:** create or update an environment.
 
 **Prerequisites:** section 5 completed; on an account in the `prod` release stage, an active
-session of the key administrator.
+session of the key administrator. A commit that changes `infra/bootstrap/` requires
+`make bootstrap ACCOUNT=<name>` before the deployment, because the deployment checks only that
+the bootstrap exists, not its version. The permissions of new roles, such as
+`pii-token-<env>-eraser`, are bounded by the permissions boundary of the bootstrap.
 
 | Account release stage | Step | Command | Executed by |
 | --- | --- | --- | --- |
@@ -293,8 +298,8 @@ session of the key administrator.
    `Gateway` and `Agent`, each through a change set. A change set that would replace or remove
    a data resource (a key, the vault table, the user pool or its group, Memory) stops the
    deployment; no change is applied.
-4. Creates the agent's log group with the project key, a retention of one day and a data
-   protection policy, before the agent's first invocation.
+4. Creates the agent's log group with the project key, the retention of
+   `LOG_RETENTION_DAYS_<env>` and a data protection policy, before the agent's first invocation.
 5. After a full deployment, retains the three most recent guardrail versions and deletes older
    versions. Bedrock permits at most 20 versions per guardrail.
 
@@ -763,7 +768,8 @@ Source: AWS Backup Developer Guide, "AWS Backup Vault Lock".
 **Purpose:** grant a new function access to a data key on an account in the `prod` release
 stage.
 
-Only the two interceptor functions use the vault key, and only the tokenizer the HMAC key.
+Only the two interceptor functions and the eraser (section 18.2) use the vault key, and only the
+tokenizer and the eraser the HMAC key.
 Granting another function access to a key
 changes the set of principals able to read personal data and therefore requires the key
 administrator's approval.
@@ -821,7 +827,7 @@ the next `make deploy`.
 | The execution role can list resource names account-wide (user pool domains, log groups, log deliveries, scalable targets). | These list and describe actions support no resource restriction in IAM. | Names and configuration only; no data and no change. |
 | The pipeline can invoke the interceptor functions of pull request environments directly, bypassing the gateways' authorization. | Vault values of pull request environments can be restored by the pipeline through the restorer. The functions do not check the signature of the caller's token, which the gateways' authorizers check, so a direct invocation can state any groups; the smoke test does so with an unsigned token (`scripts/caller.py`). | Pull request environments contain synthetic data only and are deleted with the pull request. The interceptor functions of any other environment cannot be invoked by the pipeline. Post-deployment checks of `prod` are performed through the gateways by an operator. |
 | The tokenizer's role can write any entry of the vault. | One transaction writes a token entry and its index entry, and DynamoDB authorizes each item as a `PutItem`, so the role's `PutItem` cannot be limited to one kind of key. The code writes each entry with `attribute_not_exists`, but code running with the role could overwrite a token entry and make that token restore another value. | The role cannot read a value (`GetItem` on index entries only) and is used by the tokenizer function only; a replaced token entry can be recovered from the table's point-in-time recovery (ADR 0002). |
-| The two gateways have not yet run on an account. | One policy engine associated with two gateways, the authorizer of each gateway, a `RESPONSE` interceptor configuration without request headers and the `dynamodb:LeadingKeys` conditions of the two interceptor roles follow the documentation and the resource schemas only. | The next deployment measures them: `make smoke-interceptor` (the restorer reads what the tokenizer wrote), `make run`, `make verify-read-access` (each gateway refuses the token of the other side) and `make verify-key` (only the tokenizer computes MACs). |
+| The two gateways have not yet run on an account. | One policy engine associated with two gateways, the authorizer of each gateway, a `RESPONSE` interceptor configuration without request headers and the `dynamodb:LeadingKeys` conditions of the two interceptor roles follow the documentation and the resource schemas only. | The next deployment measures them: `make smoke-interceptor` (the restorer reads what the tokenizer wrote), `make run`, `make verify-read-access` (each gateway refuses the token of the other side) and `make verify-key` (only the tokenizer and the eraser compute MACs). |
 | The HMAC key cannot be rotated. | KMS provides no rotation for HMAC keys. A new key does not find the tokens already issued: until the index entries of the vault are rebuilt with the new key, a value seen before receives a second token. No command for the rebuild is provided. | Tokens are random and restoring them needs no MAC, so tokens already issued remain valid after a replacement of the key; only the index entries (`mac:` keys) change. |
 | The account administrator can bypass the separation of duties by modifying IAM. | For example, the administrator can add itself to the trust policy of `pii-token-key-admin`. | On production accounts in an AWS Organization, service control policies and IAM Identity Center assignments restrict the account administrator. This is outside the scope of the project. |
 | The CI workflow of the repository runs `make check` only. | No environment is deployed or removed by CI, and the account preparation creates no pipeline role for GitHub OIDC. `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and `make users` search or modify the entire account and are not suitable for a pipeline role. | Environments are deployed and removed by an operator with the pipeline's profile. |
@@ -830,7 +836,11 @@ the next `make deploy`.
 | The removal of recovery points at the end of their retention has not been exercised. | The exception for `pii-token-backup-service` in the vault access policy is unverified; a recovery point that AWS Backup cannot remove is marked `EXPIRED` and continues to be billed. | Check the vault for `EXPIRED` recovery points after the first retention period. |
 | The separation of the backup key from the vault key is verified in part. | The backup storage service uses the backup key for the recovery points; during a restore the vault key is also used once for a purpose that the logs do not identify. | None. A complete proof requires a restore with the vault key disabled. |
 | Backups are stored in the account of the environment. | An administrator of that account who changes IAM can reach both the table and its backups. | A separate backup account with a copy rule, and Vault Lock (section 13); both are outside the scope of the project. |
-| Tokens are the same in every session and for every user of an environment. | Logs, spans and Memory do not reveal a value, but they show that different conversations concern the same person. | None; the scope of a token is the environment. |
+| Tokens are the same in every session and for every user of an environment until the token is reissued. | Logs, spans and Memory do not reveal a value, but they show that different conversations concern the same person. A value seen regularly receives a new token every `VAULT_RETENTION_DAYS` minus the reissue window (section 18.1), so conversations further apart can refer to one person by different tokens. | None; the scope of a token is the environment. |
+| An erasure leaves the tokens of the value in Memory events and log entries. | The tokens can no longer be restored, but they remain until the retention of their store ends and still show that the conversations concerned one person. | The retention of Memory and of the log groups is short and set per environment (section 18.1). |
+| An erasure does not reach the recovery points or the point-in-time recovery of the vault table. | For up to 35 days a restore returns the erased entries. | Every erasure is recorded by the controller and repeated after a restore (section 18.2, step 3). |
+| Expired vault entries are deleted by DynamoDB within a few days, not at their expiry. | An expired entry with its plain value stays in the table until then. | The restorer ignores an expired entry, and the vault retention is set with this delay in mind. |
+| On an account in the `prod` release stage the key administrator decides who may erase. | The eraser role is created in the `Keys` stack, because a key policy can name only an existing role; its trust policy follows `ERASER_PRINCIPALS_<account>` at the time of `make keys`. | A change of the eraser principals is applied by the key administrator with `make keys` (section 14). |
 | Spellings of one value are joined only by letter case, spacing, Unicode composition and phone separators. | `Zoe` and `Zoë`, `jane.doe@` and `janedoe@`, `202 555 0143` and `+1 202 555 0143`, `St.` and `Street` receive separate tokens, so the model does not relate them. A token restores the spelling seen first, which can differ in letter case or spacing from the one the user wrote. | A deliberate choice: each further normalization can make two different values one token, which would restore another person's data (docs/adr/0001-random-tokens-with-a-mac-index.md). |
 | A value written against a letter or a digit comes back with a space. | A token is recognised only between word boundaries, so a token that would touch a letter, a digit or an underscore is set apart by a space (`Jan12345678903` becomes `Jan NATIONAL_ID_…`). The space remains when the token is restored. | The token stays recognisable: it is restored, kept out of the identifier search, and a second pass over the text changes nothing. |
 | Detection in free text is measured for English only. | Amazon Bedrock Guardrails lists further languages as optimized and supported for sensitive information filters, among them Polish; the recall of detection in those languages is not known. A question or a tool result in another language is processed in the same way, without a measured level of protection. | A deliberate limit of the project's scope. A language is measured by adding labeled samples with its `lang` to `tests/data/freetext.json`; the thresholds then apply to it separately (section 8.2). |
@@ -847,12 +857,12 @@ the next `make deploy`.
 | The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 | On an account in the `test` release stage the CloudFormation execution role can change the key policies. | A template deployed through that role can add a reader to a key policy; narrowing the role's KMS permissions does not protect against such a template. | Keys of production data are kept on an account in the `prod` release stage, where every key policy denies key management to all principals except `pii-token-key-admin` (section 4). |
 | The separation of duties holds only where the principal lists of the account roles differ. | One principal named in the lists of two roles holds both duties; the validation of `local.mk` does not detect it. | `make verify-role-separation` (section 5.1) reports every profile that can assume a role other than its own. |
-| The guardrail and KMS receive plain values. | `ApplyGuardrail` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer only (`make verify-key`). The guardrail is called by the tokenizer and, for the checks of section 8, by the `probe` role; the guardrail trace of the agent's model calls is disabled. |
-| Recovery points hold the plain values of the vault for 35 days. | On an account in the `prod` release stage every recovery point holds the rows of the vault table. | The recovery points are encrypted with the backup key; the backup administrator is denied restore and copy, and a restore is performed only by `pii-token-restore` (section 11). |
+| The guardrail and KMS receive plain values. | `ApplyGuardrail` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser for `make erase` only (`make verify-key`). The guardrail is called by the tokenizer and, for the checks of section 8, by the `probe` role; the guardrail trace of the agent's model calls is disabled. |
+| Recovery points hold the plain values of the vault for 35 days. | On an account in the `prod` release stage every recovery point holds the rows of the vault table, including entries erased or expired after the backup. | The recovery points are encrypted with the backup key; the backup administrator is denied restore and copy, and a restore is performed only by `pii-token-restore` (section 11). |
 | Personal data detected in the free text of a tool result is not returned to the user. | A name or a phone number in a claim description reaches the user as `{NAME}` or `{PHONE}`; the same values in the user's question become tokens and are restored in the answer. | A value that the user needs is returned by the tool in a field with a kind of its own (section 15). |
 | A result field in no list withholds the whole result of the tool. | A tool extended by a field returns no data until the field is classified. | `make test` fails when a field declared in `outputSchema` is not classified (section 15, step 4). |
 | Only data that passes through the gateways is protected. | Personal data stored earlier in other stores (object storage, databases, exports) is not tokenized by the interceptor. | Outside the scope of the project; such data requires its own discovery and masked copies. |
-| A Runtime session cannot be ended by the client. | Through the entry gateway with Policy in `ENFORCE` mode, the operation that stops a session is not a tool known to the policy engine, and the Runtime accepts no call that does not come through the entry gateway. | The session ends after five minutes without a request (`idle_runtime_session_timeout` in `infra/stacks/agent.py`); its resources are billed until then. |
+| A Runtime session cannot be ended by the client. | Through the entry gateway with Policy in `ENFORCE` mode, the operation that stops a session is not a tool known to the policy engine, and the Runtime accepts no call that does not come through the entry gateway. | The session ends after `RUNTIME_IDLE_SECONDS_<env>` without a request, five minutes by default (section 18.1); its resources are billed until then. |
 | `make users` prints the passwords of the test users in the terminal. | The password is random and permanent (no change is required at the first login); it is printed once and not stored, but remains in the terminal's scrollback. | The users exist for test environments only. In production, users sign in through the organisation's identity provider; this is outside the scope of the project. |
 | The caller chooses between the scripted model and the model, and the scripted model is the default. | A request without `mode` is answered by the scripted model (`lambdas/interceptor.py`), which exercises the tool calls, spans and Memory without a model invocation. | In production the scripted model is removed from the Runtime package and the interceptor accepts no `mode`. |
 | Memory is written and not read. | Every question and answer is recorded as a Memory event, but the agent answers each question without the history of the session. | A conversation over several turns reads the session's events before the model call; the events contain tokens only. |
@@ -865,7 +875,7 @@ the next `make deploy`.
 | The alerts topic has no subscription after a deployment. | Alarms and key changes of the environment are published to `pii-token-<env>-alerts` and reach no one until a subscription is confirmed. | The owner of the environment subscribes the people who respond and tests the delivery (section 8.1). |
 | Key changes are reported only from CloudTrail, and only for three operations. | Without a trail with logging enabled, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires; the project creates no trail. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | A trail of the account or of the organisation, outside the scope of the project. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |
 | The rule and the topic are managed by the pipeline. | The CloudFormation execution role can change or remove the rule, the topic and the project key's statements for them, and such a change raises no alert. On an account in the `test` release stage the same role also manages the data keys. | In the `prod` release stage the principal that manages the keys, `pii-token-key-admin`, cannot change the rule, and the pipeline cannot change the keys. Changes of the rule are recorded in CloudTrail (`PutRule`, `DeleteRule`, `RemoveTargets`). |
-| The log groups of the project retain entries for one day. | Events older than one day cannot be investigated. | In production the retention follows the audit requirements of the organisation; the key and the data protection policy of each group stay the same. |
+| The log groups of an environment retain entries for one day by default. | Events older than the retention cannot be investigated. | `LOG_RETENTION_DAYS_<env>` sets the retention of every log group of the environment (section 18.1); in production it follows the audit requirements of the organisation. The model invocation log is an account resource and keeps one day (`scripts/account_observability.py`). |
 
 ## 17. Troubleshooting
 
@@ -887,3 +897,87 @@ the next `make deploy`.
 | HTTP 502 `answer unavailable` | The restorer could not read the token entries of the answer from the vault. | The answer was not passed on, counted by the alarm `pii-token-<env>-answer-unavailable`. The restorer's log entry names the exception type; check the restorer's permissions and that the answer holds tokens of this environment. |
 | The agent receives `{"error": "result_withheld"}` | The result was withheld: a field of the result is in no list of `piitoken/identifiers.json`, a text or a number of the result is under no field, or the result is not a JSON object or list. The tokenizer's log entry for the response has `"error": "ValueError"` and `"outcome": "result_withheld"`, counted by the alarm `pii-token-<env>-result-withheld`. | Classify the field (section 15) and deploy. |
 | The agent receives `{"error": "invalid_arguments", ...}` | The arguments do not fit the tool's input schema, name a field the tool does not declare, or carry a token in an argument that does not accept its kind. | Expected behaviour: the answer names the fields at fault so that the agent corrects the call. For a new argument that must receive a value, see section 15, step 3. |
+
+## 18. Retention and erasure of a person's data
+
+### 18.1 Retention
+
+Each store of the environment keeps data for a period set in the environment block of
+`local.mk` (section 3.2). The defaults are the values of a demo; in production the periods follow
+the retention schedule of the organisation.
+
+| Store | Holds | Period | Setting |
+| --- | --- | --- | --- |
+| Vault table | Plain values and their tokens | 30 days from the creation of an entry | `VAULT_RETENTION_DAYS_<env>` |
+| Memory | Questions and answers, with tokens | 7 days from the event | `MEMORY_EXPIRY_DAYS_<env>` |
+| Log groups | Log entries, with tokens and masked values | 1 day | `LOG_RETENTION_DAYS_<env>` |
+| Runtime session | The question being answered | 5 minutes without a request, 8 hours at most | `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` |
+| Model invocation log (account) | The model's requests and answers, with tokens | 1 day | not configurable; an account resource (`scripts/account_observability.py`) |
+| Recovery points (`prod` release stage) | Copies of the vault table | 35 days | backup plan (section 11) |
+| Point-in-time recovery of the vault table | Changes of the vault table | 35 days | not configurable in the project |
+
+The vault deletes an entry with DynamoDB time to live (attribute `expiresAt`). DynamoDB deletes
+an expired entry within a few days; until then the restorer ignores it. A token is reissued when
+less than the Memory expiry plus the Runtime lifetime remains before its expiry, so a token held
+by a Memory event is always restorable; the vault retention must therefore exceed that sum, and
+`make deploy` refuses other values (ADR 0004).
+
+**Upgrade of an environment deployed before the vault retention.** Entries written earlier have
+no `expiresAt`: they are not restored after the upgrade, they are not deleted by time to live,
+and `make erase` does not find them. On such an environment, remove the vault data once with
+section 9.2 (stacks and data) and deploy again (section 6). The removal also deletes the user
+pool and Memory; the test users are then created again (section 7).
+
+### 18.2 Erasing a person's data
+
+**Purpose:** delete every vault entry that holds one value of a person, after the data
+controller has decided to erase it.
+
+The decision belongs to the data controller, not to the operator. A request for erasure is
+refused where the controller must keep the data, for example records kept under a legal
+obligation or data needed for an open claim (GDPR Article 17(3)(b) and (e)); those records are
+held by the systems behind the tools, not by the vault. The procedure applies when the request
+is granted, and when data must be removed that should not have been processed, such as another
+person's data written in a question.
+
+**Consequence for data:** the tokens of the value can no longer be restored. Memory events and
+log entries that hold them keep the tokens until their own retention ends; an answer built from
+such an event shows the token instead of the value.
+
+**Prerequisites:** the decision of the controller, recorded with the kind and the reference of
+the request; an active session of the person's own profile, whose principal is named in
+`ERASER_PRINCIPALS_<account>` and is permitted to assume `pii-token-<env>-eraser`. The command
+assumes the role itself, so no role profile is configured for it.
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make erase ENV=<env> KIND=<kind> PROFILE=<eraser's profile>`, then the value at the prompt | eraser | `make erase: <n> entries deleted (the index entry and <n-1> tokens)`, or `the vault holds no entry for this value`. |
+| 2 | Repeat step 1 for every other spelling of the value that the person's data contains. | eraser | As in step 1. |
+| 3 | Record the request, the kinds and the time of the erasure in the controller's register of requests. The register refers to the request, which the controller keeps with the person's data; it does not copy the value. | data controller | Entry in the register. |
+
+Step details:
+
+1. `KIND` is one of the kinds of `piitoken/identifiers.json` (for example `NAME`, `ADDRESS`,
+   `NATIONAL_ID`). The value is read from standard input and not echoed, so that it stays out
+   of the shell history and the process list; without a terminal it is piped:
+   `printf '%s' '<value>' | make erase ...`. The command computes the MAC of the kind and the
+   normalized value with the HMAC key, reads the index entry, and deletes in one transaction
+   the index entry, the current token and the earlier tokens that are still alive. The role
+   reads no token entry; only the number of entries is printed. CloudTrail records the session
+   `make-erase` of the role.
+2. Normalization joins letter case, spacing, Unicode composition and phone separators only
+   (section 16). `Zoe` and `Zoë`, or `St.` and `Street`, are separate values with separate
+   entries.
+3. An erasure does not reach the recovery points or the point-in-time recovery of the vault
+   table. A restore (section 12) or a point-in-time recovery returns every entry erased after
+   the time it restores to. Every erasure in the register after that time is therefore
+   repeated before the environment is used again.
+
+**Verification:** a second run of step 1 with the same kind and value prints
+`the vault holds no entry for this value`.
+
+**Rollback:** none. Deleted entries return only with a restore of the whole table (section 12),
+which also returns every other erased value.
+
+A question that contains the value after the erasure tokenizes it again and creates a new entry;
+an erasure removes the entries that exist at its time.

@@ -31,13 +31,15 @@ def test_refused_calls_and_other_keys_are_left_out():
     assert callers(events, KEY) == {}
 
 
-def test_only_the_tokenizer_computes_macs():
-    tokenizer = "pii-token-dev-tokenizer"
-    assert caller_failures(Counter({tokenizer: 3}), tokenizer) == []
-    assert caller_failures(Counter(), tokenizer) == [
+def test_only_the_tokenizer_and_the_eraser_compute_macs():
+    tokenizer, eraser = "pii-token-dev-tokenizer", "pii-token-dev-eraser"
+    assert caller_failures(Counter({tokenizer: 3}), tokenizer, eraser) == []
+    assert caller_failures(Counter({tokenizer: 3, eraser: 1}), tokenizer, eraser) == []
+    assert caller_failures(Counter(), tokenizer, eraser) == [
         f"no GenerateMac by {tokenizer} in the last 6 h"
     ]
-    assert caller_failures(Counter({tokenizer: 1, "pii-token-dev-restorer": 1}), tokenizer) == [
+    restorer = Counter({tokenizer: 1, "pii-token-dev-restorer": 1})
+    assert caller_failures(restorer, tokenizer, eraser) == [
         "GenerateMac by other callers: {'pii-token-dev-restorer': 1}"
     ]
 

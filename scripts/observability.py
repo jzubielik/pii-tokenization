@@ -2,7 +2,8 @@
 
 The Runtime writes /aws/bedrock-agentcore/runtimes/<id>-DEFAULT, a group it creates on its own.
 A data protection policy masks only events ingested after it is set, so the group is made here,
-right after the deploy: created if missing, retention 1 day, the policy of the CDK stacks.
+right after the deploy: created if missing, the retention of LOG_RETENTION_DAYS_<env> like the
+log groups of the CDK stacks, and their data protection policy.
 The account settings (invocation log, Transaction Search) must be in place already: they are
 checked, not changed (make account-observability). make deploy runs this after the Agent stack;
 make observability runs it alone.
@@ -18,6 +19,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from infra.naming import PROJECT, validate_env
+from infra.retention import from_environ
 from scripts.account_observability import protection_policy, state
 
 
@@ -52,14 +54,15 @@ def protect_agent_logs(session, env: str) -> None:
         # The Runtime may create its group first; the key then covers events from now on.
         logs.associate_kms_key(logGroupName=group, kmsKeyId=key)
         print(f"{group}: exists; project key associated")
-    logs.put_retention_policy(logGroupName=group, retentionInDays=1)
+    days = from_environ(os.environ).log_retention_days
+    logs.put_retention_policy(logGroupName=group, retentionInDays=days)
     logs.put_data_protection_policy(
         logGroupIdentifier=group, policyDocument=json.dumps(protection_policy())
     )
     policy = logs.get_data_protection_policy(logGroupIdentifier=group)
     [audit, _] = json.loads(policy["policyDocument"])["Statement"]
     identifiers = [i.rsplit("/", 1)[-1] for i in audit["DataIdentifier"]]
-    print(f"{group}: retention 1 day; data protection {identifiers}")
+    print(f"{group}: retention {days} days; data protection {identifiers}")
     print("account settings: invocation log and trace segments point at this project")
 
 

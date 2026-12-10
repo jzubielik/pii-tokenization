@@ -1,7 +1,7 @@
 """make erase ENV=<env> KIND=<kind>: deletes every vault entry that holds one value (ADR 0004).
 
 The decision to erase belongs to the data controller; this command carries it out (runbook,
-section "Erasing a person's data"). It runs as pii-token-<env>-eraser, which the caller's
+section 18.2). It runs as pii-token-<env>-eraser, which the caller's
 profile must be permitted to assume (ERASER_PRINCIPALS_<account>):
 
 1. the value is read from standard input, never from the command line, so that it stays out of

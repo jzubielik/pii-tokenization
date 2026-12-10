@@ -19,10 +19,11 @@ the session memory and the logs hold tokens in place of the values.
 4. [What happens to each kind of data](#what-happens-to-each-kind-of-data)
 5. [Two layers of protection](#two-layers-of-protection)
 6. [Keys and separation of duties](#keys-and-separation-of-duties)
-7. [Repository layout](#repository-layout)
-8. [Running the demonstration](#running-the-demonstration)
-9. [Verification](#verification)
-10. [Limitations](#limitations)
+7. [Retention and erasure](#retention-and-erasure)
+8. [Repository layout](#repository-layout)
+9. [Running the demonstration](#running-the-demonstration)
+10. [Verification](#verification)
+11. [Limitations](#limitations)
 
 ## Problem
 
@@ -192,7 +193,7 @@ flowchart TD
 
 | Term | Meaning |
 | --- | --- |
-| Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind always gives the same token within an environment, also in another letter case, spacing or, for a phone number, with other separators, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). |
+| Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind gives the same token within an environment, also in another letter case, spacing or, for a phone number, with other separators, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). A token expires with its vault entry and is replaced by a new one before Memory could outlive it ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). |
 | Marker | A fixed string in braces, such as `{PHONE}`. It states only the kind of the value that was removed, has no entry in the vault and cannot be restored. |
 | `{INVALID_NATIONAL_ID}` | The marker for a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on; it is not a valid national ID, so it does not become a token. |
 | Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
@@ -244,8 +245,8 @@ release stage; the account has one more, shared by its environments.
 
 | Key | Protects | Cryptographic use | Administration |
 | --- | --- | --- | --- |
-| HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role only (`kms:GenerateMac`) | `pii-token-key-admin` |
-| Vault | The token table with the plain values and the index of issued tokens by MAC | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
+| HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role, and the eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
+| Vault | The token table with the plain values and the index of issued tokens by MAC | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
 | Memory | Session history, with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
 | Project | Guardrail, client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
@@ -282,6 +283,30 @@ Each role that a person assumes trusts its own list of principals, set per accou
 check `make verify-role-separation` attempts every account role with every profile listed in
 `SEPARATION_PROFILES_<account>` (the holders of the roles and the account administrator), and
 fails when an identity is admitted to more than one role.
+
+## Retention and erasure
+
+Every store of an environment keeps data for a period set per environment in `local.mk`; the
+defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-retention)):
+
+| Store | Default | Setting |
+| --- | --- | --- |
+| Vault entry | 30 days from its creation, deleted by DynamoDB time to live | `VAULT_RETENTION_DAYS_<env>` |
+| Memory event | 7 days | `MEMORY_EXPIRY_DAYS_<env>` |
+| Log groups of the environment | 1 day | `LOG_RETENTION_DAYS_<env>` |
+| Runtime session | 5 minutes idle, 8 hours at most | `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` |
+
+A token is reissued when less than the Memory expiry plus the Runtime lifetime remains before
+its expiry, so a token held by a Memory event can always be restored. `make deploy` refuses a
+vault retention that does not exceed that sum, and any period outside the service's limits.
+
+When the data controller grants a request for erasure, `make erase ENV=<env> KIND=<kind>`
+deletes every vault entry of one value as `pii-token-<env>-eraser`, a role that computes MACs
+and deletes entries but reads no value. The value is typed without echo; the command prints only
+the number of entries deleted. Tokens of the value left in Memory and in the logs can no longer
+be restored. Recovery points and point-in-time recovery still hold the entries for 35 days, so
+the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md#182-erasing-a-persons-data);
+[ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)).
 
 ## Repository layout
 
@@ -345,6 +370,7 @@ step, the identity that performs it and its expected result are in the
 | Verification | [8. Verification](docs/runbook.md#8-verification) |
 | Removal | [9. Removal](docs/runbook.md#9-removal) |
 | Backup and restore (`prod` release stage) | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup) |
+| Retention and erasure of a person's data | [18. Retention and erasure of a person's data](docs/runbook.md#18-retention-and-erasure-of-a-persons-data) |
 
 ## Verification
 
@@ -358,7 +384,7 @@ IAM policy simulator; the others call the services. Each check except `verify-de
 | `make verify-read-access` | Who may ask the agent, call a tool, use each gateway with the token of the other side, read the agent's and each gateway's log group, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. |
 | `make verify-model-log` | The agent's log group, the model invocation log and Memory hold no plain value; the token of the run is required in the agent's log group and in Memory. |
 | `make verify-gateway-logs` | The logs of both gateways hold no request or response body. |
-| `make verify-key` | Only the tokenizer computes MACs with the HMAC key; a MAC by the restorer or any other role fails the check (CloudTrail). |
+| `make verify-key` | Only the tokenizer, and the eraser for `make erase`, compute MACs with the HMAC key; a MAC by the restorer or any other role fails the check (CloudTrail). |
 | `make verify-kms-deny` | The Runtime role cannot use a key outside the service it calls through. |
 | `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
 | `make verify-free-text` | Recall and precision of the guardrail per type of personal data on labeled English samples, against a minimum recall per type; and that it changes no token. |
@@ -377,8 +403,10 @@ of the demonstration:
   probabilistic. A value the guardrail does not detect reaches the agent in plain form.
 - A national ID is recognised when written together or in groups joined by one separator (a
   space, a period, a slash or a hyphen); other spellings are not.
-- Tokens are deterministic within an environment: they do not reveal a value, and they do
-  show that two conversations concern the same person.
+- Tokens are deterministic within an environment until they are reissued: they do not reveal
+  a value, and they do show that two conversations concern the same person.
+- An erasure does not reach the backups of the vault for their 35 days; it is repeated after a
+  restore.
 - Every member of the group that may ask the agent can have any token of the environment
   restored; restoring is not tied to the question or to the session.
 - Environments of one account are not isolated from each other; a production environment

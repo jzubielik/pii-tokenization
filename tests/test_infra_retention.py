@@ -1,11 +1,13 @@
 """How long an environment keeps data: every period is a setting of the environment, with the
 demo's values as defaults, checked against the service limits and against each other."""
 
+import json
+
 import pytest
 from aws_cdk.assertions import Template
 
 from infra.app import build
-from infra.retention import DEFAULTS, Retention, retention_context
+from infra.retention import DEFAULTS, Retention, from_environ, retention_context
 from piitoken.vault import REISSUE_WINDOW, VAULT_RETENTION
 from tests.conftest import TEST_CONTEXT
 
@@ -123,3 +125,49 @@ def test_the_deploy_passes_only_the_periods_set_for_the_environment():
     assert retention_context(environ) == [
         "-c", "memoryExpiryDays=30", "-c", "vaultRetentionDays=90",
     ]  # fmt: skip
+
+
+def test_the_agent_log_group_takes_the_environments_log_retention(monkeypatch):
+    import scripts.observability as o
+
+    class Logs:
+        def __init__(self):
+            self.retention = None
+
+        def create_log_group(self, **kwargs):
+            pass
+
+        def put_retention_policy(self, logGroupName, retentionInDays):
+            self.retention = retentionInDays
+
+        def put_data_protection_policy(self, **kwargs):
+            pass
+
+        def get_data_protection_policy(self, **kwargs):
+            statements = [
+                {"DataIdentifier": ["arn:aws:dataprotection::aws:data-identifier/Name"]},
+                {},
+            ]
+            return {"policyDocument": json.dumps({"Statement": statements})}
+
+    logs = Logs()
+
+    class Session:
+        def client(self, name):
+            return logs
+
+    monkeypatch.setattr(o, "require_account_settings", lambda session: None)
+    monkeypatch.setattr(
+        o, "outputs", lambda session, stack: {"AgentLogGroup": "g", "ProjectKeyArn": "k"}
+    )
+    monkeypatch.setenv("LOG_RETENTION_DAYS", "30")
+    o.protect_agent_logs(Session(), "pr-1")
+    assert logs.retention == 30
+    monkeypatch.setenv("LOG_RETENTION_DAYS", "")
+    o.protect_agent_logs(Session(), "pr-1")
+    assert logs.retention == DEFAULTS.log_retention_days
+
+
+def test_the_scripts_refuse_a_period_outside_its_limits():
+    with pytest.raises(ValueError, match="logRetentionDays"):
+        from_environ({"LOG_RETENTION_DAYS": "2"})

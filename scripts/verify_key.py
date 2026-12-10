@@ -1,12 +1,12 @@
-"""Is the HMAC key a KMS HMAC key, and does only the tokenizer use it? Run by
+"""Is the HMAC key a KMS HMAC key, and do only the tokenizer and the eraser use it? Run by
 make verify-key after a call through the gateways (make run or make smoke-interceptor).
 
 1. DescribeKey of HmacKeyArn (vault key stack): spec HMAC_256, usage GENERATE_VERIFY_MAC,
    Enabled;
 2. CloudTrail event history: GenerateMac events on this key in the last LOOKBACK hours, by
    caller role. CloudTrail delivers events within minutes, so the lookup is repeated for up to
-   WAIT seconds until the tokenizer's role shows up. A call by any other role, the restorer's
-   included, fails the check.
+   WAIT seconds until the tokenizer's role shows up. Calls by the eraser (make erase) are
+   counted and allowed; a call by any other role, the restorer's included, fails the check.
 
 Who may not use the key is measured by verify-read-access (row "key GenerateMac").
 Results: results/key.json with the key's metadata and event counts per role, never a request.
@@ -55,12 +55,13 @@ def callers(events: list[dict], key_arn: str) -> Counter:
     return found
 
 
-def caller_failures(found: Counter, tokenizer: str) -> list[str]:
-    """The tokenizer computes MACs; any other caller, the restorer included, is a failure."""
+def caller_failures(found: Counter, tokenizer: str, eraser: str) -> list[str]:
+    """The tokenizer computes MACs, and the eraser for make erase; any other caller, the
+    restorer included, is a failure."""
     failures = []
     if not found[tokenizer]:
         failures.append(f"no GenerateMac by {tokenizer} in the last {LOOKBACK} h")
-    others = {r: n for r, n in found.items() if r != tokenizer}
+    others = {r: n for r, n in found.items() if r not in (tokenizer, eraser)}
     if others:
         failures.append(f"GenerateMac by other callers: {others}")
     return failures
@@ -81,6 +82,7 @@ def main() -> int:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     key_arn = stack_outputs(session, Names(env, "", "", "").stack("Keys"))["HmacKeyArn"]
     tokenizer = Names(env, "", "", "").resource("tokenizer")
+    eraser = Names(env, "", "", "").resource("eraser")
 
     metadata = session.client("kms").describe_key(KeyId=key_arn)["KeyMetadata"]
     failures = key_failures(metadata)
@@ -95,7 +97,7 @@ def main() -> int:
         if found[tokenizer] or time.monotonic() > deadline:
             break
         time.sleep(30)
-    failures += caller_failures(found, tokenizer)
+    failures += caller_failures(found, tokenizer, eraser)
 
     out = ROOT / "results" / "key.json"
     out.write_text(json.dumps({
