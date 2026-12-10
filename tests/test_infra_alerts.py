@@ -9,7 +9,6 @@ import pytest
 
 from infra.app import build
 from infra.stacks.alerts import ALARMS, KEY_EVENTS, OUTCOMES
-from lambdas.interceptor import make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import ArgumentsRefused, Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
@@ -19,7 +18,7 @@ from tests.test_interceptor import (
     claim_response,
     request_event,
 )
-from tests.test_interceptor_agent import BrokenStore, encode
+from tests.test_interceptor_agent import BrokenStore, encode, make_handler
 from tests.test_interceptor_agent import request_event as agent_request_event
 
 CONTEXT = SimpleNamespace(aws_request_id="req-1")

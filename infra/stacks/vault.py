@@ -11,6 +11,7 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
 from constructs import Construct
 
+from infra.config import REQUIRED_GROUP
 from infra.naming import ROLE_PATH, Names
 from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
 from infra.stacks.encryption import guardrail_key, own_log_group_key
@@ -84,6 +85,7 @@ class VaultStack(Stack):
             environment={
                 "KEY_ARN": key_arn,
                 "VAULT_TABLE": table_name,
+                "REQUIRED_GROUP": REQUIRED_GROUP,
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
             },

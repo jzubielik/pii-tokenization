@@ -5,6 +5,7 @@ import logging
 import pytest
 
 from agent.app import bearer, create_app, handle, make_model, without_reasoning
+from infra.config import REQUIRED_GROUP
 from lambdas import interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
@@ -24,7 +25,9 @@ class Tools:
     """Stands in for MCPClient: a context manager whose tools go through the local gateway."""
 
     def __init__(self, vault: Vault):
-        handler = interceptor.make_handler(Tokenizer(Identifiers.load(), vault, local_guardrail))
+        handler = interceptor.make_handler(
+            Tokenizer(Identifiers.load(), vault, local_guardrail), REQUIRED_GROUP
+        )
         self.gateway = LocalGateway(handler, Hops())
         self.tokens: list[str] = []
 

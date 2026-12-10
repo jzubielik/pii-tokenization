@@ -2,8 +2,14 @@
 targets (mcp events). The event body is never logged.
 
 Agent target: the question's identifiers become tokens before the agent sees it; tokens in
-the answer become values again. Cedar admits only adjusters to this target, before the
-request interceptor's output reaches it, so the function does not read the caller's token.
+the answer become values again.
+
+The gateway runs the request interceptor before Policy, so a caller outside the group that
+may ask would have its question tokenized (guardrail, KMS, a write to the vault) and its tool
+arguments restored before Cedar refuses it. The interceptor therefore reads the groups of the
+caller's token and refuses such a call first. It does not check the token's signature: the
+gateway's authorizer has done that, and the groups are used only to refuse, never to admit.
+Cedar remains the decision to admit.
 
 Tool targets: tool results get tokens in place of sensitive values and free-text fields are
 masked by ApplyGuardrail; tokens in tool arguments are replaced by their values. Only
@@ -30,22 +36,45 @@ OUTPUT_VERSION = "1.0"
 RESULT_WITHHELD = "result_withheld"
 WITHHELD = json.dumps({"error": RESULT_WITHHELD})
 REJECTED = json.dumps({"error": "tool_failed"})
+FORBIDDEN = json.dumps({"error": "forbidden"})
 MODES = {"model", "scripted"}
 
 
-def make_handler(tokenizer: Tokenizer) -> Callable[[dict, Any], dict]:
+def make_handler(tokenizer: Tokenizer, required_group: str) -> Callable[[dict, Any], dict]:
     def handler(event: dict, context: Any) -> dict:
         request_id = getattr(context, "aws_request_id", None)
         if "http" in event:
-            return _agent_event(tokenizer, event["http"], request_id)
-        return _tool_event(tokenizer, event["mcp"], request_id)
+            return _agent_event(tokenizer, event["http"], request_id, required_group)
+        return _tool_event(tokenizer, event["mcp"], request_id, required_group)
 
     return handler
 
 
-def _agent_event(tokenizer: Tokenizer, http: dict, request_id: str | None) -> dict:
+def caller_groups(request: dict) -> list[str]:
+    """The cognito:groups claim of the bearer token in the request's headers; no groups for a
+    request without a readable token."""
+    found = request.get("headers")
+    found = found if isinstance(found, dict) else {}
+    value = next((v for k, v in found.items() if k.lower() == "authorization"), "")
+    scheme, _, token = value.partition(" ") if isinstance(value, str) else ("", "", "")
+    parts = token.split(".")
+    if scheme.lower() != "bearer" or len(parts) != 3:
+        return []
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (binascii.Error, ValueError):
+        return []
+    groups = claims.get("cognito:groups") if isinstance(claims, dict) else None
+    return [g for g in groups if isinstance(g, str)] if isinstance(groups, list) else []
+
+
+def _agent_event(
+    tokenizer: Tokenizer, http: dict, request_id: str | None, required_group: str
+) -> dict:
     response = http.get("gatewayResponse")
     if response is None:
+        if required_group not in caller_groups(http["gatewayRequest"]):
+            return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerNotInGroup")
         return _agent_request(tokenizer, http["gatewayRequest"].get("body"), request_id)
     return _agent_response(tokenizer, response, request_id)
 
@@ -111,7 +140,9 @@ def _encode(document: dict) -> str:
     return base64.b64encode(json.dumps(document, ensure_ascii=False).encode()).decode()
 
 
-def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict:
+def _tool_event(
+    tokenizer: Tokenizer, mcp: dict, request_id: str | None, required_group: str
+) -> dict:
     body = mcp["gatewayRequest"]["body"]
     is_call = body.get("method") == "tools/call"
 
@@ -154,6 +185,13 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
 
     if not is_call:
         return _output("mcp", "transformedGatewayRequest", {"body": body})
+    if required_group not in caller_groups(mcp["gatewayRequest"]):
+        _log(request_id, "tool-request", 0, error="CallerNotInGroup")
+        return _output(
+            "mcp",
+            "transformedGatewayResponse",
+            {"statusCode": 200, "body": _tool_error(body.get("id"), FORBIDDEN)},
+        )
     params = body.get("params")
     params = params if isinstance(params, dict) else {}
     try:
@@ -324,7 +362,8 @@ def _build() -> Callable[[dict, Any], dict]:
     identifiers = Identifiers.load()
     guardrail = (*guardrail, identifiers.guardrail_types)
     return make_handler(
-        Tokenizer(identifiers, vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail))
+        Tokenizer(identifiers, vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail)),
+        os.environ["REQUIRED_GROUP"],
     )
 
 

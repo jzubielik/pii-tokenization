@@ -20,10 +20,12 @@ from strands import Agent
 from strands.tools.tools import PythonAgentTool
 
 from agent.scripted_model import ScriptedModel
+from infra.config import REQUIRED_GROUP
 from lambdas import interceptor, tools
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
+from scripts.caller import headers
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
@@ -70,6 +72,7 @@ class LocalGateway:
             "gatewayRequest": {
                 "path": "/Agent/invocations",
                 "httpMethod": "POST",
+                "headers": headers([REQUIRED_GROUP]),
                 "body": _encode({"prompt": prompt}),
             }
         }
@@ -101,7 +104,14 @@ class LocalGateway:
             "params": {"name": name, "arguments": arguments},
         }
         self.hops.add("agent", "Gateway", arguments)
-        mcp = {"gatewayRequest": {"path": "/mcp", "httpMethod": "POST", "body": body}}
+        mcp = {
+            "gatewayRequest": {
+                "path": "/mcp",
+                "httpMethod": "POST",
+                "headers": headers([REQUIRED_GROUP]),
+                "body": body,
+            }
+        }
         out = self.handler({"interceptorInputVersion": "1.0", "mcp": mcp}, None)["mcp"]
         if "transformedGatewayResponse" in out:
             return out["transformedGatewayResponse"]["body"]["result"]
@@ -171,7 +181,7 @@ def run() -> tuple[Hops, str]:
     hops = Hops()
     vault = Vault(local_mac(b"local-flow-key-0123456789abcdef!"), MemoryStore())
     tokenizer = Tokenizer(Identifiers.load(), vault, local_guardrail)
-    gateway = LocalGateway(interceptor.make_handler(tokenizer), hops)
+    gateway = LocalGateway(interceptor.make_handler(tokenizer, REQUIRED_GROUP), hops)
 
     def run_agent(prompt: str) -> str:
         agent = Agent(

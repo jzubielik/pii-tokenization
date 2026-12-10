@@ -1,7 +1,6 @@
 import json
 from types import SimpleNamespace
 
-from lambdas.interceptor import make_handler
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
@@ -14,6 +13,7 @@ from scripts.smoke_interceptor import (
     check_response,
     mcp_event,
 )
+from tests.test_interceptor_agent import make_handler
 
 
 def test_events_round_trip_through_the_local_handler():

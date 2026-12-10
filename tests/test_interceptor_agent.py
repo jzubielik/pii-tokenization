@@ -7,10 +7,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from lambdas.interceptor import make_handler
+from infra.config import REQUIRED_GROUP
+from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import TOKEN, MemoryStore, Vault, local_mac
+from scripts.caller import bearer, headers
+
+
+def make_handler(tokenizer: Tokenizer):
+    return make_interceptor(tokenizer, REQUIRED_GROUP)
+
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 CONTEXT = SimpleNamespace(aws_request_id="req-1")
@@ -25,11 +32,18 @@ def decode(body: str) -> dict:
     return json.loads(base64.b64decode(body))
 
 
-def request_event(body: str | None) -> dict:
+def request_event(body: str | None, request_headers: dict | None = None) -> dict:
     return {
         "interceptorInputVersion": "1.0",
         "http": {
-            "gatewayRequest": {"path": "/Agent/invocations", "httpMethod": "POST", "body": body}
+            "gatewayRequest": {
+                "path": "/Agent/invocations",
+                "httpMethod": "POST",
+                "headers": headers([REQUIRED_GROUP])
+                if request_headers is None
+                else request_headers,
+                "body": body,
+            }
         },
     }
 
@@ -68,6 +82,41 @@ def reply(out: dict) -> tuple[int, dict]:
     response = out["http"]["transformedGatewayResponse"]
     assert response["contentType"] == "application/json"
     return response["statusCode"], decode(response["body"])
+
+
+@pytest.mark.parametrize(
+    "request_headers",
+    [
+        headers(["interns"]),
+        headers([]),
+        {"Authorization": "Bearer header.e30.signature"},  # a token without groups
+        {"Authorization": "Bearer not-a-jwt"},
+        {"Authorization": bearer([REQUIRED_GROUP]).replace("Bearer", "Basic")},
+        {},
+    ],
+)
+def test_a_caller_outside_the_group_is_refused_before_any_transformation(request_headers):
+    """The gateway runs the request interceptor before Policy: without this check a question
+    of any signed-in user would reach the guardrail, KMS and the vault before Cedar refuses."""
+    calls = []
+    vault = Vault(local_mac(b"k" * 32), MemoryStore())
+    handler = make_handler(
+        Tokenizer(Identifiers.load(), vault, lambda text: text, lambda text: calls.append(text))
+    )
+    out = handler(request_event(encode({"prompt": QUESTION}), request_headers), CONTEXT)
+    assert reply(out) == (403, {"error": "forbidden"})
+    assert vault.store.items == {} and calls == []
+
+
+def test_the_header_name_is_matched_in_any_letter_case(handler):
+    request_headers = {"authorization": bearer(["interns", REQUIRED_GROUP])}
+    out = handler(request_event(encode({"prompt": QUESTION}), request_headers), CONTEXT)
+    assert "transformedGatewayRequest" in out["http"]
+
+
+def test_no_header_reaches_the_target(handler):
+    out = handler(request_event(encode({"prompt": QUESTION})), CONTEXT)
+    assert set(out["http"]["transformedGatewayRequest"]) == {"body"}
 
 
 def test_question_reaches_agent_with_tokens(handler):

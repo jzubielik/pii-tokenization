@@ -21,8 +21,10 @@ import sys
 
 import boto3
 
+from infra.config import REQUIRED_GROUP
 from infra.naming import PREFIX, validate_env
 from piitoken.vault import TOKEN
+from scripts.caller import headers
 
 CLAIM = {
     "claimId": "CLM-1001",
@@ -53,7 +55,12 @@ def check_invalid_pair(mcp: dict) -> list[str]:
 def mcp_event(body: dict, result: dict | None = None) -> dict:
     mcp = {
         "rawGatewayRequest": {"body": json.dumps(body)},
-        "gatewayRequest": {"path": "/mcp", "httpMethod": "POST", "body": body},
+        "gatewayRequest": {
+            "path": "/mcp",
+            "httpMethod": "POST",
+            "headers": headers([REQUIRED_GROUP]),
+            "body": body,
+        },
     }
     # The gateway sends "gatewayResponse": null in the request phase.
     mcp["gatewayResponse"] = None

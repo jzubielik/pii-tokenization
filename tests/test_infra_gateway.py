@@ -39,7 +39,8 @@ def test_gateway_without_protocol_type_and_with_jwt(t):
     assert props["PolicyEngineConfiguration"]["Mode"] == "ENFORCE"
     [interceptor] = props["InterceptorConfigurations"]
     assert interceptor["InterceptionPoints"] == ["REQUEST", "RESPONSE"]
-    assert interceptor["InputConfiguration"] == {"PassRequestHeaders": False}
+    # The interceptor reads the caller's groups from the Authorization header.
+    assert interceptor["InputConfiguration"] == {"PassRequestHeaders": True}
 
 
 def test_gateway_waits_for_engine_access(t):

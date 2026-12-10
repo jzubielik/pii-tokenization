@@ -5,16 +5,24 @@ from types import SimpleNamespace
 
 import pytest
 
+from infra.config import REQUIRED_GROUP
 from lambdas.interceptor import (
+    FORBIDDEN,
     REJECTED,
     WITHHELD,
     guardrail_detector,
     guardrail_masker,
-    make_handler,
 )
+from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
+from scripts.caller import headers
+
+
+def make_handler(tokenizer: Tokenizer):
+    return make_interceptor(tokenizer, REQUIRED_GROUP)
+
 
 CLAIM = {
     "claimId": "CLM-1001",
@@ -79,12 +87,19 @@ def response_event(request_body, result):
     }
 
 
-def request_event(request_body):
+def request_event(request_body, request_headers=None):
     return {
         "interceptorInputVersion": "1.0",
         "mcp": {
             "rawGatewayRequest": {"body": json.dumps(request_body)},
-            "gatewayRequest": {"path": "/mcp", "httpMethod": "POST", "body": request_body},
+            "gatewayRequest": {
+                "path": "/mcp",
+                "httpMethod": "POST",
+                "headers": headers([REQUIRED_GROUP])
+                if request_headers is None
+                else request_headers,
+                "body": request_body,
+            },
         },
     }
 
@@ -127,6 +142,16 @@ def test_request_restores_value(handler, vault):
     assert set(out["mcp"]) == {"transformedGatewayRequest"}
     args = out["mcp"]["transformedGatewayRequest"]["body"]["params"]["arguments"]
     assert args == {"nationalId": "12345678903"}
+
+
+@pytest.mark.parametrize("request_headers", [headers(["interns"]), {}])
+def test_a_tool_call_from_outside_the_group_restores_nothing(handler, vault, request_headers):
+    token = vault.tokenize("NATIONAL_ID", "12345678903")
+    body = call_body(2, "Policies___find_by_national_id", {"nationalId": token})
+    out = handler(request_event(body, request_headers), CONTEXT)
+    response = out["mcp"]["transformedGatewayResponse"]
+    assert response["body"]["result"]["content"][0]["text"] == FORBIDDEN
+    assert "12345678903" not in json.dumps(out)
 
 
 def test_tools_list_passes_unchanged(handler, guardrail):

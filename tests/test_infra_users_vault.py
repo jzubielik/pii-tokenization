@@ -192,6 +192,14 @@ def test_interceptor_gets_the_hmac_key_of_the_keys_stack(app):
     assert imported_from_keys(key, "HmacKey")
 
 
+def test_interceptor_knows_the_group_that_may_ask(app):
+    t = template(app, "PiiToken-test-Vault")
+    functions = t.find_resources("AWS::Lambda::Function").values()
+    name = "pii-token-test-interceptor"
+    (interceptor,) = [f for f in functions if f["Properties"]["FunctionName"] == name]
+    assert interceptor["Properties"]["Environment"]["Variables"]["REQUIRED_GROUP"] == "adjusters"
+
+
 def test_vault_stack_creates_no_key_and_not_the_interceptor_role(app):
     t = template(app, "PiiToken-test-Vault")
     assert not t.find_resources("AWS::KMS::Key")

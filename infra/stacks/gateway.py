@@ -154,8 +154,11 @@ class GatewayStack(Stack):
                             arn=interceptor.function_arn
                         )
                     ),
+                    # The interceptor reads the caller's groups from the Authorization header
+                    # and refuses a caller outside the group before any transformation. It
+                    # returns a body only, so the header is not forwarded to a target.
                     input_configuration=G.InterceptorInputConfigurationProperty(
-                        pass_request_headers=False
+                        pass_request_headers=True
                     ),
                 )
             ],
