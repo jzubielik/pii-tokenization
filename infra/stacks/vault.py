@@ -13,6 +13,7 @@ from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import ROLE_PATH, Names
+from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
 from infra.stacks.encryption import guardrail_key, own_log_group_key
 from infra.stacks.keys import retention
@@ -54,10 +55,12 @@ class VaultStack(Stack):
         vault_key_arn: str,
         hmac_key_arn: str,
         alerts: sns.ITopic,
+        periods: Retention = DEFAULTS,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
+        self.periods = periods
         self.code = lambda_code()
         self.project_key = project_key
         self.alerts = alerts
@@ -296,7 +299,7 @@ class VaultStack(Stack):
             self,
             f"{construct_id}Logs",
             log_group_name=f"/aws/lambda/{name}",
-            retention=logs.RetentionDays.ONE_DAY,
+            retention=self.periods.log_retention,
             encryption_key=self.project_key,
             data_protection_policy=data_protection_policy(),
             removal_policy=RemovalPolicy.DESTROY,

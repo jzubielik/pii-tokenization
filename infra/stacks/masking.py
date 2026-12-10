@@ -17,6 +17,7 @@ from infra.config import (
     guardrail_types,
 )
 from infra.naming import PREFIX, Names
+from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import KEY_EVENTS, alarm_arns
 from infra.stacks.encryption import guardrail_key, kms_via, log_group_arns
 
@@ -45,7 +46,14 @@ def data_protection_policy() -> logs.DataProtectionPolicy:
 
 class MaskingStack(Stack):
     def __init__(
-        self, scope: Construct, construct_id: str, *, n: Names, watched_keys: list[str], **kwargs
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        n: Names,
+        watched_keys: list[str],
+        periods: Retention = DEFAULTS,
+        **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         probe_group = n.probe_group
@@ -66,7 +74,7 @@ class MaskingStack(Stack):
             self,
             "RegexProbe",
             log_group_name=probe_group,
-            retention=logs.RetentionDays.ONE_DAY,
+            retention=periods.log_retention,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
             encryption_key=self.key,

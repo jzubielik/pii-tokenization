@@ -32,6 +32,7 @@ from infra.naming import (
     Names,
     names,
 )
+from infra.retention import from_context
 from infra.stacks.agent import AgentStack
 from infra.stacks.backup import BackupStack
 from infra.stacks.gateway import GatewayStack
@@ -95,6 +96,7 @@ class RoleRules:
 def build(context: dict | None = None) -> App:
     app = App(context=context)
     n = environment(app)
+    periods = from_context(app.node.try_get_context)
 
     def common() -> dict:
         # One synthesizer per stack: the project's own bootstrap.
@@ -110,6 +112,7 @@ def build(context: dict | None = None) -> App:
         n.stack("Masking"),
         **common(),
         watched_keys=[k.key_arn for k in (keys.vault_key, keys.hmac_key, keys.memory_key)],
+        periods=periods,
     )
     guardrail_version = str(app.node.try_get_context("guardrailVersion"))
     users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
@@ -124,6 +127,7 @@ def build(context: dict | None = None) -> App:
         vault_key_arn=keys.vault_key.key_arn,
         hmac_key_arn=keys.hmac_key.key_arn,
         alerts=masking.alerts,
+        periods=periods,
     )
     vault.add_stack_dependency(keys)  # the interceptor roles, named by ARN
     gateway = GatewayStack(
@@ -137,6 +141,7 @@ def build(context: dict | None = None) -> App:
         restorer=vault.restorer_live,
         tools=vault.tools_live,
         key=masking.key,
+        periods=periods,
     )
     AgentStack(
         app,
@@ -162,9 +167,7 @@ def build(context: dict | None = None) -> App:
         key=masking.key,
         memory_key_arn=keys.memory_key.key_arn,
         alerts=masking.alerts,
-        # Days Memory keeps session events (CreateMemory: 3 to 3650); context memoryExpiryDays
-        # (make deploy MEMORY_EXPIRY_DAYS=...), 7 by default.
-        memory_expiry_days=int(app.node.try_get_context("memoryExpiryDays") or 7),
+        periods=periods,
     )
     if n.release_stage == "prod":
         BackupStack(app, n.stack(BACKUP_STACK_PART), **common())

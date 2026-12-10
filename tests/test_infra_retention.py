@@ -1,0 +1,94 @@
+"""How long an environment keeps data: every period is a setting of the environment, with the
+demo's values as defaults, checked against the service limits and against each other."""
+
+import pytest
+from aws_cdk.assertions import Template
+
+from infra.app import build
+from infra.retention import DEFAULTS, Retention, retention_context
+from tests.conftest import TEST_CONTEXT
+
+STACKS = ("Masking", "Vault", "Gateway", "Agent")
+
+
+def templates(**context) -> dict[str, Template]:
+    app = build(dict(TEST_CONTEXT, **context))
+    return {s: Template.from_stack(app.node.find_child(f"PiiToken-test-{s}")) for s in STACKS}
+
+
+def log_retentions(ts: dict[str, Template]) -> set[int]:
+    return {
+        group["Properties"]["RetentionInDays"]
+        for t in ts.values()
+        for group in t.find_resources("AWS::Logs::LogGroup").values()
+    }
+
+
+def runtime(ts: dict[str, Template]) -> dict:
+    (resource,) = ts["Agent"].find_resources("AWS::BedrockAgentCore::Runtime").values()
+    return resource["Properties"]["LifecycleConfiguration"]
+
+
+def memory_expiry(ts: dict[str, Template]) -> int:
+    (resource,) = ts["Agent"].find_resources("AWS::BedrockAgentCore::Memory").values()
+    return resource["Properties"]["EventExpiryDuration"]
+
+
+def test_the_demo_values_are_the_defaults():
+    ts = templates()
+    assert log_retentions(ts) == {1}
+    assert memory_expiry(ts) == 7
+    assert runtime(ts) == {"IdleRuntimeSessionTimeout": 300, "MaxLifetime": 28800}
+    assert DEFAULTS == Retention(
+        memory_expiry_days=7,
+        log_retention_days=1,
+        vault_retention_days=30,
+        runtime_idle_seconds=300,
+        runtime_max_lifetime_seconds=28800,
+    )
+
+
+def test_each_period_is_taken_from_the_context():
+    ts = templates(
+        memoryExpiryDays="30",
+        logRetentionDays="90",
+        vaultRetentionDays="120",
+        runtimeIdleSeconds="900",
+        runtimeMaxLifetimeSeconds="3600",
+    )
+    assert log_retentions(ts) == {90}
+    assert memory_expiry(ts) == 30
+    assert runtime(ts) == {"IdleRuntimeSessionTimeout": 900, "MaxLifetime": 3600}
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {"memoryExpiryDays": "2"},
+        {"memoryExpiryDays": "3651"},
+        # CloudWatch Logs accepts a fixed list of periods only.
+        {"logRetentionDays": "2"},
+        {"logRetentionDays": "0"},
+        {"runtimeIdleSeconds": "59"},
+        {"runtimeMaxLifetimeSeconds": "28801"},
+        {"runtimeIdleSeconds": "3600", "runtimeMaxLifetimeSeconds": "1800"},
+        {"vaultRetentionDays": "seven"},
+        # A token must outlive every Memory event that can hold it.
+        {"vaultRetentionDays": "7"},
+        {"memoryExpiryDays": "30", "vaultRetentionDays": "30"},
+    ],
+)
+def test_a_period_outside_the_limits_stops_the_synth(context):
+    with pytest.raises(ValueError):
+        build(dict(TEST_CONTEXT, **context))
+
+
+def test_the_reissue_window_is_the_memory_expiry_and_the_runtime_lifetime():
+    assert DEFAULTS.reissue_window_seconds == 7 * 86400 + 28800
+
+
+def test_the_deploy_passes_only_the_periods_set_for_the_environment():
+    environ = {"MEMORY_EXPIRY_DAYS": "30", "LOG_RETENTION_DAYS": "", "VAULT_RETENTION_DAYS": "90"}
+    assert retention_context(environ) == [
+        "-c", "memoryExpiryDays=30", "-c", "vaultRetentionDays=90",
+    ]  # fmt: skip

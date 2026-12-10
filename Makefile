@@ -26,7 +26,9 @@ endif
 #   principals each reader role of an environment trusts, DEVELOPER_PRINCIPALS_<name>,
 #   GW_OPERATOR_PRINCIPALS_<name> and AUDITOR_PRINCIPALS_<name> (make deploy);
 # - environment <env>: ACCOUNT_<env> (an account name), LOGIN_SUFFIX_<env>, optional
-#   MEMORY_EXPIRY_DAYS_<env> (3-3650).
+#   retention periods MEMORY_EXPIRY_DAYS_<env>, LOG_RETENTION_DAYS_<env>,
+#   VAULT_RETENTION_DAYS_<env>, RUNTIME_IDLE_SECONDS_<env>, RUNTIME_MAX_LIFETIME_SECONDS_<env>
+#   (limits and defaults in infra/retention.py).
 # Account targets take ACCOUNT=<name> on the command line; environment targets take ENV and
 # find the account through ACCOUNT_<env>. PROFILE on the command line overrides the profile
 # (targets a person runs, e.g. make users); nothing is shared between accounts or environments.
@@ -35,7 +37,9 @@ ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFI
 	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
 	RESTORE_PRINCIPALS SEPARATION_PROFILES DEVELOPER_PRINCIPALS GW_OPERATOR_PRINCIPALS \
 	AUDITOR_PRINCIPALS
-ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
+RETENTION_VARS := MEMORY_EXPIRY_DAYS LOG_RETENTION_DAYS VAULT_RETENTION_DAYS RUNTIME_IDLE_SECONDS \
+	RUNTIME_MAX_LIFETIME_SECONDS
+ENV_VARS := ACCOUNT LOGIN_SUFFIX $(RETENTION_VARS)
 SHELL_CONFIG := $(strip $(foreach v,ACCOUNT PROFILE,$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
 # A setting without its _<account> or _<env> in local.mk would apply everywhere: refused.
@@ -104,7 +108,8 @@ CHECK := $(DOCKER) --network none -v $(CURDIR):/work:ro $(IMAGE)
 # token fresh.
 AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DOCKER) -e AWS_PROFILE=$(PROFILE) -e AWS_REGION=$(REGION) \
 	-e ENV=$(ENV) -e ACCOUNT=$(ACCOUNT_ID) -e ACCOUNT_NAME=$(ACCOUNT) -e LOGIN_SUFFIX=$(LOGIN_SUFFIX) \
-	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) -e MEMORY_EXPIRY_DAYS=$(MEMORY_EXPIRY_DAYS) \
+	-e STACK=$(STACK) -e VARIANT=$(VARIANT) -e APPROVE=$(APPROVE) -e PURGE=$(PURGE) \
+	$(foreach v,$(RETENTION_VARS),-e $(v)=$($(v))) \
 	-e CONFIRM=$(CONFIRM) -e BOOTSTRAP_RELEASE_STAGE=$(BOOTSTRAP_RELEASE_STAGE) -e DAYS=$(DAYS) \
 	-e RECOVERY_POINT=$(RECOVERY_POINT) \
 	-e 'KEY_ADMIN_PRINCIPALS=$(KEY_ADMIN_PRINCIPALS)' -e 'PIPELINE_PRINCIPALS=$(PIPELINE_PRINCIPALS)' \

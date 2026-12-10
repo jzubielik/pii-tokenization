@@ -109,6 +109,12 @@ with a letter, maximum 15 characters):
 | `ACCOUNT_<env>` | Name of the account block in which the environment is deployed. |
 | `LOGIN_SUFFIX_<env>` | Random suffix of the public Cognito login domain. Generate once: `openssl rand -hex 4`. |
 | `MEMORY_EXPIRY_DAYS_<env>` | Optional. Retention of Memory session events in days, 3–3650; default 7. |
+| `LOG_RETENTION_DAYS_<env>` | Optional. Retention of every log group of the environment in days, one of the periods CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90 and longer); default 1. |
+| `VAULT_RETENTION_DAYS_<env>` | Optional. Days a vault entry is kept from its creation; default 30. Must exceed the Memory retention plus the runtime lifetime, so that a token outlives every Memory event that can hold it. |
+| `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` | Optional. The Runtime's idle timeout and maximum instance lifetime in seconds, 60–28800, the idle timeout not above the lifetime; defaults 300 and 28800. |
+
+All the defaults are the values of a demo. `make deploy` refuses a value outside its limits
+before anything is synthesized (`infra/retention.py`).
 
 ### 3.3 Role profiles
 

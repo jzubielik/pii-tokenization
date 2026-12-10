@@ -33,6 +33,7 @@ from botocore.exceptions import ClientError, WaiterError
 from infra.bootstrap_template import role_principals
 from infra.config import MODEL, READER_PRINCIPALS
 from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, names
+from infra.retention import retention_context
 from scripts.model_route import route
 from scripts.observability import protect_agent_logs, require_account_settings
 
@@ -224,8 +225,7 @@ def synth(session, n, out: str, version: str, variant: str | None = None) -> Non
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
     extra = reader_context(n.account) + (["-c", f"policyVariant={variant}"] if variant else [])
-    if os.environ.get("MEMORY_EXPIRY_DAYS"):
-        extra += ["-c", f"memoryExpiryDays={os.environ['MEMORY_EXPIRY_DAYS']}"]
+    extra += retention_context(os.environ)
     run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
          "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
          "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",

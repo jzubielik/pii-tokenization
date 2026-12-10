@@ -12,6 +12,7 @@ from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, Names
+from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import notify
 from infra.stacks.encryption import (
     READ,
@@ -96,7 +97,7 @@ class AgentStack(Stack):
         key: kms.IKey,
         memory_key_arn: str,
         alerts: sns.ITopic,
-        memory_expiry_days: int = 7,
+        periods: Retention = DEFAULTS,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -117,7 +118,7 @@ class AgentStack(Stack):
             self,
             "Memory",
             name=n.memory,
-            event_expiry_duration=memory_expiry_days,
+            event_expiry_duration=periods.memory_expiry_days,
             encryption_key_arn=self.memory_key_arn,
         )
         self.memory.apply_removal_policy(retention(n))
@@ -157,7 +158,8 @@ class AgentStack(Stack):
             },
             # A session cannot be stopped through the gateway.
             lifecycle_configuration=agentcore.LifecycleConfiguration(
-                idle_runtime_session_timeout=Duration.minutes(5)
+                idle_runtime_session_timeout=Duration.seconds(periods.runtime_idle_seconds),
+                max_lifetime=Duration.seconds(periods.runtime_max_lifetime_seconds),
             ),
         )
         # Only requests relayed by the entry gateway; the construct has no parameter for it.

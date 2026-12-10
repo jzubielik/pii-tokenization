@@ -50,5 +50,10 @@ AUDITOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.c
 ACCOUNT_pr-1 = sandbox
 # The end of the public login domain (so the account id is not in it): openssl rand -hex 4, once.
 LOGIN_SUFFIX_pr-1 = <8-hex-characters>
-# Optional: how many days Memory keeps session events (7 by default).
+# Optional retention periods; the values below are the defaults, chosen for a demo. Limits and
+# the rule that the vault outlives Memory: infra/retention.py.
 # MEMORY_EXPIRY_DAYS_pr-1 = 7
+# LOG_RETENTION_DAYS_pr-1 = 1
+# VAULT_RETENTION_DAYS_pr-1 = 30
+# RUNTIME_IDLE_SECONDS_pr-1 = 300
+# RUNTIME_MAX_LIFETIME_SECONDS_pr-1 = 28800

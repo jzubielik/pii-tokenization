@@ -10,6 +10,7 @@ from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import Names
+from infra.retention import DEFAULTS, Retention
 from infra.stacks.encryption import kms_via
 from infra.stacks.masking import data_protection_policy
 from infra.stacks.nag import acknowledge_wildcard
@@ -89,11 +90,13 @@ class GatewayStack(Stack):
         restorer: lambda_.IFunction,
         tools: lambda_.IFunction,
         key: kms.IKey,
+        periods: Retention = DEFAULTS,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
         self.key = key
+        self.periods = periods
         variant = self.node.try_get_context("policyVariant") or "final"
         if variant not in VARIANTS:
             raise ValueError(f"policyVariant must be one of {VARIANTS}")
@@ -367,7 +370,8 @@ class GatewayStack(Stack):
 
     def _application_logs(self, kind: str, gateway: agentcore.CfnGateway) -> str:
         """APPLICATION_LOGS (requestBody, responseBody) to a group with the stack's lifetime,
-        retention one day and the data protection policy. Returns the export of its name."""
+        the environment's log retention and the data protection policy. Returns the export of
+        its name."""
         group_name = Fn.join(
             "",
             [
@@ -379,7 +383,7 @@ class GatewayStack(Stack):
             self,
             f"{kind}GatewayLogs",
             log_group_name=group_name,
-            retention=logs.RetentionDays.ONE_DAY,
+            retention=self.periods.log_retention,
             removal_policy=RemovalPolicy.DESTROY,
             data_protection_policy=data_protection_policy(),
             encryption_key=self.key,
