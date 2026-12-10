@@ -1,4 +1,4 @@
-from scripts.verify_policy_order import verdict
+from scripts.verify_policy_order import SEES_VALUE, verdict
 
 
 def r(p1_data, p1_control, p2_data):
@@ -10,7 +10,7 @@ def test_policy_sees_the_token():
 
 
 def test_policy_sees_the_value():
-    assert "sees the value" in verdict(r("denied", "denied", "allowed"))
+    assert verdict(r("denied", "denied", "allowed")) == SEES_VALUE
 
 
 def test_invalid_runs():

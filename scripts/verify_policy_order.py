@@ -52,6 +52,10 @@ def data_token(url: str, token: str) -> str:
     return found[0]
 
 
+# The order the project is built on: its rules and its documents assume it.
+SEES_VALUE = "Policy sees the value: it decides after the request interceptor"
+
+
 def verdict(results: dict) -> str:
     p1, p2 = results["p1"], results["p2"]
     if p1["control"] != "denied":
@@ -60,7 +64,7 @@ def verdict(results: dict) -> str:
         return "invalid: data gave the same result under p1 and p2"
     if p1["data"] == "allowed":
         return "Policy sees the token: it decides before the request interceptor"
-    return "Policy sees the value: it decides after the request interceptor"
+    return SEES_VALUE
 
 
 def metric_sums(cw, engine_id: str, start: datetime, end: datetime) -> dict:
@@ -143,7 +147,7 @@ def main() -> int:
             f"AllowDecisions {m['AllowDecisions']:.0f}, DenyDecisions {m['DenyDecisions']:.0f}"
         )
     print(f"verify-policy-order: {outcome_text} ({out.relative_to(ROOT)})")
-    return 1 if outcome_text.startswith("invalid") else 0
+    return 0 if outcome_text == SEES_VALUE else 1
 
 
 if __name__ == "__main__":

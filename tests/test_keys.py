@@ -1,7 +1,7 @@
 import pytest
 
 from infra.naming import names
-from scripts.keys import approved, require_key_admin, require_prod
+from scripts.keys import approved, destroyed_keys, require_key_admin, require_prod
 
 
 def test_only_the_key_administrator_deploys_the_keys():
@@ -28,3 +28,8 @@ CHANGE = [{"ResourceChange": {"Action": "Add", "ResourceType": "AWS::KMS::Key",
 def test_without_a_terminal_only_approve_never_applies():
     assert approved(CHANGE, interactive=False, approve="never")
     assert not approved(CHANGE, interactive=False, approve="")
+
+
+def test_a_stack_without_outputs_has_its_keys_found_by_tag():
+    assert destroyed_keys(["arn:key/1"], lambda: ["arn:key/2"]) == ["arn:key/1"]
+    assert destroyed_keys([], lambda: ["arn:key/2"]) == ["arn:key/2"]

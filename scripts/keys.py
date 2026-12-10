@@ -33,6 +33,7 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import WaiterError
 
+from infra.config import READER_PRINCIPALS
 from infra.naming import KEY_ADMIN_ROLE, PROJECT, STACK_PARTS
 from scripts.deploy import (
     CHANGE_SET,
@@ -69,14 +70,16 @@ def require_prod(n) -> None:
 
 
 def stack_template(n, part: str) -> str:
-    """The template of one stack, synthesized with placeholder model route and guardrail
-    version: neither the Keys nor the Backup stack uses them, and their administrators have
-    no Bedrock permissions to find the real ones."""
+    """The template of one stack, synthesized with placeholder model route, guardrail version
+    and reader principals: neither the Keys nor the Backup stack uses them, and their
+    administrators have no Bedrock permissions to find the real route."""
+    readers = {role: [f"arn:aws:iam::{n.account}:role/unused"] for role in READER_PRINCIPALS}
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",
              "-c", f"modelRoute={json.dumps(PLACEHOLDER_ROUTE)}",
+             "-c", f"readerPrincipals={json.dumps(readers)}",
              "-c", "guardrailVersion=unused"], cwd=ROOT)  # fmt: skip
         return (Path(out) / f"{n.stack(part)}.template.json").read_text()
 
@@ -185,6 +188,13 @@ def orphan_keys(kms, env: str) -> list[str]:
     return found
 
 
+def destroyed_keys(of_stack: list[str], orphans) -> list[str]:
+    """The keys make keys-destroy schedules for deletion: those in the stack's outputs. A stack
+    whose creation failed has no outputs while its keys are retained, so without outputs, as
+    without a stack, they are the environment's keys found by tag."""
+    return of_stack or orphans()
+
+
 def destroy(session, n) -> None:
     from scripts.destroy import confirmed
 
@@ -195,7 +205,8 @@ def destroy(session, n) -> None:
         raise SystemExit(f"the environment's other stacks use the keys ({', '.join(others)}): "
                          f"make destroy ENV={n.env} first")  # fmt: skip
     has_stack = stack_exists(cfn, stack)
-    keys = stack_keys(cfn, stack) if has_stack else orphan_keys(kms, n.env)
+    of_stack = stack_keys(cfn, stack) if has_stack else []
+    keys = destroyed_keys(of_stack, lambda: orphan_keys(kms, n.env))
     live = [
         k for k in keys if kms.describe_key(KeyId=k)["KeyMetadata"]["KeyState"] != "PendingDeletion"
     ]

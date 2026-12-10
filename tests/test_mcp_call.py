@@ -1,5 +1,7 @@
+import pytest
+
 from scripts.exchange import exchange_form
-from scripts.mcp_call import DEFAULT_ARGS, parse
+from scripts.mcp_call import DEFAULT_ARGS, call_arguments, parse
 
 
 def test_exchange_asks_for_the_internal_audience():
@@ -17,3 +19,10 @@ def test_parse_reads_json_and_server_sent_events():
 
 def test_default_arguments_cover_both_tools():
     assert set(DEFAULT_ARGS) == {"Claims___get_claim", "Policies___find_by_national_id"}
+
+
+def test_another_tool_is_called_with_the_given_arguments():
+    assert call_arguments("Claims___close_claim", '{"claimId": "CLM-1"}') == {"claimId": "CLM-1"}
+    assert call_arguments("Claims___get_claim", None) == {"claimId": "CLM-1001"}
+    with pytest.raises(SystemExit, match="ARGS is required"):
+        call_arguments("Claims___close_claim", None)

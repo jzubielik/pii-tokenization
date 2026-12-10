@@ -83,14 +83,21 @@ def stack_outputs(session, stack: str) -> dict:
     return {o["OutputKey"]: o["OutputValue"] for o in found["Outputs"]}
 
 
+def call_arguments(tool: str, given: str | None) -> dict:
+    """ARGS as given; without it the sample arguments of one of the project's own tools."""
+    if given:
+        return json.loads(given)
+    if tool not in DEFAULT_ARGS:
+        raise SystemExit(f"ARGS is required for a tool other than {', '.join(DEFAULT_ARGS)}")
+    return DEFAULT_ARGS[tool]
+
+
 def main() -> int:
     env = validate_env(os.environ["ENV"])
     user, mode, tool = os.environ["MCP_USER"], os.environ["TOKEN"], os.environ["TOOL"]
     if mode not in ("exchanged", "login", "none"):
         raise SystemExit("TOKEN must be exchanged, login or none")
-    if tool not in DEFAULT_ARGS:
-        raise SystemExit(f"TOOL must be one of {', '.join(DEFAULT_ARGS)}")
-    arguments = json.loads(os.environ["ARGS"]) if os.environ.get("ARGS") else DEFAULT_ARGS[tool]
+    arguments = call_arguments(tool, os.environ.get("ARGS"))
     session = boto3.Session()
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:

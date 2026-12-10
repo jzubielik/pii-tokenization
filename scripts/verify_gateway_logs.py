@@ -170,7 +170,9 @@ def main() -> int:
     print(f"verify-gateway-logs: {out.relative_to(ROOT)}; plain values: {plain or 'none'}")
     if plain:
         print(f"  FAIL plain values in the gateway's log: {plain}")
-    return 1 if plain else 0
+    if with_body:
+        print(f"  FAIL {with_body} entries hold a request or response body")
+    return 1 if plain or with_body else 0
 
 
 if __name__ == "__main__":
