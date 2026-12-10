@@ -27,8 +27,9 @@ def cloudwatch_identifiers() -> list[dict]:
     """CloudWatch Logs custom data identifiers: one per position of the number in the event.
 
     CloudWatch forbids parentheses, so a digit-run boundary is a [^0-9] that is part of the
-    match: the mask covers exactly the 11-digit runs and one character on each side, and never
-    a longer run such as a timestamp (make probe-patterns, 2026-12-06).
+    match, and the eleven digits are written out, each but the first after an optional space
+    or hyphen: the mask covers a run of 11 digits in either spelling and one character on each
+    side, and never a longer run such as a timestamp. It checks no check digit.
     """
     return [rule for p in identifier_patterns() for rule in p["cloudwatch"]]
 

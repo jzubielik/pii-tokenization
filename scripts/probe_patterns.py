@@ -25,8 +25,10 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
+from infra.config import cloudwatch_identifiers
 from infra.naming import PREFIX, validate_env
 from piitoken.identifiers import Identifiers
+from scripts.verify_regex_engines import maskable, python_spans
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "tests/data/regex_samples.json"
@@ -39,14 +41,14 @@ EXTRA = [
     {"id": "account_12", "text": '{"account_id":"123456789012"}'},
     {"id": "nanos_19", "text": '{"timeUnixNano":1796549092736245248}'},
 ]
-CLOUDWATCH_PATTERNS = {
+CLOUDWATCH_PATTERNS = {rule["name"]: rule["regex"] for rule in cloudwatch_identifiers()}
+# Lookarounds are refused by CreateGuardrail ("Regex pattern is invalid", 2026-12-06).
+GUARDRAIL_PATTERNS = {
     "NATIONAL_ID_ALL": "^[0-9]{11}$",
     "NATIONAL_ID_START": "^[0-9]{11}[^0-9]",
     "NATIONAL_ID_END": "[^0-9][0-9]{11}$",
     "NATIONAL_ID_MID": "[^0-9][0-9]{11}[^0-9]",
 }
-# Lookarounds are refused by CreateGuardrail ("Regex pattern is invalid", 2026-12-06).
-GUARDRAIL_PATTERNS = CLOUDWATCH_PATTERNS
 CONTROL_PATTERNS = {"NATIONAL_ID": "[0-9]{11}"}
 STARS = re.compile(r"\*+")
 WAIT = 120
@@ -149,10 +151,9 @@ def mask_verdict(text: str, masked: str) -> dict:
     if len(masked) != len(text):
         return {"verdict": "length changed", "masked": masked}
     stars = {i for m in STARS.finditer(masked) for i in range(*m.span())}
-    [pattern] = Identifiers.load().patterns
-    spans = {i for m in pattern.regex.finditer(text) for i in range(*m.span())}
+    spans = {i for a, b in python_spans(text) for i in range(a, b)}
     missed = sorted(spans - stars)
-    extra = sorted(stars - spans)
+    extra = sorted(stars - spans - maskable(text))
     if missed:
         verdict = "misses"
     elif not extra:

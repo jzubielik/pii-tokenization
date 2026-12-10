@@ -2,18 +2,21 @@
 verify-regex-engines.
 
 Every sample of tests/data/regex_samples.json goes through:
-- Python: the tokenizer's patterns (scripts.regex_ref), every run of exactly 11 digits;
+- Python: what the tokenizer replaces, every run of exactly 11 digits and every valid
+  identifier written with separators between the digits;
 - CloudWatch Logs: written to the regex-probe group by the probe role, read back masked by the
   caller (no unmask); the mask keeps the text length, one asterisk per masked character.
 
 The guardrail has no identifier pattern: the interceptor masks a
 run that fails the check digit, so there is no third engine to compare.
 
-Expected: every Python match is under the mask, and the mask covers no other digit. The
-CloudWatch rules carry the digit-run boundary as a [^0-9] inside the match, so one character on
-each side of a number is masked too; that is recorded, not a failure. A Python match left
-visible or another digit masked fails the test (exit code 1). The sample "valid" not matched,
-or log events missing after WAIT seconds, stop the script: both mean a broken setup.
+Expected: every Python match is under the mask, and the mask covers no digit outside a run of
+11 digits. The CloudWatch rules check no check digit, so they also mask 11 digits written with
+separators that are no valid identifier; and they carry the digit-run boundary as a [^0-9]
+inside the match, so one character on each side of a number is masked too. Both are recorded,
+not a failure. A Python match left visible or another digit masked fails the test (exit code
+1). The sample "valid" not matched, or log events missing after WAIT seconds, stop the script:
+both mean a broken setup.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ import boto3
 
 from infra.config import PROBE_STREAM
 from infra.naming import PREFIX, validate_env
-from piitoken.identifiers import Identifiers
+from piitoken.identifiers import SEPARATORS, Identifiers
 from scripts.verify_free_text import probe_session
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,10 +44,21 @@ CONTROL = "valid"
 WAIT = 120
 MARK = "regex-engines"
 STARS = re.compile(r"\*+")
+# Eleven digits, each but the first after at most one separator, with no digit on either side.
+ELEVEN = re.compile(rf"(?<!\d)\d(?:[{re.escape(SEPARATORS)}]?\d){{10}}(?!\d)")
 
 
 def python_spans(text: str) -> list[tuple[int, int]]:
-    return [m.span() for p in Identifiers.load().patterns for m in p.regex.finditer(text)]
+    """What the tokenizer replaces: every run a pattern matches and every valid identifier
+    written with separators."""
+    identifiers = Identifiers.load()
+    runs = {m.span() for p in identifiers.patterns for m in p.regex.finditer(text)}
+    return sorted(runs | {(m.start, m.end) for m in identifiers.find(text)})
+
+
+def maskable(text: str) -> set[int]:
+    """The positions the CloudWatch rules may mask: runs of 11 digits in either spelling."""
+    return {i for m in ELEVEN.finditer(text) for i in range(*m.span())}
 
 
 def mask_check(original: str, masked: str) -> dict:
@@ -53,7 +67,7 @@ def mask_check(original: str, masked: str) -> dict:
         raise SystemExit(f"mask changed the text length: {masked!r}")
     stars = {i for m in STARS.finditer(masked) for i in range(*m.span())}
     spans = python_spans(original)
-    inside = {i for a, b in spans for i in range(a, b)}
+    inside = {i for a, b in spans for i in range(a, b)} | maskable(original)
     outside = sorted(stars - inside)
     return {
         "masked": masked,

@@ -4,6 +4,7 @@ import pytest
 from aws_cdk.assertions import Template
 
 from infra.app import build
+from infra.config import cloudwatch_identifiers
 from infra.stacks.gateway import tool_policy
 from tests.conftest import TEST_CONTEXT
 
@@ -109,7 +110,8 @@ def test_log_delivery_data_key_bound_to_the_accounts_logs(t):
 def test_application_logs(t):
     [group] = resources(t, "AWS::Logs::LogGroup").values()
     assert group["Properties"]["RetentionInDays"] == 1
-    assert "[0-9]{11}" in json.dumps(group["Properties"]["DataProtectionPolicy"])
+    policy = json.dumps(group["Properties"]["DataProtectionPolicy"])
+    assert all(json.dumps(r["regex"])[1:-1] in policy for r in cloudwatch_identifiers())
     t.has_resource_properties("AWS::Logs::DeliverySource", {"LogType": "APPLICATION_LOGS"})
     t.resource_count_is("AWS::Logs::Delivery", 1)
     [delivery] = t.find_resources("AWS::Logs::Delivery").values()

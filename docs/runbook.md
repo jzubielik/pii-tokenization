@@ -355,7 +355,7 @@ not permitted to read; they run with the account administrator's profile (sectio
 
 | Order | Command | Verifies |
 | --- | --- | --- |
-| 1 | `make verify-regex-engines ENV=<env>` | The identifier pattern matches identically in Python and in CloudWatch masking. |
+| 1 | `make verify-regex-engines ENV=<env>` | CloudWatch masking covers every identifier that the tokenizer replaces, written together or with separators, and no digit outside a run of 11 digits. |
 | 2 | `make verify-free-text ENV=<env>` | The guardrail detects identifiers in free-text samples; three runs per sample. |
 | 3 | `make verify-gateway-logs ENV=<env>` | Gateway logs contain no request or response bodies. |
 | 4 | `make verify-client-id ENV=<env>` | Cedar evaluates `client_id`. Redeploys the Gateway stack. |
@@ -727,6 +727,7 @@ the next `make deploy`.
 | Backups are stored in the account of the environment. | An administrator of that account who changes IAM can reach both the table and its backups. | A separate backup account with a copy rule, and Vault Lock (section 13); both are outside the scope of the project. |
 | Tokens are the same in every session and for every user of an environment. | Logs, spans and Memory do not reveal a value, but they show that different conversations concern the same person. | None; the scope of a token is the environment. |
 | Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form. National IDs are found by pattern and check digit, independently of the guardrail. | Fields that always hold personal data are classified by name (section 15), not left to detection. In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or a country code; a single name, an address without a postal code and Memory events are not covered. |
+| The national ID rules of the data protection policy do not verify the check digit. | Any run of 11 digits, written together or with single spaces or hyphens, is masked in the log groups. This includes part of some identifiers that contain hyphens: about 3% of UUIDs and under 1% of tokens. | A reader with `logs:Unmask` (the auditor) sees the full entry. |
 | The policy engine evaluates tool arguments after values are restored. | Cedar receives plain values of the arguments. | The rules of the project do not read arguments. |
 | The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 

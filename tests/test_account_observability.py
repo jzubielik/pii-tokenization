@@ -22,7 +22,8 @@ def test_invocation_log_group_has_no_environment():
     group = r["InvocationLogs"]["Properties"]
     assert group["LogGroupName"] == "/pii-token/bedrock-invocations"
     assert group["RetentionInDays"] == 1
-    assert "[0-9]{11}" in json.dumps(group["DataProtectionPolicy"])
+    custom = group["DataProtectionPolicy"]["Configuration"]["CustomDataIdentifier"]
+    assert [i["Regex"] for i in custom] == [r["regex"] for r in cloudwatch_identifiers()]
     role = r["InvocationLogRole"]["Properties"]
     assert role["RoleName"] == "pii-token-bedrock-logging" and role["Path"] == "/pii-token/"
     writes = json.dumps(role["Policies"])

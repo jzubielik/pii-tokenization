@@ -42,6 +42,12 @@
   "spaced": {
     "NATIONAL_ID": []
   },
+  "hyphenated": {
+    "NATIONAL_ID": []
+  },
+  "spaced_wrong_check_digit": {
+    "NATIONAL_ID": []
+  },
   "token_new": {
     "NATIONAL_ID": []
   },
