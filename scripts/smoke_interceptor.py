@@ -1,15 +1,17 @@
-"""Invoke the deployed interceptor directly with the two MCP events the gateway sends, before
-the gateway exists; run by make smoke-interceptor:
+"""Invoke the deployed interceptor functions directly with the two MCP events the tools gateway
+sends, before the gateways exist; run by make smoke-interceptor. Each event goes to the function
+the gateway calls with it (lambdas/interceptor.py, served_by):
 
-1. a tools/call response of Claims___get_claim with the plain claim: the function must return
-   it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
-2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1:
-   the function must restore 12345678903 from the vault;
+1. a tools/call response of Claims___get_claim with the plain claim, to the tokenizer: it must
+   return it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
+2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1,
+   to the restorer: it must restore 12345678903 from the vault;
 3. a tools/call response whose free-text field has two IDs with a wrong check digit separated
-   by a comma only (the guardrail let the second one through): both must come back as
-   {INVALID_NATIONAL_ID} and no run of 11 digits may be left.
+   by a comma only (the guardrail let the second one through), to the tokenizer: both must come
+   back as {INVALID_NATIONAL_ID} and no run of 11 digits may be left.
 
-Exercises the HMAC key in KMS, the vault table and ApplyGuardrail with the function's own role.
+Exercises, each with the function's own role, the HMAC key in KMS, the index entries of the
+vault and ApplyGuardrail (tokenizer) and the token entries of the vault (restorer).
 """
 
 from __future__ import annotations
@@ -22,7 +24,8 @@ import sys
 import boto3
 
 from infra.config import REQUIRED_GROUP
-from infra.naming import PREFIX, validate_env
+from infra.naming import Names, validate_env
+from lambdas.interceptor import RESTORE, TOKENIZE, served_by
 from piitoken.vault import TOKEN
 from scripts.caller import headers
 
@@ -81,6 +84,11 @@ def call(rpc_id: int, name: str, arguments: dict) -> dict:
     }
 
 
+def function_for(env: str, event: dict) -> str:
+    component = {TOKENIZE: "tokenizer", RESTORE: "restorer"}[served_by(event)]
+    return Names(env, "", "", "").resource(component)
+
+
 def invoke(lam, function: str, event: dict) -> dict:
     out = lam.invoke(FunctionName=function, Payload=json.dumps(event).encode())
     payload = json.loads(out["Payload"].read())
@@ -112,14 +120,16 @@ def main() -> int:
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     lam = session.client("lambda")
-    function = f"{PREFIX}-{env}-interceptor"
+
+    def send(event: dict) -> dict:
+        return invoke(lam, function_for(env, event), event)
 
     body = call(1, "Claims___get_claim", {"claimId": "CLM-1001"})
     result = {"content": [{"type": "text", "text": json.dumps(CLAIM)}]}
-    _, token = check_response(invoke(lam, function, mcp_event(body, result)))
+    _, token = check_response(send(mcp_event(body, result)))
 
     body = call(2, "Policies___find_by_national_id", {"nationalId": token})
-    mcp = invoke(lam, function, mcp_event(body))
+    mcp = send(mcp_event(body))
     args = mcp["transformedGatewayRequest"]["body"]["params"]["arguments"]
     print(f"request: {token} -> {args['nationalId']} (expected {NATIONAL_ID})")
     failures = [] if args["nationalId"] == NATIONAL_ID else ["request: value not restored"]
@@ -127,7 +137,7 @@ def main() -> int:
     body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})
     text = json.dumps({"description": f"Claimant gave IDs {INVALID_PAIR} on two forms."})
     result = {"content": [{"type": "text", "text": text}]}
-    failures += check_invalid_pair(invoke(lam, function, mcp_event(body, result)))
+    failures += check_invalid_pair(send(mcp_event(body, result)))
 
     for f in failures:
         print(f"  FAIL {f}")

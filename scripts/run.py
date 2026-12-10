@@ -38,7 +38,7 @@ from infra.config import REQUIRED_GROUP
 from infra.naming import validate_env
 from scripts.exchange import claims, exchanged_token
 from scripts.flow import QUESTION
-from scripts.mcp_call import TOKENS, post, stack_outputs
+from scripts.mcp_call import TOKENS, gateway_url, post, stack_outputs
 from scripts.users import USERS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,7 +107,7 @@ def main() -> int:
         url = (f"https://bedrock-agentcore.{session.region_name}.amazonaws.com/runtimes/{arn}"
                "/invocations?qualifier=DEFAULT")  # fmt: skip
     else:
-        url = f"{stack_outputs(session, f'PiiToken-{env}-Gateway')['GatewayUrl']}/Agent/invocations"
+        url = f"{gateway_url(session, env, 'Entry')}/Agent/invocations"
 
     token = json.loads((TOKENS / env / f"{user}.json").read_text())["access_token"]
     if direct:

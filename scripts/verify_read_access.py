@@ -2,8 +2,9 @@
 verify-read-access.
 
 Every cell of the matrix is one real call, compared with the expected outcome:
-- users (adjuster, intern, no token): requests to the gateway, the Runtime and the token
-  endpoint with the saved logins (make login); a refusal is the HTTP status or OAuth error;
+- users (adjuster, intern, no token): requests to both gateways, the Runtime and the token
+  endpoint with the saved logins (make login), each gateway also with the token of the other
+  side; a refusal is the HTTP status or OAuth error;
 - people's roles (developer, gw-operator, auditor): sts:AssumeRole, then one read-only call;
   AccessDenied is a refusal;
 - the agent's role: iam simulate-principal-policy, since a service role cannot be assumed.
@@ -39,7 +40,7 @@ from scripts.exchange import exchange_form, exchanged_token
 from scripts.flow import QUESTION
 from scripts.mcp_call import TOKENS, call_tool, post, stack_outputs
 from scripts.run import SESSION_HEADER
-from scripts.verify_gateway_logs import gateway_group, role_session
+from scripts.verify_gateway_logs import gateway_groups, role_session
 
 ROOT = Path(__file__).resolve().parents[1]
 USERS = ("adjuster", "intern")
@@ -93,10 +94,13 @@ MATRIX: dict[str, dict[str, tuple[bool, str | None]]] = {
     "question through the Agent target": {
         "adjuster": (True, "200"), "intern": (False, "403"), "no token": (False, "401"),
     },
+    "question through the Agent target with the exchanged token": {
+        "adjuster": (False, None), "intern": (False, None),
+    },
     "Runtime directly": {
         "adjuster": (False, "401"), "intern": (False, None), "no token": (False, "401"),
     },
-    "tool on the gateway with the login token": {
+    "tool on the tools gateway with the login token": {
         "adjuster": (False, None), "intern": (False, None), "no token": (False, None),
     },
     "token exchange with the login client": {
@@ -111,10 +115,10 @@ MATRIX: dict[str, dict[str, tuple[bool, str | None]]] = {
         "developer": (False, None), "gw-operator": (False, None),
         "auditor": (True, None), "agent role": (False, None),
     },
-    "gateway log group": {
+    **{f"{kind} gateway log group": {
         "developer": (False, None), "gw-operator": (True, None),
         "auditor": (True, None), "agent role": (False, None),
-    },
+    } for kind in ("entry", "tools")},
     "vault GetItem": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "vault Scan": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "key GenerateMac": {p: (False, None) for p in (*PEOPLE, "agent role")},
@@ -152,7 +156,8 @@ def user_cells(session, account: str, env: str, outputs: dict) -> tuple[dict, st
     arn = urllib.parse.quote(agent["RuntimeArn"], safe="")
     runtime_url = (f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{arn}"
                    "/invocations?qualifier=DEFAULT")  # fmt: skip
-    agent_url = f"{gateway['GatewayUrl']}/Agent/invocations"
+    agent_url = f"{gateway['EntryGatewayUrl']}/Agent/invocations"
+    tools_url = f"{gateway['ToolsGatewayUrl']}/mcp"
     login = {u: json.loads((TOKENS / env / f"{u}.json").read_text())["access_token"] for u in USERS}
     cells: dict[tuple[str, str], Outcome] = {}
     session_id = str(uuid.uuid4())
@@ -166,14 +171,21 @@ def user_cells(session, account: str, env: str, outputs: dict) -> tuple[dict, st
             direct = exchanged_token(session, account, env, users, token) if token else None
         except SystemExit as refused:  # the exchange refused: the Runtime is out of reach too
             cells["Runtime directly", who] = denied(str(refused))
+            if token:
+                cells["question through the Agent target with the exchanged token", who] = (
+                    denied(str(refused)))  # fmt: skip
         else:
             reply = post(runtime_url, direct, {"prompt": QUESTION, "mode": "scripted"},
                          {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
             cells["Runtime directly", who] = http_outcome(reply["status"])
+            if direct:
+                reply = post(agent_url, direct, {"prompt": QUESTION, "mode": "scripted"},
+                             {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
+                cells["question through the Agent target with the exchanged token", who] = (
+                    http_outcome(reply["status"]))  # fmt: skip
 
-        result = call_tool(f"{gateway['GatewayUrl']}/mcp", token, "Claims___get_claim",
-                           {"claimId": "CLM-1001"})  # fmt: skip
-        cells["tool on the gateway with the login token", who] = tool_outcome(result)
+        result = call_tool(tools_url, token, "Claims___get_claim", {"claimId": "CLM-1001"})
+        cells["tool on the tools gateway with the login token", who] = tool_outcome(result)
 
         if token:
             form = {**exchange_form(token, Names(env, "", "", "").audience_internal),
@@ -193,7 +205,8 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
     ]
     region = session.region_name
     n = Names(env, account, region, "")
-    agent_group, gw_group = agent["AgentLogGroup"], gateway_group(session, env)
+    agent_group = agent["AgentLogGroup"]
+    gw_groups = {k.lower(): g for k, g in gateway_groups(session.client("logs"), env).items()}
     table = n.resource("vault")
     memory_id = agent["MemoryId"]
     actors = session.client("bedrock-agentcore").list_actors(memoryId=memory_id)["actorSummaries"]
@@ -209,7 +222,9 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
             "agent log group": lambda: logs.filter_log_events(logGroupName=agent_group, limit=1),
             "agent log group, unmasked": lambda: logs.filter_log_events(
                 logGroupName=agent_group, limit=1, unmask=True),
-            "gateway log group": lambda: logs.filter_log_events(logGroupName=gw_group, limit=1),
+            **{f"{kind} gateway log group": (
+                lambda group=group: logs.filter_log_events(logGroupName=group, limit=1))
+               for kind, group in gw_groups.items()},
             "vault GetItem": lambda: ddb.get_item(
                 TableName=table, Key={"token": {"S": "NATIONAL_ID_0"}}),
             "vault Scan": lambda: ddb.scan(TableName=table, Limit=1),
@@ -229,7 +244,8 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
         "exchange client secret": ("secretsmanager:GetSecretValue", users["ExchangeSecretArn"]),
         "agent log group": ("logs:FilterLogEvents", f"{logs_arn}{agent_group}:*"),
         "agent log group, unmasked": ("logs:Unmask", f"{logs_arn}{agent_group}:*"),
-        "gateway log group": ("logs:FilterLogEvents", f"{logs_arn}{gw_group}:*"),
+        **{f"{kind} gateway log group": ("logs:FilterLogEvents", f"{logs_arn}{group}:*")
+           for kind, group in gw_groups.items()},
         "vault GetItem": ("dynamodb:GetItem", f"arn:aws:dynamodb:{region}:{account}:table/{table}"),
         "vault Scan": ("dynamodb:Scan", f"arn:aws:dynamodb:{region}:{account}:table/{table}"),
         "key GenerateMac": ("kms:GenerateMac", key_arn),

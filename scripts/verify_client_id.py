@@ -25,7 +25,7 @@ import boto3
 from infra.naming import validate_env
 from scripts.deploy import deploy
 from scripts.exchange import exchanged_token
-from scripts.mcp_call import DEFAULT_ARGS, TOKENS, call_tool, stack_outputs
+from scripts.mcp_call import DEFAULT_ARGS, TOKENS, call_tool, gateway_url, stack_outputs
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = "Claims___get_claim"
@@ -66,7 +66,7 @@ def main() -> int:
     steps = []
     for variant, expected in STEPS:
         deploy(session, ["Gateway"], variant)
-        url = stack_outputs(session, f"PiiToken-{env}-Gateway")["GatewayUrl"]
+        url = gateway_url(session, env, "Tools")
         result = call_tool(f"{url}/mcp", token, TOOL, DEFAULT_ARGS[TOOL])
         steps.append({"variant": variant, "expected": expected, "observed": outcome(result),
                       "status": result["status"], "body": result["body"]})  # fmt: skip

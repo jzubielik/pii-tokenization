@@ -1,12 +1,12 @@
-"""Whether the gateway's application log holds plain values, run by make
+"""Whether the gateways' application logs hold plain values, run by make
 verify-gateway-logs.
 
-One scripted question as adjuster through the Agent target (the agent then calls both tools),
-then the gateway's log group read by pii-token-<env>-auditor with unmask, so masking cannot hide
-a value. Expected since the delivery leaves out body: entries for the run, none with
-requestBody or responseBody, no plain value of the example (national ID, name, address)
-anywhere in them. A plain value fails the test (exit code 1); so do missing entries after WAIT
-seconds.
+One scripted question as adjuster through the Agent target of the entry gateway (the agent then
+calls both tools through the tools gateway), then the log groups of both gateways read by
+pii-token-<env>-auditor with unmask, so masking cannot hide a value. Expected since the
+delivery leaves out body: entries for the run, none with requestBody or responseBody, no plain
+value of the example (national ID, name, address) anywhere in them. A plain value fails the
+test (exit code 1); so do missing entries after WAIT seconds.
 
 When bodies are logged (before the change), each target's requestBody and responseBody are also
 classified as value, token, none or absent: grouped by request_id, the Agent target by its
@@ -27,9 +27,9 @@ from pathlib import Path
 
 import boto3
 
-from infra.naming import PREFIX, validate_env
+from infra.naming import PREFIX, Names, validate_env
 from scripts.flow import QUESTION
-from scripts.mcp_call import TOKENS, post, stack_outputs
+from scripts.mcp_call import TOKENS, gateway_url, post
 from scripts.run import SESSION_HEADER
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,21 +61,27 @@ def role_session(session, account: str, env: str, name: str):
     )
 
 
-def gateway_group(session, env: str) -> str:
-    prefix = f"/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/{PREFIX}-{env}-gateway-"
-    groups = session.client("logs").describe_log_groups(logGroupNamePrefix=prefix)["logGroups"]
-    if len(groups) != 1:
-        raise SystemExit(f"expected one gateway log group under {prefix}, found {len(groups)}")
-    return groups[0]["logGroupName"]
+def gateway_groups(logs, env: str) -> dict[str, str]:
+    """The application log group of each gateway (Entry, Tools), named after its id."""
+    n = Names(env, "", "", "")
+    found = {}
+    for kind, name in (("Entry", n.entry_gateway), ("Tools", n.tools_gateway)):
+        prefix = f"/aws/vendedlogs/bedrock-agentcore/gateway/APPLICATION_LOGS/{name}-"
+        groups = logs.describe_log_groups(logGroupNamePrefix=prefix)["logGroups"]
+        if len(groups) != 1:
+            raise SystemExit(f"expected one gateway log group under {prefix}, found {len(groups)}")
+        found[kind] = groups[0]["logGroupName"]
+    return found
 
 
-def read_entries(logs, group: str, start_ms: int) -> list[dict]:
+def read_entries(logs, groups: list[str], start_ms: int) -> list[dict]:
     entries = []
-    for page in logs.get_paginator("filter_log_events").paginate(
-        logGroupName=group, startTime=start_ms, unmask=True
-    ):
-        for e in page["events"]:
-            entries.append(json.loads(e["message"]))
+    for group in groups:
+        for page in logs.get_paginator("filter_log_events").paginate(
+            logGroupName=group, startTime=start_ms, unmask=True
+        ):
+            for e in page["events"]:
+                entries.append(json.loads(e["message"]))
     return entries
 
 
@@ -117,8 +123,8 @@ def main() -> int:
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    url = f"{stack_outputs(session, f'PiiToken-{env}-Gateway')['GatewayUrl']}/Agent/invocations"
-    group = gateway_group(session, env)
+    url = f"{gateway_url(session, env, 'Entry')}/Agent/invocations"
+    groups = list(gateway_groups(session.client("logs"), env).values())
     logs = role_session(session, account, env, "auditor").client("logs")
 
     token = json.loads((TOKENS / env / f"{USER}.json").read_text())["access_token"]
@@ -131,14 +137,14 @@ def main() -> int:
 
     print(f"waiting up to {WAIT}s for the gateway's entries...", flush=True)
     deadline = time.monotonic() + WAIT
-    while not read_entries(logs, group, start_ms):
+    while not read_entries(logs, groups, start_ms):
         if time.monotonic() > deadline:
             print(f"no entries after {WAIT}s")
             return 1
         time.sleep(15)
     # The tool calls follow the first entry by seconds; delivery batches them.
     time.sleep(SETTLE)
-    entries = read_entries(logs, group, start_ms)
+    entries = read_entries(logs, groups, start_ms)
     found = by_target(entries)
     text = json.dumps(entries, ensure_ascii=False)
     plain = [v for v in PLAIN if v in text]
@@ -153,7 +159,7 @@ def main() -> int:
             {
                 "test": "verify-gateway-logs",
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
-                "group": group,
+                "groups": groups,
                 "entries": len(entries),
                 "entriesWithBody": with_body,
                 "plainValues": plain,

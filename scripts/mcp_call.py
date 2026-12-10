@@ -1,8 +1,9 @@
-"""Call one tool through the gateway, run by make mcp:
+"""Call one tool through the tools gateway, run by make mcp:
 
   USER   whose saved login (make login) is used
-  TOKEN  exchanged: the login token exchanged as the gateway does (scripts/exchange.py)
-         login:     the login token as is
+  TOKEN  exchanged: the login token exchanged as the entry gateway does (scripts/exchange.py),
+                    the token the agent calls tools with
+         login:     the login token as is, which the tools gateway's authorizer refuses
          none:      no Authorization header
   TOOL   <target>___<tool>; ARGS (JSON) are its arguments, required except for
          Claims___get_claim and Policies___find_by_national_id, which have sample arguments
@@ -85,6 +86,13 @@ def stack_outputs(session, stack: str) -> dict:
     return {o["OutputKey"]: o["OutputValue"] for o in found["Outputs"]}
 
 
+def gateway_url(session, env: str, side: str) -> str:
+    """Entry: the user's questions (Agent target). Tools: the agent's tool calls (/mcp)."""
+    if side not in ("Entry", "Tools"):
+        raise ValueError(f"side must be Entry or Tools, not {side!r}")
+    return stack_outputs(session, f"PiiToken-{env}-Gateway")[f"{side}GatewayUrl"]
+
+
 def call_arguments(tool: str, given: str | None) -> dict:
     """ARGS as given; without it the sample arguments of one of the project's own tools."""
     if given:
@@ -105,7 +113,7 @@ def main() -> int:
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     users = stack_outputs(session, f"PiiToken-{env}-Users")
-    gateway = stack_outputs(session, f"PiiToken-{env}-Gateway")
+    url = gateway_url(session, env, "Tools")
 
     token = None
     if mode != "none":
@@ -117,7 +125,7 @@ def main() -> int:
     else:
         print("token: none")
 
-    result = call_tool(f"{gateway['GatewayUrl']}/mcp", token, tool, arguments)
+    result = call_tool(f"{url}/mcp", token, tool, arguments)
     print(f"{result['step']}: HTTP {result['status']}")
     print(json.dumps(result["body"], indent=2, ensure_ascii=False))
     return 0

@@ -349,8 +349,9 @@ login:
 		--client-id "$$(out LoginClientId)" --audience https://pii-token-$(ENV).invalid/agent \
 		--env $(ENV) --user $(USER_NAME) $(if $(PRINT),--print-url)
 
-# The deployed interceptor called directly with a tool response and a tool request
-# (scripts/smoke_interceptor.py): key, vault and guardrail before the gateway exists.
+# The deployed interceptor functions called directly, a tool response to the tokenizer and a
+# tool request to the restorer (scripts/smoke_interceptor.py): key, vault and guardrail before
+# the gateways exist.
 smoke-interceptor:
 	$(require_env)
 	@$(AWS_RUN) python -m scripts.smoke_interceptor
@@ -393,7 +394,7 @@ import: build/agent/main.py
 	$(require_env)
 	@$(AWS_DOCKER) $(TTY) -v $(CURDIR):/work:ro $(IMAGE) python -m scripts.adopt apply
 
-# One tool call through the gateway as USER with TOKEN=<exchanged|login|none> and TOOL
+# One tool call through the tools gateway as USER with TOKEN=<exchanged|login|none> and TOOL
 # (scripts/mcp_call.py); ARGS='<json>' overrides the arguments. The saved login is refreshed on
 # the host first (the containers see ~/.config/pii-tokenization read-only).
 mcp:
@@ -411,7 +412,7 @@ mcp:
 		-v $(HOME)/.config/pii-tokenization:/tokens:ro -v $(CURDIR):/work:ro $(IMAGE) \
 		python -m scripts.mcp_call
 
-# One question to the agent through the gateway's Agent target as USER, MODE=scripted|model
+# One question to the agent through the entry gateway's Agent target as USER, MODE=scripted|model
 # (scripts/run.py); run-direct sends the same request straight to the Runtime. The saved login
 # is refreshed on the host first. PROMPT='<question>' asks a question of your own and prints it
 # as the agent received it.
@@ -438,8 +439,8 @@ run-direct:
 	@mkdir -p results
 	@$(refresh_login) && $(call RUN_AGENT,scripted,1)
 
-# Plain values in the gateway's application log? One scripted run as adjuster, then the log read
-# by the auditor with unmask (scripts/verify_gateway_logs.py).
+# Plain values in the gateways' application logs? One scripted run as adjuster, then both logs
+# read by the auditor with unmask (scripts/verify_gateway_logs.py).
 verify-gateway-logs: USER_NAME := adjuster
 verify-gateway-logs:
 	$(require_env)

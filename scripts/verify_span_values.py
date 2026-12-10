@@ -33,7 +33,7 @@ from pathlib import Path
 import boto3
 
 from infra.naming import validate_env
-from scripts.mcp_call import TOKENS, post, stack_outputs
+from scripts.mcp_call import TOKENS, gateway_url, post, stack_outputs
 from scripts.run import SESSION_HEADER
 from scripts.verify_gateway_logs import role_session
 
@@ -67,7 +67,7 @@ def main() -> int:
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     agent = stack_outputs(session, f"PiiToken-{env}-Agent")
-    url = f"{stack_outputs(session, f'PiiToken-{env}-Gateway')['GatewayUrl']}/Agent/invocations"
+    url = f"{gateway_url(session, env, 'Entry')}/Agent/invocations"
     token = json.loads((TOKENS / env / "adjuster.json").read_text())["access_token"]
     group = agent["AgentLogGroup"]
 

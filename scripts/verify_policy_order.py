@@ -31,7 +31,7 @@ from infra.naming import validate_env
 from piitoken.vault import TOKEN
 from scripts.deploy import deploy
 from scripts.exchange import exchanged_token
-from scripts.mcp_call import TOKENS, call_tool, stack_outputs
+from scripts.mcp_call import TOKENS, call_tool, gateway_url, stack_outputs
 from scripts.verify_client_id import outcome
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,8 +104,7 @@ def main() -> int:
     try:
         for variant in VARIANTS:
             deploy(session, ["Gateway"], variant)
-            gateway = stack_outputs(session, f"PiiToken-{env}-Gateway")
-            url = f"{gateway['GatewayUrl']}/mcp"
+            url = f"{gateway_url(session, env, 'Tools')}/mcp"
             data = data or data_token(url, token)
             # Metrics are per minute: start the variant's calls on a fresh minute, so the window
             # holds them alone (the get_claim call above stays in the minute before).

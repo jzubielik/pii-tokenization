@@ -56,3 +56,16 @@ def test_compare_checks_the_expected_detail():
 
 def test_matrix_has_no_cell_without_an_expectation():
     assert all(row for row in MATRIX.values())
+
+
+def test_matrix_covers_each_gateway_with_the_token_of_the_other_side():
+    """The entry gateway refuses the exchanged token, the tools gateway the login token."""
+    for operation in ("question through the Agent target with the exchanged token",
+                      "tool on the tools gateway with the login token"):  # fmt: skip
+        assert all(want is False for want, _ in MATRIX[operation].values()), operation
+
+
+def test_matrix_covers_the_log_group_of_each_gateway():
+    for kind in ("entry", "tools"):
+        row = MATRIX[f"{kind} gateway log group"]
+        assert {p for p, (want, _) in row.items() if want} == {"gw-operator", "auditor"}

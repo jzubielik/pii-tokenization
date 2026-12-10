@@ -1,11 +1,12 @@
-"""Is the HMAC key a KMS HMAC key, and does the interceptor use it? Run by
-make verify-key after a call through the gateway (make run or make smoke-interceptor).
+"""Is the HMAC key a KMS HMAC key, and does only the tokenizer use it? Run by
+make verify-key after a call through the gateways (make run or make smoke-interceptor).
 
 1. DescribeKey of HmacKeyArn (vault key stack): spec HMAC_256, usage GENERATE_VERIFY_MAC,
    Enabled;
 2. CloudTrail event history: GenerateMac events on this key in the last LOOKBACK hours, by
    caller role. CloudTrail delivers events within minutes, so the lookup is repeated for up to
-   WAIT seconds until the interceptor's role shows up.
+   WAIT seconds until the tokenizer's role shows up. A call by any other role, the restorer's
+   included, fails the check.
 
 Who may not use the key is measured by verify-read-access (row "key GenerateMac").
 Results: results/key.json with the key's metadata and event counts per role, never a request.
@@ -54,6 +55,17 @@ def callers(events: list[dict], key_arn: str) -> Counter:
     return found
 
 
+def caller_failures(found: Counter, tokenizer: str) -> list[str]:
+    """The tokenizer computes MACs; any other caller, the restorer included, is a failure."""
+    failures = []
+    if not found[tokenizer]:
+        failures.append(f"no GenerateMac by {tokenizer} in the last {LOOKBACK} h")
+    others = {r: n for r, n in found.items() if r != tokenizer}
+    if others:
+        failures.append(f"GenerateMac by other callers: {others}")
+    return failures
+
+
 def lookup(trail, since: datetime) -> list[dict]:
     pages = trail.get_paginator("lookup_events").paginate(
         LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": "GenerateMac"}],
@@ -68,7 +80,7 @@ def main() -> int:
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     key_arn = stack_outputs(session, Names(env, "", "", "").stack("Keys"))["HmacKeyArn"]
-    interceptor = Names(env, "", "", "").resource("interceptor")
+    tokenizer = Names(env, "", "", "").resource("tokenizer")
 
     metadata = session.client("kms").describe_key(KeyId=key_arn)["KeyMetadata"]
     failures = key_failures(metadata)
@@ -76,18 +88,14 @@ def main() -> int:
 
     trail = session.client("cloudtrail")
     since = datetime.now(UTC) - timedelta(hours=LOOKBACK)
-    print(f"waiting up to {WAIT}s for GenerateMac by {interceptor} in CloudTrail...", flush=True)
+    print(f"waiting up to {WAIT}s for GenerateMac by {tokenizer} in CloudTrail...", flush=True)
     deadline = time.monotonic() + WAIT
     while True:
         found = callers(lookup(trail, since), key_arn)
-        if found[interceptor] or time.monotonic() > deadline:
+        if found[tokenizer] or time.monotonic() > deadline:
             break
         time.sleep(30)
-    if not found[interceptor]:
-        failures.append(f"no GenerateMac by {interceptor} in the last {LOOKBACK} h")
-    others = {r: n for r, n in found.items() if r != interceptor}
-    if others:
-        failures.append(f"GenerateMac by other callers: {others}")
+    failures += caller_failures(found, tokenizer)
 
     out = ROOT / "results" / "key.json"
     out.write_text(json.dumps({

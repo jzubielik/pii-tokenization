@@ -11,9 +11,17 @@ from scripts.smoke_interceptor import (
     call,
     check_invalid_pair,
     check_response,
+    function_for,
     mcp_event,
 )
 from tests.test_interceptor_agent import make_handler
+
+
+def test_a_tool_result_goes_to_the_tokenizer_and_a_tool_call_to_the_restorer():
+    body = call(1, "Claims___get_claim", {"claimId": "CLM-1001"})
+    result = {"content": [{"type": "text", "text": "{}"}]}
+    assert function_for("pr-7", mcp_event(body, result)) == "pii-token-pr-7-tokenizer"
+    assert function_for("pr-7", mcp_event(body)) == "pii-token-pr-7-restorer"
 
 
 def test_events_round_trip_through_the_local_handler():

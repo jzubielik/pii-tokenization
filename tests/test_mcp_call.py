@@ -1,7 +1,33 @@
+from types import SimpleNamespace
+
 import pytest
 
 from scripts.exchange import exchange_form
-from scripts.mcp_call import DEFAULT_ARGS, call_arguments, parse, post
+from scripts.mcp_call import DEFAULT_ARGS, call_arguments, gateway_url, parse, post
+
+
+def outputs_session(outputs: dict):
+    stacks = {"Stacks": [{"Outputs": [{"OutputKey": k, "OutputValue": v}
+                                      for k, v in outputs.items()]}]}  # fmt: skip
+    asked = []
+
+    def describe_stacks(StackName):
+        asked.append(StackName)
+        return stacks
+
+    client = SimpleNamespace(describe_stacks=describe_stacks)
+    return SimpleNamespace(client=lambda name: client), asked
+
+
+def test_questions_go_to_the_entry_gateway_and_tool_calls_to_the_tools_gateway():
+    session, asked = outputs_session(
+        {"EntryGatewayUrl": "https://entry.invalid", "ToolsGatewayUrl": "https://tools.invalid"}
+    )
+    assert gateway_url(session, "dev", "Entry") == "https://entry.invalid"
+    assert gateway_url(session, "dev", "Tools") == "https://tools.invalid"
+    assert asked == ["PiiToken-dev-Gateway"] * 2
+    with pytest.raises(ValueError, match="Entry or Tools"):
+        gateway_url(session, "dev", "Agent")
 
 
 def test_exchange_asks_for_the_internal_audience():

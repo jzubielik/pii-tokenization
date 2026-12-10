@@ -10,8 +10,8 @@ stacks, in two runs with two identities:
          deploy role and the CloudFormation execution role:
          1. the keys into PiiToken-<env>-Keys, an IMPORT change set; in the prod release stage
             the key administrator does it instead (make keys, scripts/keys.py);
-         2. the Keys and Masking stacks deployed: the new interceptor role and the key policies
-            naming it, and the project key;
+         2. the Keys and Masking stacks deployed: the tokenizer and restorer roles and the key
+            policies naming them, and the project key;
          3. cdk import of the Users, Vault and Agent stacks with the plan's mapping: cdk keeps
             only the mapped resources in the template (aws-cdk-rfcs 0052).
          make deploy then adds the rest of each stack.
@@ -271,8 +271,9 @@ def apply(session, n: Names) -> None:
                              f"ENV={n.env} imports them, then make import again")  # fmt: skip
         deploy_cfn = deploy_role_session(session, n).client("cloudformation")
         import_keys(deploy_cfn, n, plan["keys"], cdk_role(n, "cfn-exec"))
-    # The Keys stack (the new interceptor role, the key policies naming it) and Masking (the
-    # project key) before any cdk import; stacks without changes are left as they are.
+    # The Keys stack (the tokenizer and restorer roles, the key policies naming them) and
+    # Masking (the project key) before any cdk import; stacks without changes are left as they
+    # are.
     deploy(session, ["Keys", "Masking"], require_approval="never")
     stacks = {s: m for s, m in plan["stacks"].items() if not stack_exists(cfn, s)}
     if not stacks:
