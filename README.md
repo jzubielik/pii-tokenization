@@ -38,92 +38,110 @@ turned back into the value by the one component that is permitted to do so.
 
 ## Design
 
-Every request to the agent and every tool call of the agent passes through one gateway. A
-single function attached to the gateway, the interceptor, replaces values with tokens on the
-way to the agent and tokens with values on the way to a tool or to the user.
+Every request to the agent passes through the entry gateway, and every tool call of the agent
+through the tools gateway. The interceptor is two functions, one per direction: the tokenizer
+replaces values with tokens on the way to the agent, the restorer replaces tokens with values on
+the way to a tool or to the user. Each gateway calls the tokenizer at the point where data moves
+toward the agent and the restorer where it moves away from it (ADR 0002).
 
 ```mermaid
 flowchart LR
     user([User])
-    subgraph gateway [AgentCore Gateway]
-        auth[JWT check]
-        icpt[Interceptor<br/>Lambda]
-        policy[Cedar policy]
+    subgraph entry [Entry gateway]
+        eauth[JWT check:<br/>login token]
+        etok[Tokenizer]
+        epol[Cedar policy]
+        eres[Restorer]
     end
     agent[Agent<br/>AgentCore Runtime]
     model[(Language model)]
     memory[(Memory)]
+    subgraph toolsgw [Tools gateway]
+        tauth[JWT check:<br/>exchanged token]
+        tres[Restorer]
+        tpol[Cedar policy]
+        ttok[Tokenizer]
+    end
     tools[Tools<br/>Lambda]
     vault[(Token vault<br/>DynamoDB)]
     hmac[HMAC key<br/>KMS]
     guard[Guardrail<br/>Bedrock]
 
-    user -- "plain values" --> auth
-    auth --> icpt
-    icpt --> policy
-    policy -- "tokens" --> agent
+    user -- "plain values" --> eauth
+    eauth --> etok --> epol
+    epol -- "tokens" --> agent
+    agent -- "answer, tokens" --> eres
+    eres -- "plain values" --> user
     agent -- "tokens" --> model
     agent -- "tokens" --> memory
-    agent -- "tokens" --> icpt
-    icpt -- "plain values" --> tools
-    icpt --- vault
-    icpt --- hmac
-    icpt --- guard
+    agent -- "tool call, tokens" --> tauth
+    tauth --> tres --> tpol
+    tpol -- "plain values" --> tools
+    tools -- "result, plain values" --> ttok
+    ttok -- "tokens" --> agent
+    etok & ttok -- "index entries, writes" --- vault
+    eres & tres -- "token entries, reads" --- vault
+    etok & ttok --- hmac
+    etok & ttok --- guard
 ```
 
 | Component | Role |
 | --- | --- |
-| AgentCore Gateway | The only entry to the agent and to the tools. Checks the caller's token, calls the interceptor and then evaluates the Cedar rules. |
-| Interceptor (`lambdas/interceptor.py`) | Tokenizes questions and tool results, restores tokens in tool arguments and in the answer. The only role of the environment that uses the HMAC key and reads the vault. |
-| Agent (`agent/`) | A Strands agent on AgentCore Runtime. Reachable only through the gateway, with a token the gateway exchanges for it. |
+| Entry gateway (AgentCore Gateway) | The only entry to the agent. Accepts the user's token only, calls the tokenizer with the question and the restorer with the answer, and evaluates the Cedar rule of the Agent target. |
+| Tools gateway (AgentCore Gateway) | The agent's only way to the tools. Accepts the token exchanged for the agent only, calls the restorer with a tool call and the tokenizer with its result, and evaluates the Cedar rules of the tools. |
+| Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results. The only role of the environment that uses the HMAC key; it reads the vault's index entries only, never a value. |
+| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer. Reads the vault's token entries only; computes no MAC and calls no guardrail. |
+| Agent (`agent/`) | A Strands agent on AgentCore Runtime. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. |
 | Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
 | Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
 | HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
-| Guardrail | Bedrock Guardrails, called by the interceptor to find names, phone numbers, e-mail addresses and postal addresses in free text. |
+| Guardrail | Bedrock Guardrails, called by the tokenizer to find names, phone numbers, e-mail addresses and postal addresses in free text. |
 | Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
 
 ## Flow of one question
 
 The user asks whether the person with a given national ID is the claimant of a claim. Plain
 values occur only on the boundary with the user and with the tools; each of those hops is
-handled by the gateway and the interceptor, never by the agent.
+handled by a gateway and an interceptor function, never by the agent.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as User
-    participant G as Gateway + interceptor
+    participant E as Entry gateway
     participant A as Agent
     participant M as Model
+    participant G as Tools gateway
     participant T as Tools
 
-    U->>G: question with a national ID (plain)
-    Note over G: token check, question tokenized,<br/>Cedar rule
-    G->>A: question with NATIONAL_ID_… (token)
+    U->>E: question with a national ID (plain)
+    Note over E: login token check, tokenizer,<br/>Cedar rule
+    E->>A: question with NATIONAL_ID_… (token)
     A->>M: prompt (tokens)
     M-->>A: call get_claim
     A->>G: get_claim {"claimId": "CLM-1001"}
+    Note over G: exchanged token check, restorer,<br/>Cedar rule
     G->>T: get_claim
     T-->>G: name, address, description with ID and phone (plain)
-    Note over G: fields tokenized,<br/>free text masked
+    Note over G: tokenizer: fields tokenized,<br/>free text masked
     G-->>A: NAME_…, ADDRESS_…, NATIONAL_ID_…, {PHONE}
     A->>M: tool result (tokens)
     M-->>A: call find_by_national_id
     A->>G: {"nationalId": "NATIONAL_ID_…"} (token)
-    Note over G: token restored in the<br/>argument that accepts it
+    Note over G: restorer: token restored in the<br/>argument that accepts it
     G->>T: {"nationalId": "12345678903"} (plain)
     T-->>G: holder name, policy (plain)
     G-->>A: NAME_… (the same token as before)
     A->>M: tool result (tokens)
     M-->>A: answer with tokens
     Note over A: Memory and traces<br/>written with tokens
-    A-->>G: answer with tokens
-    Note over G: tokens restored
-    G-->>U: answer with the name (plain)
+    A-->>E: answer with tokens
+    Note over E: restorer: tokens restored
+    E-->>U: answer with the name (plain)
 ```
 
-The data path runs locally, without an AWS account: the real interceptor and tools code with
-stand-ins for the gateway, the guardrail, the model, the vault and the HMAC key. The token
+The data path runs locally, without an AWS account: the real tokenizer, restorer and tools code
+with stand-ins for the two gateways, the guardrail, the model, the vault and the HMAC key. The token
 check, the Cedar rules and Memory are not part of this run. It prints every hop and who
 received plain values:
 
@@ -133,11 +151,12 @@ make flow
 
 ```
 Received plain values:
-  user        yes
-  Gateway     yes
-  agent       no
-  model       no
-  tools       yes
+  user          yes
+  entry gateway yes
+  agent         no
+  model         no
+  tools gateway yes
+  tools         yes
 ```
 
 ## What happens to each kind of data
@@ -223,10 +242,10 @@ release stage; the account has one more, shared by its environments.
 
 | Key | Protects | Cryptographic use | Administration |
 | --- | --- | --- | --- |
-| HMAC | Computes the tokens | The interceptor role only (`kms:GenerateMac`) | `pii-token-key-admin` |
-| Vault | The token table with the plain values and the index of issued tokens by MAC | The interceptor role through DynamoDB; the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
+| HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role only (`kms:GenerateMac`) | `pii-token-key-admin` |
+| Vault | The token table with the plain values and the index of issued tokens by MAC | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
 | Memory | Session history, with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
-| Project | Guardrail, client secret, gateway, log groups | Each role for its own resource only | The account, through IAM |
+| Project | Guardrail, client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
 | Backup (`prod`) | Recovery points of the token table | The AWS Backup storage service | `pii-token-backup-admin` |
 
@@ -267,7 +286,7 @@ fails when an identity is admitted to more than one role.
 | Path | Content |
 | --- | --- |
 | `piitoken/` | The tokenizer: identifier pattern and check digit, field classification, vault, configuration (`identifiers.json`). No AWS dependency except the store and the MAC it is given. |
-| `lambdas/` | The interceptor and the two sample tools. |
+| `lambdas/` | The interceptor, deployed as two functions (tokenizer and restorer), and the two sample tools. |
 | `agent/` | The agent, with a scripted model for runs without a model invocation. |
 | `infra/stacks/` | The CDK stacks of an environment: `Keys`, `Masking`, `Users`, `Vault`, `Gateway`, `Agent`, and `Backup` in the `prod` release stage. |
 | `infra/bootstrap/` | The account layer: permissions boundary, account roles and the policies of the deployment role. |
@@ -334,10 +353,10 @@ IAM policy simulator; the others call the services. Each check except `verify-de
 
 | Check | Confirms |
 | --- | --- |
-| `make verify-read-access` | Who may ask the agent, call a tool, read the agent and gateway log groups, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. |
+| `make verify-read-access` | Who may ask the agent, call a tool, use each gateway with the token of the other side, read the agent's and each gateway's log group, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. |
 | `make verify-model-log` | The agent's log group, the model invocation log and Memory hold no plain value; the token of the run is required in the agent's log group and in Memory. |
-| `make verify-gateway-logs` | The gateway's log holds no request or response body. |
-| `make verify-key` | Only the interceptor computes MACs with the HMAC key (CloudTrail). |
+| `make verify-gateway-logs` | The logs of both gateways hold no request or response body. |
+| `make verify-key` | Only the tokenizer computes MACs with the HMAC key; a MAC by the restorer or any other role fails the check (CloudTrail). |
 | `make verify-kms-deny` | The Runtime role cannot use a key outside the service it calls through. |
 | `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
 | `make verify-free-text` | Recall and precision of the guardrail per type of personal data on labeled English samples, against a minimum recall per type; and that it changes no token. |
