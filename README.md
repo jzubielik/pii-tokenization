@@ -1,0 +1,352 @@
+# pii-tokenization
+
+Tokenization of personal data for an AI agent on AWS. The agent answers questions about
+insurance claims by calling tools that return personal data, while the agent, the language model,
+the session memory and the logs hold tokens in place of the values.
+
+> **This repository is a demonstration.** It works on synthetic data (one claim, one policy,
+> one invented person) and shows a design and the checks that test it. It has not
+> been reviewed, load-tested or operated as a production system. The limitations it is known to
+> have are listed in [section 16 of the runbook](docs/runbook.md#16-limitations). Deploying it
+> creates billable AWS resources; the removal procedure is in
+> [section 9 of the runbook](docs/runbook.md#9-removal).
+
+## Contents
+
+1. [Problem](#problem)
+2. [Design](#design)
+3. [Flow of one question](#flow-of-one-question)
+4. [What happens to each kind of data](#what-happens-to-each-kind-of-data)
+5. [Two layers of protection](#two-layers-of-protection)
+6. [Keys and separation of duties](#keys-and-separation-of-duties)
+7. [Repository layout](#repository-layout)
+8. [Running the demonstration](#running-the-demonstration)
+9. [Verification](#verification)
+10. [Limitations](#limitations)
+
+## Problem
+
+An agent that reads claim files receives names, addresses, phone numbers and national
+identification numbers. Without protection these values are copied to every place the agent
+writes to: the prompt sent to the model, the session memory, the traces and the logs. Each of
+these places has its own readers, who do not need the values to do their work.
+
+Replacing the values with asterisks would stop the agent from working: it could not ask a
+second tool about the person the first tool returned. A token keeps that link. A token stands for
+one value, is the same wherever that value appears, does not reveal it, and can be
+turned back into the value by the one component that is permitted to do so.
+
+## Design
+
+Every request to the agent and every tool call of the agent passes through one gateway. A
+single function attached to the gateway, the interceptor, replaces values with tokens on the
+way to the agent and tokens with values on the way to a tool or to the user.
+
+```mermaid
+flowchart LR
+    user([User])
+    subgraph gateway [AgentCore Gateway]
+        auth[JWT check]
+        icpt[Interceptor<br/>Lambda]
+        policy[Cedar policy]
+    end
+    agent[Agent<br/>AgentCore Runtime]
+    model[(Language model)]
+    memory[(Memory)]
+    tools[Tools<br/>Lambda]
+    vault[(Token vault<br/>DynamoDB)]
+    hmac[HMAC key<br/>KMS]
+    guard[Guardrail<br/>Bedrock]
+
+    user -- "plain values" --> auth
+    auth --> icpt
+    icpt --> policy
+    policy -- "tokens" --> agent
+    agent -- "tokens" --> model
+    agent -- "tokens" --> memory
+    agent -- "tokens" --> icpt
+    icpt -- "plain values" --> tools
+    icpt --- vault
+    icpt --- hmac
+    icpt --- guard
+```
+
+| Component | Role |
+| --- | --- |
+| AgentCore Gateway | The only entry to the agent and to the tools. Checks the caller's token, calls the interceptor and then evaluates the Cedar rules. |
+| Interceptor (`lambdas/interceptor.py`) | Tokenizes questions and tool results, restores tokens in tool arguments and in the answer. The only role of the environment that uses the HMAC key and reads the vault. |
+| Agent (`agent/`) | A Strands agent on AgentCore Runtime. Reachable only through the gateway, with a token the gateway exchanges for it. |
+| Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
+| Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
+| HMAC key | A KMS key that computes the token from the kind and the value. |
+| Guardrail | Bedrock Guardrails, called by the interceptor to find names, phone numbers, e-mail addresses and postal addresses in free text. |
+| Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
+
+## Flow of one question
+
+The user asks whether the person with a given national ID is the claimant of a claim. Plain
+values occur only on the boundary with the user and with the tools; each of those hops is
+handled by the gateway and the interceptor, never by the agent.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant G as Gateway + interceptor
+    participant A as Agent
+    participant M as Model
+    participant T as Tools
+
+    U->>G: question with a national ID (plain)
+    Note over G: token check, question tokenized,<br/>Cedar rule
+    G->>A: question with NATIONAL_ID_… (token)
+    A->>M: prompt (tokens)
+    M-->>A: call get_claim
+    A->>G: get_claim {"claimId": "CLM-1001"}
+    G->>T: get_claim
+    T-->>G: name, address, description with ID and phone (plain)
+    Note over G: fields tokenized,<br/>free text masked
+    G-->>A: NAME_…, ADDRESS_…, NATIONAL_ID_…, {PHONE}
+    A->>M: tool result (tokens)
+    M-->>A: call find_by_national_id
+    A->>G: {"nationalId": "NATIONAL_ID_…"} (token)
+    Note over G: token restored in the<br/>argument that accepts it
+    G->>T: {"nationalId": "12345678903"} (plain)
+    T-->>G: holder name, policy (plain)
+    G-->>A: NAME_… (the same token as before)
+    A->>M: tool result (tokens)
+    M-->>A: answer with tokens
+    Note over A: Memory and traces<br/>written with tokens
+    A-->>G: answer with tokens
+    Note over G: tokens restored
+    G-->>U: answer with the name (plain)
+```
+
+The data path runs locally, without an AWS account: the real interceptor and tools code with
+stand-ins for the gateway, the guardrail, the model, the vault and the HMAC key. The token
+check, the Cedar rules and Memory are not part of this run. It prints every hop and who
+received plain values:
+
+```
+make flow
+```
+
+```
+Received plain values:
+  user        yes
+  Gateway     yes
+  agent       no
+  model       no
+  tools       yes
+```
+
+## What happens to each kind of data
+
+The interceptor decides by the place a value comes from. The lists of fields, the identifier
+pattern and the types the guardrail detects are in one file, `piitoken/identifiers.json`.
+
+```mermaid
+flowchart TD
+    start([Value on its way to the agent]) --> where{Where is it?}
+
+    where -- "user's question" --> q1{National ID<br/>with a valid check digit?}
+    q1 -- yes --> tok[Token<br/>KIND_xxxxxxxx-xxxxxxxx]
+    q1 -- no --> q2{Detected by<br/>the guardrail?}
+    q2 -- yes --> tok
+    q2 -- "no usable answer<br/>from the guardrail" --> refuse[Question refused<br/>HTTP 503]
+    q2 -- no --> q3{11 digits that fail<br/>the check digit?}
+    q3 -- yes --> inv["Marker {INVALID_NATIONAL_ID}"]
+    q3 -- no --> pass[Passed as it is]
+
+    where -- "tool result" --> f{Field of the result}
+    f -- "field with a kind" --> tok
+    f -- "plain field" --> p1{Valid national ID<br/>inside?}
+    p1 -- yes --> tok
+    p1 -- no --> q3
+    f -- "free-text field" --> g1{Valid national ID?}
+    g1 -- yes --> tok
+    g1 -- no --> g2{Detected by<br/>the guardrail?}
+    g2 -- yes --> mark["Marker, e.g. {PHONE}"]
+    g2 -- no --> q3
+    f -- "field on no list, value under no field,<br/>or text that is not a JSON object or list" --> stop[Whole result withheld]
+```
+
+| Term | Meaning |
+| --- | --- |
+| Token | A string such as `NAME_4bf35eaa-013deb1e`. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind always gives the same token within an environment. |
+| Marker | A fixed string in braces, such as `{PHONE}`. It states only the kind of the value that was removed, has no entry in the vault and cannot be restored. |
+| `{INVALID_NATIONAL_ID}` | The marker for a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on; it is not a valid national ID, so it does not become a token. |
+| Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
+
+Values detected in the user's question become tokens because the answer has to return them
+to the user. Values the guardrail detects in the free text of a tool result become markers and
+cannot be restored.
+
+Tool arguments follow the opposite direction: a token is restored to its value only in an
+argument configured to accept its kind, an argument outside the tool's input schema refuses
+the call, and the text of a failed call (`isError` or a JSON-RPC error) is never passed to the
+agent; the agent receives a fixed error category with the tool's field names, JSON type names
+and the configured kinds of token.
+
+## Two layers of protection
+
+```mermaid
+flowchart LR
+    subgraph l1 [Layer 1: interceptor]
+        direction TB
+        a1[Before the agent<br/>receives anything]
+        a2[Value becomes a token<br/>or a marker]
+    end
+    subgraph l2 [Layer 2: CloudWatch Logs data protection]
+        direction TB
+        b1[When a log entry<br/>is read]
+        b2[Match shown as asterisks<br/>without logs:Unmask]
+    end
+    l1 -- "a value that layer 1 missed<br/>and that reached a log" --> l2
+```
+
+| | Layer 1: interceptor | Layer 2: data protection policy |
+| --- | --- | --- |
+| Where | On the path of the data, before the agent and the model | In a log group, when an entry ingested after the policy was set is read |
+| Detection | Identifier pattern with a check digit, field lists, the guardrail | Four custom rules for a run of 11 digits and four managed identifiers (name, address, e-mail address, phone number) |
+| Effect | The value is replaced by a token or a marker | A reader without `logs:Unmask` sees asterisks; the stored entry is unchanged |
+| Applies | To every question and every tool result | Only to a value that reached a log in plain form |
+
+The second layer does not tokenize: CloudWatch Logs has no access to the HMAC key or to the
+vault, and nothing in a log is restored. When the first layer has replaced every value, the
+logs contain tokens and the second layer has nothing to mask.
+
+## Keys and separation of duties
+
+An environment has four customer managed KMS keys, and a fifth on an account in the `prod`
+release stage; the account has one more, shared by its environments.
+
+| Key | Protects | Cryptographic use | Administration |
+| --- | --- | --- | --- |
+| HMAC | Computes the tokens | The interceptor role only (`kms:GenerateMac`) | `pii-token-key-admin` |
+| Vault | The token table with the plain values | The interceptor role through DynamoDB; the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
+| Memory | Session history, with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
+| Project | Guardrail, client secret, gateway, log groups | Each role for its own resource only | The account, through IAM |
+| Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
+| Backup (`prod`) | Recovery points of the token table | The AWS Backup storage service | `pii-token-backup-admin` |
+
+On an account in the `test` release stage the CloudFormation execution role also administers
+the HMAC, vault and Memory keys; on a `prod` account their policies deny administration to
+every principal but the key administrator.
+
+The HMAC, vault and backup keys do not delegate to the account: a broad IAM policy such as
+`AdministratorAccess` gives no cryptographic operation with them.
+
+```mermaid
+flowchart TB
+    admin([Account administrator]) -- "bootstrap, account settings,<br/>test users, removal of data" --> account[Account layer]
+    keyadmin([Key administrator<br/>pii-token-key-admin]) -- "make keys" --> keys[Keys stack:<br/>HMAC, vault, Memory keys]
+    pipeline([Pipeline<br/>pii-token-pipeline-sso]) -- "make deploy" --> env[Environment stacks:<br/>Masking, Users, Vault, Gateway, Agent]
+    backupadmin([Backup administrator<br/>pii-token-backup-admin]) -- "make backup" --> backup[Backup stack:<br/>key, vault, plan]
+    restore([Restore operator<br/>pii-token-restore]) -- "make restore" --> table[(Token table<br/>from a recovery point)]
+
+    keyadmin -. "no cryptographic operation,<br/>no access to the table" .- keys
+    pipeline -. "no IAM, no key administration;<br/>on prod no deletion" .- env
+    backupadmin -. "cannot restore or copy" .- backup
+    restore -. "cannot delete recovery points,<br/>reads no item" .- table
+```
+
+The diagram shows an account in the `prod` release stage. On a `test` account the pipeline
+also deploys the Keys stack, and the backup administrator and the restore operator do not
+exist.
+
+Each role that a person assumes trusts its own list of principals, set per account in
+`local.mk`. The same applies to the three roles that read the logs of an environment
+(`developer`, `gw-operator`, `auditor`); only the auditor reads log entries unmasked. The
+check `make verify-role-separation` attempts every account role with every profile listed in
+`SEPARATION_PROFILES_<account>` (the holders of the roles and the account administrator), and
+fails when an identity is admitted to more than one role.
+
+## Repository layout
+
+| Path | Content |
+| --- | --- |
+| `piitoken/` | The tokenizer: identifier pattern and check digit, field classification, vault, configuration (`identifiers.json`). No AWS dependency except the store and the MAC it is given. |
+| `lambdas/` | The interceptor and the two sample tools. |
+| `agent/` | The agent, with a scripted model for runs without a model invocation. |
+| `infra/stacks/` | The CDK stacks of an environment: `Keys`, `Masking`, `Users`, `Vault`, `Gateway`, `Agent`, and `Backup` in the `prod` release stage. |
+| `infra/bootstrap/` | The account layer: permissions boundary, account roles and the policies of the deployment role. |
+| `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, and the checks `verify-*`. |
+| `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
+| `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
+
+## Running the demonstration
+
+Checks and operations run in a pinned tools image through `make`, except the browser login of
+a test user, which runs on the workstation. The workstation needs Docker, and for the targets
+that call AWS also the AWS CLI v2 and Python 3.
+
+Without an AWS account:
+
+```
+make image      # the tools image
+make lint test  # linters and unit tests
+make synth      # CDK templates of both release stages, checked with cfn-lint
+make flow       # the whole chain in one process, with every hop printed
+```
+
+On an AWS account the order is: configuration of `local.mk` from `local.mk.example`, account
+preparation, deployment, test users, a question to the agent, verification, removal. Each
+step, the identity that performs it and its expected result are in the
+[runbook](docs/runbook.md):
+
+| Step | Runbook section |
+| --- | --- |
+| Configuration and role profiles | [3. Prerequisites](docs/runbook.md#3-prerequisites) |
+| Release stage of the account | [4. Release stage](docs/runbook.md#4-release-stage) |
+| Account preparation | [5. Account preparation](docs/runbook.md#5-account-preparation) |
+| Deployment | [6. Deployment](docs/runbook.md#6-deployment) |
+| Test users and a question to the agent | [7. Test users and agent invocation](docs/runbook.md#7-test-users-and-agent-invocation) |
+| Verification | [8. Verification](docs/runbook.md#8-verification) |
+| Removal | [9. Removal](docs/runbook.md#9-removal) |
+| Backup and restore (`prod` release stage) | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup) |
+
+## Verification
+
+The properties of a deployed environment are confirmed by checks against the account; each
+takes `ENV=<env>`, or `ACCOUNT=<name>` for the two account checks. `verify-kms-deny` uses the
+IAM policy simulator; the others call the services. Each check except `verify-destroyed` and
+`verify-unbootstrapped` writes its result to `results/`.
+
+| Check | Confirms |
+| --- | --- |
+| `make verify-read-access` | Who may ask the agent, call a tool, read the agent and gateway log groups, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. |
+| `make verify-model-log` | The agent's log group, the model invocation log and Memory hold no plain value; the token of the run is required in the agent's log group and in Memory. |
+| `make verify-gateway-logs` | The gateway's log holds no request or response body. |
+| `make verify-key` | Only the interceptor computes MACs with the HMAC key (CloudTrail). |
+| `make verify-kms-deny` | The Runtime role cannot use a key outside the service it calls through. |
+| `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
+| `make verify-free-text` | What the guardrail detects in sample texts, and that it changes no token. |
+| `make verify-span-values` | A national ID that the model assembles by itself is masked in the traces for a reader without `logs:Unmask`. |
+| `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the interceptor restored them. |
+| `make verify-role-separation` | Each account role admits only the identities of its own list. |
+| `make verify-destroyed`, `make verify-unbootstrapped` | Nothing of an environment, or of the project, is left in the account. |
+
+## Limitations
+
+The complete list, with the consequence and the mitigation of each item, is in
+[section 16 of the runbook](docs/runbook.md#16-limitations). The ones that define the scope
+of the demonstration:
+
+- Detection of names, addresses, phone numbers and e-mail addresses in free text is
+  probabilistic. A value the guardrail does not detect reaches the agent in plain form.
+- A national ID is recognised when written together or in groups joined by one separator (a
+  space, a period, a slash or a hyphen); other spellings are not.
+- Tokens are deterministic within an environment: they do not reveal a value, and they do
+  show that two conversations concern the same person.
+- Every member of the group that may ask the agent can have any token of the environment
+  restored; restoring is not tied to the question or to the session.
+- Environments of one account are not isolated from each other; a production environment
+  belongs in an account of its own.
+- The account administrator can change IAM and so bypass the separation of duties; on a
+  production account this is restricted by the organisation, outside this project.
+- The CI workflow runs the linters and the tests only; no environment is deployed by CI.
+
+## License
+
+Released under the [MIT License](LICENSE).
