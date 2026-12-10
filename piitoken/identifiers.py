@@ -84,21 +84,26 @@ def _stretches(chain: re.Match[str]) -> list[tuple[int, int, str, bool]]:
 
 
 def _settled(candidates: list[Run]) -> list[Run]:
-    """The runs of one chain. Valid readings that overlap (07 123 456 789 and 123 456 789 03
-    can both pass the check digit) cannot be told apart: together they become one run that is
-    no valid value, so no part of either stays in clear."""
-    valid = sorted((run for run in candidates if run[4]), key=lambda run: run[0])
-    settled: list[Run] = [run for run in candidates if not run[4]]
-    while valid:
-        group = [valid.pop(0)]
-        while valid and valid[0][0] < max(run[1] for run in group):
-            group.append(valid.pop(0))
-        if len(group) == 1:
-            settled += group
-        else:
-            start, end = group[0][0], max(run[1] for run in group)
-            settled.append((start, end, group[0][2], "", False))
+    """The runs of one chain. Readings that overlap cannot be told apart: 07 123 456 789 and
+    123 456 789 03 can both pass the check digit, and a stretch that fails it can share a group
+    with one that passes. Together they become one run that is no valid value, so no part of
+    any of them stays in clear."""
+    settled: list[Run] = []
+    group: list[Run] = []
+    reach = 0
+    for run in sorted(candidates, key=lambda run: run[0]):
+        if group and run[0] >= reach:
+            settled.append(_merged(group, reach))
+            group = []
+        group.append(run)
+        reach = max(reach, run[1])
+    if group:
+        settled.append(_merged(group, reach))
     return settled
+
+
+def _merged(group: list[Run], end: int) -> Run:
+    return group[0] if len(group) == 1 else (group[0][0], end, group[0][2], "", False)
 
 
 class Identifiers:
@@ -145,8 +150,15 @@ class Identifiers:
         of groups a valid identifier may stand next to other numbers (77 123 456 789 03); a
         stretch that fails the validator counts only when no group continues it, as a run
         written together counts only with no digit on either side. Tokens are left out of the
-        search: the digits of a token are no part of any run."""
-        shielded = TOKEN.sub(lambda token: "x" * len(token.group()), text)
+        search: the digits of a token are no part of any run. A token is KIND_ and a digest,
+        KIND being one of the configured kinds; a text of another shape is searched."""
+        kinds = self.kinds()
+
+        def without_token(found: re.Match[str]) -> str:
+            token = found.group()
+            return "x" * len(token) if token[:-18] in kinds else token
+
+        shielded = TOKEN.sub(without_token, text)
         found: list[Run] = [
             (m.start(), m.end(), p, m.group(), p.validate(m.group()))
             for p in self.patterns

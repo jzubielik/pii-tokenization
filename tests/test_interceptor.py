@@ -477,6 +477,13 @@ def test_a_number_that_is_an_identifier_is_tokenized_like_its_digits(vault, guar
     }
 
 
+def test_a_whole_number_written_as_a_float_is_its_digits(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    out, _ = tokenizer.tokenize({"policies": [12345678903.0, 1.2345678903e10, 12345678904.0]})
+    token = vault.tokenize("NATIONAL_ID", "12345678903")
+    assert out == {"policies": [token, token, "{INVALID_NATIONAL_ID}"]}
+
+
 def test_a_number_with_a_fraction_is_no_identifier(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     document = {"deductible": 12345678.903, "policyId": 1234.5678901}

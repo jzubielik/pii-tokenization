@@ -148,6 +148,41 @@ def test_the_reading_with_separators_applies_only_to_patterns_with_a_validator()
     assert ids.replace("ID 123 456 789 03", lambda kind, _: f"<{kind}>") == "ID <NATIONAL_ID>"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "6.4356578507 0",  # 6.4356578507 fails the check digit, 4356578507 0 passes it
+        "8 4736865228-5",
+        "917445319045:((90459265 178/95/66250/3-253-054480-2-9",
+    ],
+)
+def test_overlapping_readings_of_any_kind_leave_no_identifier_behind(ids, text):
+    replaced = ids.replace(text, lambda kind, _: "<ID>")
+    assert ids.find(replaced) == []
+    assert "<ID>" not in replaced or ids.find(text) != []
+
+
+def test_overlapping_readings_become_one_marker(ids):
+    assert ids.replace("6.4356578507 0", lambda kind, _: "<ID>") == "{INVALID_NATIONAL_ID}"
+    assert ids.find("6.4356578507 0") == []
+
+
+def test_a_chain_in_which_every_stretch_is_valid_is_handled_in_linear_time(ids):
+    import time
+
+    text = " ".join(["0"] * 20_000)  # 00000000000 passes the check digit
+    started = time.perf_counter()
+    assert ids.replace(text, lambda kind, _: "<ID>") == "{INVALID_NATIONAL_ID}"
+    assert time.perf_counter() - started < 2
+
+
+def test_only_a_token_of_a_configured_kind_is_kept_out_of_the_search(ids):
+    text = "A_00000000-12345678 903"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "A_00000000-<ID>"
+    kept = "NAME_00000000-12345678 903"
+    assert ids.replace(kept, lambda kind, _: "<ID>") == kept
+
+
 def test_field_kinds(ids):
     assert ids.field_kind("claimantName") == "NAME"
     assert ids.field_kind("claimantAddress") == "ADDRESS"
