@@ -1,5 +1,7 @@
 import json
+from collections import Counter
 
+from piitoken.identifiers import Identifiers
 from scripts.regex_ref import DATA, reference
 
 
@@ -34,6 +36,24 @@ def test_expected_matches():
 
 def test_sample_sets_are_complete():
     regex = json.loads((DATA / "regex_samples.json").read_text())
-    free = json.loads((DATA / "freetext.json").read_text())
+    free = json.loads((DATA / "freetext.json").read_text())["samples"]
     assert len(regex) == 24 and len({s["id"] for s in regex}) == 24
-    assert len(free) == 11 and len({s["id"] for s in free}) == 11
+    assert len({s["id"] for s in free}) == len(free)
+
+
+def test_free_text_labels_are_exact_and_cover_every_type_and_language():
+    data = json.loads((DATA / "freetext.json").read_text())
+    types = Identifiers.load().guardrail_types
+    counts = Counter()
+    for s in data["samples"]:
+        assert s["lang"] in ("en", "pl")
+        for e in s["entities"]:
+            assert e["type"] in types
+            assert s["text"].count(e["text"]) == 1, (s["id"], e["text"])
+            counts[e["type"], s["lang"]] += 1
+    assert all(counts[t, lang] >= 8 for t in types for lang in ("en", "pl")), counts
+    assert 60 <= sum(counts.values()) <= 100
+    assert set(data["minRecall"]) == set(types)
+    assert all(0 < v <= 1 for v in data["minRecall"].values())
+    for lang in ("en", "pl"):
+        assert any(not s["entities"] for s in data["samples"] if s["lang"] == lang)

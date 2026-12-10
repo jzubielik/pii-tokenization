@@ -340,7 +340,7 @@ IAM policy simulator; the others call the services. Each check except `verify-de
 | `make verify-key` | Only the interceptor computes MACs with the HMAC key (CloudTrail). |
 | `make verify-kms-deny` | The Runtime role cannot use a key outside the service it calls through. |
 | `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
-| `make verify-free-text` | What the guardrail detects in sample texts, and that it changes no token. |
+| `make verify-free-text` | Recall and precision of the guardrail per type of personal data and per language on labeled English and Polish samples, against a minimum recall per type; and that it changes no token. |
 | `make verify-span-values` | A national ID that the model assembles by itself is masked in the traces for a reader without `logs:Unmask`. |
 | `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the interceptor restored them. |
 | `make verify-role-separation` | Each account role admits only the identities of its own list. |

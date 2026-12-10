@@ -362,7 +362,7 @@ is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
 | Order | Command | Verifies |
 | --- | --- | --- |
 | 1 | `make verify-regex-engines ENV=<env>` | CloudWatch masking covers every identifier that the tokenizer replaces, written together or with separators, and no digit outside a run of 11 digits. |
-| 2 | `make verify-free-text ENV=<env>` | Records what the guardrail detects in the free-text samples of `tests/data/freetext.json`, three runs per sample. Fails when a sample without personal data or with tokens only is changed, or when any token is changed; a value that the guardrail does not detect is recorded but does not fail the check. |
+| 2 | `make verify-free-text ENV=<env>` | Measures the recall and precision of the guardrail per type of personal data and per language on the labeled English and Polish samples of `tests/data/freetext.json`, three runs per sample (section 8.2). Fails when a sample without personal data or with tokens only is changed, when any token is changed, or when the recall of a type in a language is below its minimum. |
 | 3 | `make verify-gateway-logs ENV=<env>` | Gateway logs contain no request or response bodies. |
 | 4 | `make verify-client-id ENV=<env>` | Cedar evaluates `client_id`. Redeploys the Gateway stack. |
 | 5 | `make verify-policy-order ENV=<env>` | Policy evaluates the restored value. Redeploys the Gateway stack. |
@@ -408,6 +408,59 @@ deploys the Keys stack and is the principal whose changes the rule reports.
 | --- | --- | --- | --- |
 | 1 | `aws cloudwatch set-alarm-state --alarm-name pii-token-<env>-result-withheld --state-value ALARM --state-reason "delivery test"` | account administrator | A notification of the alarm. The alarm returns to `OK` at its next evaluation. |
 | 2 | `aws kms get-key-policy --key-id <MemoryKeyArn> --policy-name default --query Policy --output text > policy.json`, then `aws kms put-key-policy --key-id <MemoryKeyArn> --policy-name default --policy file://policy.json` | key administrator | A notification with the `PutKeyPolicy` event; the policy is unchanged. |
+
+### 8.2 Measurement of free-text detection
+
+**What is measured:** how much of the personal data in free text the guardrail detects, and how
+much of what it detects is personal data. A value that is not detected reaches the agent in
+plain form (section 16), so recall bounds the protection of free text.
+
+**Samples:** `tests/data/freetext.json` holds synthetic English and Polish texts. Each sample
+lists its expected entities as a type of `guardrailTypes` (`NAME`, `ADDRESS`, `EMAIL`,
+`PHONE`) and the exact substring of the text. The set covers each type in each language with at
+least eight entities, in spellings that occur in claim descriptions: names in lower case, with
+initials, with a title and, in Polish, in declined forms; addresses with and without a postal
+code, on several lines and, in Polish, with `ul.`, `al.` and `os.`; phone numbers with and
+without a country code and with spaces, hyphens, periods or parentheses; e-mail addresses in
+upper case, with `+` and with a subdomain. Samples without personal data hold product codes,
+dates, amounts, claim and policy numbers and tokens, which must not be detected. Names are
+fictitious, e-mail domains are the reserved `example.com`, `example.org` and `example.net`, and
+US and UK phone numbers are from the ranges reserved for fiction (555-01xx, 07700 900xxx).
+Polish has no such range; the Polish numbers are invented. Amazon Bedrock Guardrails lists
+Polish as an optimized and supported language of sensitive information filters.
+
+**Definitions:** a detection is the `type` and `match` of an entry of `piiEntities` in the
+`ApplyGuardrail` response; `match` is the literal substring of the text, and the detection
+covers every place where that substring occurs. A detection and an expected entity overlap when
+their places in the text share at least one character, so an address returned in two parts, or
+a name returned with its title, is a match.
+
+| Metric | Definition |
+| --- | --- |
+| Recall | Expected entities detected in every run, divided by all expected entities. An entity is detected in a run when a detection of the same type overlaps it. |
+| Precision | Detections that overlap an expected entity of the same type, divided by all detections of the type, counted over all runs. A detection of the wrong type, or a detection in a sample without personal data, lowers precision. |
+
+Recall requires every run, not a majority of runs: the interceptor calls the guardrail once per
+text, so an entity missed in one run of three reaches the agent in plain form in one call of
+three. Detections of the guardrail's regular expressions are not scored.
+
+**Thresholds:** `minRecall` in `tests/data/freetext.json` gives the minimum recall of each type,
+applied to each language separately so that one language cannot compensate for another. The
+values are targets that state the expected level (`EMAIL` 1.0, `PHONE` 0.9, `NAME` 0.8,
+`ADDRESS` 0.7); `minRecallStatus` records that they are not yet confirmed by a run on an
+account. Precision has no threshold; it is reported.
+
+**Reading the result:** `results/free-text.json` holds, per type (`byType`) and per language and
+type (`byLanguage`), the number of expected entities, of entities detected in every run, of
+detections and of detections that match, with recall and precision (`null` where the
+denominator is zero); the thresholds and their status; `passed` and `problems`; for each expected
+entity the number of runs in which it was detected (`entities`); and each sample with its runs.
+The file contains no text other than the synthetic samples and the guardrail's output for them.
+The same table is printed at the end of the run. An entity with `runsDetected` between 1 and
+the number of runs is detected inconsistently; one with 0 is not detected.
+
+The first measured values, and the thresholds confirmed or corrected from them, will be
+recorded in the repository after the next run on an account.
 
 ## 9. Removal
 
@@ -765,7 +818,7 @@ the next `make deploy`.
 | The separation of the backup key from the vault key is verified in part. | The backup storage service uses the backup key for the recovery points; during a restore the vault key is also used once for a purpose that the logs do not identify. | None. A complete proof requires a restore with the vault key disabled. |
 | Backups are stored in the account of the environment. | An administrator of that account who changes IAM can reach both the table and its backups. | A separate backup account with a copy rule, and Vault Lock (section 13); both are outside the scope of the project. |
 | Tokens are the same in every session and for every user of an environment. | Logs, spans and Memory do not reveal a value, but they show that different conversations concern the same person. | None; the scope of a token is the environment. |
-| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form. National IDs are found by pattern and check digit, independently of the guardrail, when written together or in groups joined by one separator: a space, a period, a slash or a hyphen. | Fields that always hold personal data are classified by name (section 15), not left to detection. In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or with a country code written without a separator; a single name, an address without a postal code and Memory events are not covered. |
+| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form. National IDs are found by pattern and check digit, independently of the guardrail, when written together or in groups joined by one separator: a space, a period, a slash or a hyphen. | Fields that always hold personal data are classified by name (section 15), not left to detection. The recall of detection per type and language is measured by `make verify-free-text` (section 8.2). In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or with a country code written without a separator; a single name, an address without a postal code and Memory events are not covered. |
 | The national ID rules of the data protection policy do not verify the check digit. | Any run of 11 digits, written together or with single spaces, periods, slashes or hyphens, is masked in the log groups. This includes part of some identifiers that contain hyphens (about 3% of UUIDs and under 1% of tokens) and IPv4 addresses of exactly 11 digits. | A reader with `logs:Unmask` (the auditor) sees the full entry. |
 | A national ID in another spelling is not recognised. | A number written with doubled spaces, with separators surrounded by spaces, with other separator characters or directly after a prefix such as a country code reaches the agent and the log groups in plain form unless the guardrail detects it. A number written with different separators between its groups reaches the agent in plain form and is masked in the log groups. | None. |
 | Overlapping readings of one chain of digit groups cannot be told apart. | In `07 123 456 789 03` both `07 123 456 789` and `123 456 789 03` pass the check digit; a stretch that fails it can also share a group with one that passes. The whole overlapping stretch is replaced by `{INVALID_NATIONAL_ID}` and the identifier is not restored in the answer. | The identifier is written without a neighbouring number, or returned by a tool in a field with a kind of its own. |
