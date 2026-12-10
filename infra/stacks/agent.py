@@ -143,7 +143,7 @@ class AgentStack(Stack):
                 "GUARDRAIL_VERSION": guardrail_version,
                 "UNIFIED_TRACES_DESTINATION_ENABLED": "true",
             },
-            # A session cannot be stopped through the gateway (spike V4).
+            # A session cannot be stopped through the gateway.
             lifecycle_configuration=agentcore.LifecycleConfiguration(
                 idle_runtime_session_timeout=Duration.minutes(5)
             ),
@@ -189,7 +189,7 @@ class AgentStack(Stack):
             CfnOutput(self, name, value=value)
 
     def _grant_agent(self, guardrail_arn: str) -> None:
-        # The actions Memory.grant_write gave (L2 construct, replaced by CfnMemory).
+        # The actions of Memory.grant_write of the L2 construct; the stack uses CfnMemory.
         self.runtime.add_to_role_policy(
             iam.PolicyStatement(actions=["bedrock-agentcore:CreateEvent"],
                                 resources=[self.memory_arn])
@@ -205,7 +205,7 @@ class AgentStack(Stack):
             own_log_group_key(self, self.key.key_arn,
                               f"/aws/bedrock-agentcore/runtimes/{self.n.runtime}-*")
         )  # fmt: skip
-        # AgentCore lets X-Ray deliver spans to the agent's log group with this (obs-config).
+        # AgentCore lets X-Ray deliver spans to the agent's log group with this.
         # A prefix, because the runtime id is not known before the Runtime exists.
         self.runtime.add_to_role_policy(
             iam.PolicyStatement(
@@ -402,7 +402,7 @@ class AgentStack(Stack):
             if unmask:
                 role.add_to_policy(iam.PolicyStatement(actions=["logs:Unmask"], resources=groups))
             if name == "developer":
-                # The actions Memory.grant_read_short_term_memory gave.
+                # The actions of Memory.grant_read_short_term_memory of the L2 construct.
                 role.add_to_policy(iam.PolicyStatement(
                     actions=["bedrock-agentcore:GetEvent", "bedrock-agentcore:ListEvents",
                              "bedrock-agentcore:ListActors", "bedrock-agentcore:ListSessions"],

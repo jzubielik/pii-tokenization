@@ -126,8 +126,8 @@ def _tool_event(tokenizer: Tokenizer, mcp: dict, request_id: str | None) -> dict
                 status=response.get("statusCode"),
                 keys=sorted(response),
             )
-            # Only the documented output fields: echoing the input (httpMethod, path,
-            # isStreamingResponse) made the gateway answer 500.
+            # Only the documented output fields: the gateway answers 500 when the input fields
+            # (httpMethod, path, isStreamingResponse) are echoed (measured).
             return _output(
                 "mcp", "transformedGatewayResponse", {"statusCode": response.get("statusCode")}
             )

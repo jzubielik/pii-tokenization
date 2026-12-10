@@ -324,7 +324,7 @@ verify-free-text:
 	@$(AWS_DOCKER) -v $(CURDIR):/work:ro -v $(CURDIR)/results:/work/results $(IMAGE) \
 		python -m scripts.verify_free_text
 
-# The identifier pattern in Python and in CloudWatch Logs masking
+# Whether CloudWatch Logs masks what the tokenizer replaces (scripts/verify_regex_engines.py).
 verify-regex-engines:
 	$(require_env)
 	@mkdir -p results

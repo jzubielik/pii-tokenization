@@ -3,12 +3,11 @@
 Every sample of tests/data/freetext.json goes RUNS times through the environment's guardrail,
 called as the interceptor calls it (source INPUT, the version the Vault stack uses), with the
 role pii-token-<env>-probe (the role of verify-regex-engines and verify-free-text). Each run
-records the action, the
-detected PII types and regex names with their action, and the output text, into
-results/free-text.json. Detection is a probabilistic model, so the runs may differ.
+records the action, the detected PII types and regex names with their action, and the output
+text, into results/free-text.json. Detection is a probabilistic model, so the runs may differ.
 
 Checks: no_pii and tokens_only come back with action NONE, and no token is changed in any
-output; a changed token stops the build (plan, step 21).
+output; a changed token fails the check.
 """
 
 from __future__ import annotations

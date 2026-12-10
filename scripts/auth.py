@@ -39,7 +39,7 @@ CACHE_ROOT = Path.home() / ".config" / "pii-tokenization"
 # Refresh when the access token has less than this many seconds left.
 MIN_VALIDITY = 60
 LOGIN_TIMEOUT = 300
-# Printed after a login.
+# Printed after a login, never the token itself.
 SHOWN_CLAIMS = ("aud", "client_id", "cognito:groups", "scope", "username")
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,31}")
 ENV = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")

@@ -69,7 +69,7 @@ def protection_policy() -> dict:
 
 def template() -> dict:
     tags = [{"Key": "project", "Value": PROJECT}]
-    # Policy text of the Transaction Search setup (spec [obs-config], the expanded example).
+    # The resource policy that lets X-Ray write spans to CloudWatch Logs (Transaction Search).
     xray_policy = {
         "Version": "2012-10-17",
         "Statement": [

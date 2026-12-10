@@ -3,7 +3,7 @@ run by make destroy:
 
   STACK=<part>  only PiiToken-<env>-<part>; CloudFormation refuses while another stack
                 imports from it
-  no STACK      every stack of the environment, in reverse order of the plan
+  no STACK      every stack of the environment, in reverse order of deployment
                 (Agent, Gateway, Vault, Users, Masking, Keys)
 
 CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).

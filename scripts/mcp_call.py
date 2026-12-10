@@ -4,12 +4,12 @@
   TOKEN  exchanged: the login token exchanged as the gateway does (scripts/exchange.py)
          login:     the login token as is
          none:      no Authorization header
-  TOOL   Claims___get_claim or Policies___find_by_national_id; ARGS (JSON) overrides the
-         default arguments
+  TOOL   <target>___<tool>; ARGS (JSON) are its arguments, required except for
+         Claims___get_claim and Policies___find_by_national_id, which have sample arguments
 
 MCP over HTTP: initialize, then tools/call with the session id. Prints the HTTP status, the
-claims of the token sent (never the token) and the answer. A refusal or a 401 is a result to
-compare with the plan, not an error: the exit code is 0 whenever the gateway answered.
+claims of the token sent (never the token) and the answer. A refusal or a 401 is a result,
+not an error: the exit code is 0 whenever the gateway answered.
 """
 
 from __future__ import annotations

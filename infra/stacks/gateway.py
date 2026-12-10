@@ -102,7 +102,7 @@ class GatewayStack(Stack):
 
         self.engine = agentcore.CfnPolicyEngine(self, "PolicyEngine", name=n.policy_engine)
         self.engine.apply_removal_policy(RemovalPolicy.DESTROY)
-        # The gateway checks GetPolicyEngine with its role when it is created (spike), so it
+        # The gateway checks GetPolicyEngine with its role when it is created, so it
         # waits for this policy.
         engine_access = iam.Policy(
             self,

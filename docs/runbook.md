@@ -14,7 +14,7 @@ All commands are executed from the repository root. Account-level targets take
 | --- | --- |
 | Account | An AWS account and Region described by an account block in `local.mk`. |
 | Environment | One deployment of the application in an account, identified by `ENV`. |
-| Pull request environment | An environment named `pr-<n>`, created and removed by the pipeline. Its data is deleted together with its stacks. |
+| Pull request environment | An environment named `pr-<n>`, created for a pull request and removed with it. Its data is deleted together with its stacks. |
 | Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE_<account>`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
 | Retained data | The data keys, vault table, user pool with its group, and Memory of an environment that is not a pull request environment. These resources are kept when their stacks are deleted (DeletionPolicy `Retain`). |
 | Pipeline | The role `pii-token-pipeline-sso`, assumed by an operator, with the managed policy `PiiTokenPipeline`. The account preparation creates no role for GitHub OIDC; a CI role is to carry the same policy. |
@@ -77,7 +77,7 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 
 | Setting | Description |
 | --- | --- |
-| `ACCOUNT_ID_<name>` | 12-digit account ID. Every target verifies that its profile belongs to this account. |
+| `ACCOUNT_ID_<name>` | 12-digit account ID. Every target that calls AWS verifies that its profile belongs to this account, except `make login` and `make refresh-login`, which only read the outputs of the `Users` stack. |
 | `REGION_<name>` | Region of the account's bootstrap and environments. |
 | `ADMIN_PROFILE_<name>` | Profile of the account administrator. |
 | `PIPELINE_PROFILE_<name>` | Profile of `pii-token-pipeline-sso` in this account. |
@@ -101,8 +101,8 @@ single-operator test account) has no such separation. A pattern for another acco
 that consists only of wildcards is rejected. `make preflight` prints the identity of the caller
 in the required form.
 
-Environment block (`<env>`: lowercase letters, digits and single hyphens, maximum 15
-characters):
+Environment block (`<env>`: lowercase letters and digits with single inner hyphens, starting
+with a letter, maximum 15 characters):
 
 | Setting | Description |
 | --- | --- |
@@ -256,10 +256,10 @@ active session for each of these profiles.
 
 Each profile calls `sts:AssumeRole` on every account role; the session obtained is not used.
 The outcome is compared with the principals settings: allowed where the setting of the role
-names the identity, denied elsewhere. The check reports a problem in three further cases: an
-identity is let into more than one role, a role lets in none of the profiles tried, or a
-listed identity is denied, which means that its permission set lacks `sts:AssumeRole` on the
-role. On an account where every setting names the same identity the check fails by design: it
+names the identity, denied elsewhere. The check reports a problem in two further cases: an
+identity is let into more than one role, or a role lets in none of the profiles tried. A
+listed identity that is denied is reported as a mismatch; it means that its permission set
+lacks `sts:AssumeRole` on the role. On an account where every setting names the same identity the check fails by design: it
 states that the duties are not separated. The result is written to
 `results/role-separation.json`.
 
@@ -296,7 +296,7 @@ and rolls back if the deployment fails or the function's error alarm is raised.
 
 | Option | Effect |
 | --- | --- |
-| `APPROVE=never` | Applies IAM changes without confirmation. Required when no terminal is available (CI). |
+| `APPROVE=never` | Applies IAM changes without confirmation. Required when no terminal is available. |
 | `STACK=<part>` | Deploys a single stack, provided the stacks it depends on exist. |
 
 `make keys` performs the following actions:
@@ -313,7 +313,7 @@ and rolls back if the deployment fails or the function's error alarm is raised.
 
 **Expected result:** every stack in `CREATE_COMPLETE` or `UPDATE_COMPLETE`.
 
-**Smoke test** of a pull request environment, executed by the pipeline:
+**Smoke test** of a pull request environment, executed with the pipeline's profile:
 
 | Command | Expected result |
 | --- | --- |
@@ -429,7 +429,7 @@ Notes on removal:
 
 | Command | Executed by | Expected result |
 | --- | --- | --- |
-| `make verify-destroyed ENV=<env>` | account administrator (default profile) | `verify-destroyed: left: 0` |
+| `make verify-destroyed ENV=<env>` | account administrator (default profile) | `verify-destroyed: left: 0` after a complete removal: data purged, keys removed with `make keys-destroy` and, on an account in the `prod` release stage, backups removed with `make backup-destroy`. After a removal that retains data, the check lists the retained resources and its exit code is 1. |
 
 The check covers the stacks, tagged resources (a key in `PendingDeletion` is treated as
 deleted), log groups, secrets, roles, AgentCore and Bedrock resources, the CodeDeploy
@@ -479,8 +479,8 @@ remain valid: the HMAC key and the vault are the same.
 
 | Account release stage | Step | Command | Executed by | Result |
 | --- | --- | --- | --- | --- |
-| any | 1 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the retained keys and the stacks to import into. |
-| `prod` only | 2 | `make keys ENV=<env>` | key administrator | The retained keys are imported into a new `Keys` stack; the key policies are written. |
+| any | 1 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the retained resources and the stacks to import into. Keys are listed only when the `Keys` stack no longer exists. |
+| `prod` only | 2 | `make keys ENV=<env>` | key administrator | The `Keys` stack exists with the current key policies. `make destroy` leaves this stack in place on such an account, so there is normally nothing to import; retained keys are imported into a new stack only when the stack is missing and the plan lists keys. |
 | any | 3 | `make import ENV=<env>` | pipeline | `Keys` (account in the `test` release stage), `Masking`, `Users`, `Vault` and `Agent` exist; the data stacks contain only the imported resources. |
 | any | 4 | `make deploy ENV=<env> APPROVE=never` | pipeline | All stacks complete; the new interceptor uses the retained keys and table. |
 
@@ -674,7 +674,7 @@ administrator's approval.
 | Step | Action | Executed by |
 | --- | --- | --- |
 | 1 | Submit a pull request that adds the function, and in `infra/stacks/keys.py` its role (without permissions) and its statement in the key policy. | developer |
-| 2 | Approve the change to `infra/stacks/keys.py` (`CODEOWNERS`, branch protection). | key administrator |
+| 2 | Approve the change to `infra/stacks/keys.py` in review. The repository defines neither a `CODEOWNERS` file nor branch protection; an organisation that adopts the procedure configures both. | key administrator |
 | 3 | After the merge, run `make keys ENV=prod`. The role and the updated key policy are created first, because a key policy may reference only existing roles. | key administrator |
 | 4 | Run `make deploy ENV=prod`. The function is created with the role. | pipeline |
 
@@ -725,15 +725,19 @@ the next `make deploy`.
 | The pipeline can invoke the interceptor of pull request environments directly, bypassing the gateway's authorization. | Vault values of pull request environments can be restored by the pipeline. | Pull request environments contain synthetic data only and are deleted with the pull request. The interceptor of any other environment cannot be invoked by the pipeline. Post-deployment checks of `prod` are performed through the gateway by an operator. |
 | The HMAC key cannot be rotated. | KMS provides no rotation for HMAC keys; a new key produces different tokens for the same values. | Replacement of the HMAC key is a migration of all tokens. |
 | The account administrator can bypass the separation of duties by modifying IAM. | For example, the administrator can add itself to the trust policy of `pii-token-key-admin`. | On production accounts in an AWS Organization, service control policies and IAM Identity Center assignments restrict the account administrator. This is outside the scope of the project. |
-| `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and `make users` are not part of CI. | These operations search or modify the entire account. | In CI, removal of a pull request environment is confirmed by every stack reaching `DELETE_COMPLETE`. |
+| The CI workflow of the repository runs the linters and the tests only. | No environment is deployed or removed by CI, and the account preparation creates no pipeline role for GitHub OIDC. `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and `make users` search or modify the entire account and are not suitable for a pipeline role. | Environments are deployed and removed by an operator with the pipeline's profile. |
 | `make deploy` does not search for data retained by an earlier removal. | The search requires a listing of the entire account; `tag:GetResources` supports neither resource restrictions nor conditions. | Rebuilding an environment with retained data starts with the import procedure (section 10), not with `make deploy`. |
 | The HMAC key is not covered by any backup. | KMS keys cannot be copied or exported. Without the HMAC key, a restored table cannot be matched to existing tokens. | The key is administered only by `pii-token-key-admin` and its deletion has a waiting period of seven days. |
 | The removal of recovery points at the end of their retention has not been exercised. | The exception for `pii-token-backup-service` in the vault access policy is unverified; a recovery point that AWS Backup cannot remove is marked `EXPIRED` and continues to be billed. | Check the vault for `EXPIRED` recovery points after the first retention period. |
 | The separation of the backup key from the vault key is verified in part. | The backup storage service uses the backup key for the recovery points; during a restore the vault key is also used once for a purpose that the logs do not identify. | None. A complete proof requires a restore with the vault key disabled. |
 | Backups are stored in the account of the environment. | An administrator of that account who changes IAM can reach both the table and its backups. | A separate backup account with a copy rule, and Vault Lock (section 13); both are outside the scope of the project. |
 | Tokens are the same in every session and for every user of an environment. | Logs, spans and Memory do not reveal a value, but they show that different conversations concern the same person. | None; the scope of a token is the environment. |
-| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form. National IDs are found by pattern and check digit, independently of the guardrail. | Fields that always hold personal data are classified by name (section 15), not left to detection. In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or a country code; a single name, an address without a postal code and Memory events are not covered. |
-| The national ID rules of the data protection policy do not verify the check digit. | Any run of 11 digits, written together or with single spaces or hyphens, is masked in the log groups. This includes part of some identifiers that contain hyphens: about 3% of UUIDs and under 1% of tokens. | A reader with `logs:Unmask` (the auditor) sees the full entry. |
+| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form. National IDs are found by pattern and check digit, independently of the guardrail, when written together or with single spaces, periods, slashes or hyphens between groups of digits. | Fields that always hold personal data are classified by name (section 15), not left to detection. In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or a country code; a single name, an address without a postal code and Memory events are not covered. |
+| The national ID rules of the data protection policy do not verify the check digit. | Any run of 11 digits, written together or with single spaces, periods, slashes or hyphens, is masked in the log groups. This includes part of some identifiers that contain hyphens (about 3% of UUIDs and under 1% of tokens) and IPv4 addresses of exactly 11 digits. | A reader with `logs:Unmask` (the auditor) sees the full entry. |
+| A national ID in another spelling is not recognised. | A number written with doubled spaces, with separators surrounded by spaces, with other separator characters or directly after a prefix such as a country code reaches the agent and the log groups in plain form unless the guardrail detects it. | None. |
+| Eleven digits in groups that fail the check digit are replaced by `{INVALID_NATIONAL_ID}`. | The value may be a national ID with a typing error, and it may equally be a phone number with a country code, an amount or an IPv4 address of exactly 11 digits. The marker cannot be restored, so such a value in a tool result or in a question is lost for the answer unless the guardrail replaced it first. | A tool returns such a value in a field with a kind of its own (section 15). |
+| Every member of the adjusters' group can have any token of the environment restored. | The answer to a user restores every token it contains; restoring is not tied to the question or to the session. | Access to the agent is limited to the group, whose members are entitled to the plain values. The roles that read tokens in logs and Memory are separate from the users of the agent. |
+| The roles `pii-token-<env>-tester` and `pii-token-<env>-probe` trust the account. | Any principal of the account that IAM permits to assume them can read the exchange client secret (`tester`) or call the guardrail and write to the probe log group (`probe`). | The roles serve the checks of section 8; neither reads log entries, Memory or the vault. |
 | The policy engine evaluates tool arguments after values are restored. | Cedar receives plain values of the arguments. | The rules of the project do not read arguments. |
 | The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 
@@ -752,7 +756,6 @@ the next `make deploy`.
 | `AccessDeniedException` from `DescribeBackupVault` for a vault that was never created or is already deleted | AWS Backup answers a request for a vault that does not exist with a denial, not with "not found". | Confirm the existence of the vault with `aws backup list-backup-vaults`. |
 | `make run` or `make mcp` fails with an authentication error after a rebuild or restore | The stored login belongs to a Cognito client that the removal deleted. | `make login ENV=<env> USER=<user>`. |
 | Backup job `FAILED` with a KMS error | The vault key policy lacks the statement for AWS Backup's service role. | Run `make keys ENV=<env>` as the key administrator, then repeat the backup. |
-
 | HTTP 503 `tokenization unavailable` for a question | The interceptor could not replace the personal data in the question: the vault or the HMAC key was unreachable, the guardrail failed or did not prove that it assessed the text. | The question was not passed on. The interceptor's log entry names the exception type; check the guardrail version of the environment and the interceptor's permissions. |
-| The agent receives `{"error": "result_withheld"}` | The result was withheld: a field of the result is in no list of `piitoken/identifiers.json`, or the result is not a JSON object. The interceptor's log entry for the response has `"error": "ValueError"`. | Classify the field (section 15) and deploy. |
+| The agent receives `{"error": "result_withheld"}` | The result was withheld: a field of the result is in no list of `piitoken/identifiers.json`, a text or a number of the result is under no field, or the result is not a JSON object or list. The interceptor's log entry for the response has `"error": "ValueError"`. | Classify the field (section 15) and deploy. |
 | The agent receives `{"error": "invalid_arguments", ...}` | The arguments do not fit the tool's input schema, name a field the tool does not declare, or carry a token in an argument that does not accept its kind. | Expected behaviour: the answer names the fields at fault so that the agent corrects the call. For a new argument that must receive a value, see section 15, step 3. |

@@ -55,7 +55,7 @@ class UsersStack(Stack):
             prevent_user_existence_errors=True,
         )
         # Refresh only: the login client may not exchange tokens, or a user could turn their
-        # own token into one for the internal audience (spike, round 1).
+        # own token into one for the internal audience.
         self.login_client.node.default_child.explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
         # Managed login pages of a client created by code answer 403 until it has a style.
         cognito.CfnManagedLoginBranding(
@@ -73,7 +73,7 @@ class UsersStack(Stack):
             auth_flows=cognito.AuthFlow(),
             prevent_user_existence_errors=True,
         )
-        # Not yet in CDK's validation schema (a warning at synth); the API accepts it.
+        # CDK's validation schema does not list this value (a warning at synth); the API accepts it.
         self.exchange_client.node.default_child.explicit_auth_flows = [
             "ALLOW_TOKEN_EXCHANGE_IMPERSONATION"
         ]
@@ -144,7 +144,7 @@ class UsersStack(Stack):
         registry schema, read 2026-12-05), so it is an attribute; a secret of one's own cannot
         be set. user_pool_client_secret is not used: it reads the secret through a helper
         function whose role has AWSLambdaBasicExecutionRole (logs on "*") and whose log group
-        outlives the stack (spike: two such groups were left).
+        outlives the stack.
         """
         client = self.exchange_client.node.default_child
         return SecretValue.resource_attribute(client.attr_client_secret)
