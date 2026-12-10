@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from infra.config import REQUIRED_GROUP
+from lambdas.interceptor import RESTORE, TOKENIZE, served_by, without_mac
 from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
@@ -16,7 +17,9 @@ from scripts.caller import bearer, headers
 
 
 def make_handler(tokenizer: Tokenizer):
-    return make_interceptor(tokenizer, REQUIRED_GROUP)
+    """Both functions, each given the events its interception points receive."""
+    handlers = {s: make_interceptor(tokenizer, REQUIRED_GROUP, s) for s in (TOKENIZE, RESTORE)}
+    return lambda event, context: handlers[served_by(event)](event, context)
 
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
@@ -82,6 +85,38 @@ def reply(out: dict) -> tuple[int, dict]:
     response = out["http"]["transformedGatewayResponse"]
     assert response["contentType"] == "application/json"
     return response["statusCode"], decode(response["body"])
+
+
+def test_each_interception_point_is_served_by_one_function():
+    question = request_event(encode({"prompt": QUESTION}))
+    answer = response_event(200, encode({"answer": "x"}))
+    call = {"mcp": {"gatewayRequest": {"body": {}}, "gatewayResponse": None}}
+    result = {"mcp": {"gatewayRequest": {"body": {}}, "gatewayResponse": {"body": {}}}}
+    assert [served_by(e) for e in (question, answer, call, result)] == [
+        TOKENIZE, RESTORE, RESTORE, TOKENIZE,
+    ]  # fmt: skip
+
+
+def test_a_function_refuses_the_events_of_the_other(vault):
+    tokenizer = Tokenizer(Identifiers.load(), vault, lambda text: text)
+    restorer = make_interceptor(tokenizer, REQUIRED_GROUP, RESTORE)
+    with pytest.raises(ValueError):
+        restorer(request_event(encode({"prompt": QUESTION})), CONTEXT)
+    tokenizing = make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE)
+    with pytest.raises(ValueError):
+        tokenizing(response_event(200, encode({"answer": "x"})), CONTEXT)
+
+
+def test_the_restorer_restores_without_a_mac_key(vault):
+    token = vault.tokenize("NAME", "Jane Doe")
+    restoring_vault = Vault(without_mac, vault.store)
+    restorer = make_interceptor(
+        Tokenizer(Identifiers.load(), restoring_vault, lambda text: text), REQUIRED_GROUP, RESTORE
+    )
+    out = restorer(response_event(200, encode({"answer": f"It is {token}."})), CONTEXT)
+    assert reply(out) == (200, {"answer": "It is Jane Doe."})
+    with pytest.raises(RuntimeError):
+        restoring_vault.tokenize("NAME", "John Roe")
 
 
 @pytest.mark.parametrize(

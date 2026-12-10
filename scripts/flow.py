@@ -29,7 +29,8 @@ from scripts.caller import headers
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
-PARTIES = ["user", "Gateway", "agent", "model", "tools"]
+ENTRY, TOOLS = "entry gateway", "tools gateway"
+PARTIES = ["user", ENTRY, "agent", "model", TOOLS, "tools"]
 
 
 class Hops:
@@ -58,16 +59,21 @@ class RecordingModel(ScriptedModel):
 
 
 class LocalGateway:
-    """Does what AgentCore Gateway does with the interceptor: for the Agent target (ask) and
-    for one tools/call (call), request interceptor, target, response interceptor."""
+    """Does what the two AgentCore gateways do with the interceptor functions: the entry
+    gateway for the Agent target (ask), the tools gateway for one tools/call (call); each a
+    request interceptor, the target, a response interceptor. handlers maps TOKENIZE and RESTORE
+    to the two functions; each event goes to the one its interception point is served by."""
 
-    def __init__(self, handler: Any, hops: Hops) -> None:
-        self.handler = handler
+    def __init__(self, handlers: dict[str, Any], hops: Hops) -> None:
+        self.handlers = handlers
         self.hops = hops
         self.rpc_id = 0
 
+    def handler(self, event: dict, context: Any) -> dict:
+        return self.handlers[interceptor.served_by(event)](event, context)
+
     def ask(self, prompt: str, run_agent: Any) -> tuple[int, dict]:
-        self.hops.add("user", "Gateway", prompt)
+        self.hops.add("user", ENTRY, prompt)
         http = {
             "gatewayRequest": {
                 "path": "/Agent/invocations",
@@ -81,9 +87,9 @@ class LocalGateway:
             return _reply(out["transformedGatewayResponse"])
 
         request = _decode(out["transformedGatewayRequest"]["body"])
-        self.hops.add("Gateway", "agent", request["prompt"])
+        self.hops.add(ENTRY, "agent", request["prompt"])
         answer = run_agent(request["prompt"])
-        self.hops.add("agent", "Gateway", answer)
+        self.hops.add("agent", ENTRY, answer)
 
         http["gatewayResponse"] = {
             "statusCode": 200,
@@ -92,7 +98,7 @@ class LocalGateway:
         }
         out = self.handler({"interceptorInputVersion": "1.0", "http": http}, None)["http"]
         status, body = _reply(out["transformedGatewayResponse"])
-        self.hops.add("Gateway", "user", body.get("answer", body))
+        self.hops.add(ENTRY, "user", body.get("answer", body))
         return status, body
 
     def call(self, name: str, arguments: dict) -> dict:
@@ -103,7 +109,7 @@ class LocalGateway:
             "method": "tools/call",
             "params": {"name": name, "arguments": arguments},
         }
-        self.hops.add("agent", "Gateway", arguments)
+        self.hops.add("agent", TOOLS, arguments)
         mcp = {
             "gatewayRequest": {
                 "path": "/mcp",
@@ -117,12 +123,12 @@ class LocalGateway:
             return out["transformedGatewayResponse"]["body"]["result"]
 
         args = out["transformedGatewayRequest"]["body"]["params"]["arguments"]
-        self.hops.add("Gateway", "tools", args)
+        self.hops.add(TOOLS, "tools", args)
         custom = {"bedrockAgentCoreToolName": name}
         payload = tools.lambda_handler(
             args, SimpleNamespace(client_context=SimpleNamespace(custom=custom))
         )
-        self.hops.add("tools", "Gateway", payload)
+        self.hops.add("tools", TOOLS, payload)
 
         result = {"content": [{"type": "text", "text": json.dumps(payload)}]}
         mcp["gatewayResponse"] = {
@@ -131,7 +137,7 @@ class LocalGateway:
         }
         out = self.handler({"interceptorInputVersion": "1.0", "mcp": mcp}, None)["mcp"]
         result = out["transformedGatewayResponse"]["body"]["result"]
-        self.hops.add("Gateway", "agent", result)
+        self.hops.add(TOOLS, "agent", result)
         return result
 
 
@@ -177,11 +183,24 @@ def _reply(response: dict) -> tuple[int, dict]:
     return response["statusCode"], _decode(response["body"])
 
 
+def interceptors(vault: Vault) -> dict[str, Any]:
+    """The two functions on one vault: the restorer's without the MAC, as its role is."""
+    ids = Identifiers.load()
+    restoring = Vault(interceptor.without_mac, vault.store)
+    return {
+        interceptor.TOKENIZE: interceptor.make_handler(
+            Tokenizer(ids, vault, local_guardrail), REQUIRED_GROUP, interceptor.TOKENIZE
+        ),
+        interceptor.RESTORE: interceptor.make_handler(
+            Tokenizer(ids, restoring, local_guardrail), REQUIRED_GROUP, interceptor.RESTORE
+        ),
+    }
+
+
 def run() -> tuple[Hops, str]:
     hops = Hops()
     vault = Vault(local_mac(b"local-flow-key-0123456789abcdef!"), MemoryStore())
-    tokenizer = Tokenizer(Identifiers.load(), vault, local_guardrail)
-    gateway = LocalGateway(interceptor.make_handler(tokenizer, REQUIRED_GROUP), hops)
+    gateway = LocalGateway(interceptors(vault), hops)
 
     def run_agent(prompt: str) -> str:
         agent = Agent(
@@ -198,12 +217,12 @@ def run() -> tuple[Hops, str]:
 def main() -> int:
     hops, answer = run()
     for n, (src, dst, form, text) in enumerate(hops.rows, 1):
-        print(f"{n:>2}  {src:>11} -> {dst:<11} {form}  {text[:110]}")
+        print(f"{n:>2}  {src:>13} -> {dst:<13} {form}  {text[:106]}")
     print(f"\nAnswer: {answer}\n")
     receivers = hops.plain_receivers()
     print("Received plain values:")
     for party in PARTIES:
-        print(f"  {party:<11} {'yes' if party in receivers else 'no'}")
+        print(f"  {party:<13} {'yes' if party in receivers else 'no'}")
     return 0
 
 

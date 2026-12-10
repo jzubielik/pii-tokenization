@@ -1,5 +1,9 @@
-"""Gateway REQUEST and RESPONSE interceptor, for the Agent target (http events) and the tool
-targets (mcp events). The event body is never logged.
+"""The two interceptor functions of the gateways, for the Agent target (http events, entry
+gateway) and the tool targets (mcp events, tools gateway). The event body is never logged.
+
+The tokenizer serves the entry gateway's REQUEST and the tools gateway's RESPONSE, the restorer
+the other two points (served_by), so each function, and each role, has one direction: the
+tokenizer computes MACs and writes to the vault, the restorer reads values from it.
 
 Agent target: the question's identifiers become tokens before the agent sees it; tokens in
 the answer become values again.
@@ -40,8 +44,32 @@ FORBIDDEN = json.dumps({"error": "forbidden"})
 MODES = {"model", "scripted"}
 
 
-def make_handler(tokenizer: Tokenizer, required_group: str) -> Callable[[dict, Any], dict]:
+TOKENIZE, RESTORE = "tokenize", "restore"
+
+
+def served_by(event: dict) -> str:
+    """The function a gateway calls with this event. The entry gateway calls the tokenizer with
+    a question and the restorer with the answer; the tools gateway calls the restorer with a
+    tool call and the tokenizer with its result. So the tokenizer never reads a value from the
+    vault and the restorer never computes a MAC."""
+    if "http" in event:
+        return TOKENIZE if event["http"].get("gatewayResponse") is None else RESTORE
+    # The request phase carries "gatewayResponse": null, not an absent key.
+    return RESTORE if event["mcp"].get("gatewayResponse") is None else TOKENIZE
+
+
+def without_mac(message: bytes) -> bytes:
+    """The MAC of the restorer, whose role may not use the HMAC key."""
+    raise RuntimeError("the restorer computes no MAC")
+
+
+def make_handler(
+    tokenizer: Tokenizer, required_group: str, serves: str
+) -> Callable[[dict, Any], dict]:
     def handler(event: dict, context: Any) -> dict:
+        if served_by(event) != serves:
+            # A gateway configured with the wrong function: fail, which the alarm reports.
+            raise ValueError(f"an event for the {served_by(event)} function")
         request_id = getattr(context, "aws_request_id", None)
         if "http" in event:
             return _agent_event(tokenizer, event["http"], request_id, required_group)
@@ -341,34 +369,46 @@ def guardrail_detector(
     return find
 
 
-_handler: Callable[[dict, Any], dict] | None = None
+def _no_guardrail(text: str) -> Any:
+    raise RuntimeError("the restorer calls no guardrail")
 
 
-def _build() -> Callable[[dict, Any], dict]:
+_handlers: dict[str, Callable[[dict, Any], dict]] = {}
+
+
+def _build(serves: str) -> Callable[[dict, Any], dict]:
     import boto3
 
     from piitoken.identifiers import Identifiers
     from piitoken.vault import DynamoStore, Vault, kms_mac
 
-    vault = Vault(
-        kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]),
-        DynamoStore(boto3.resource("dynamodb"), os.environ["VAULT_TABLE"]),
-    )
-    guardrail = (
-        boto3.client("bedrock-runtime"),
-        os.environ["GUARDRAIL_ID"],
-        os.environ["GUARDRAIL_VERSION"],
-    )
+    store = DynamoStore(boto3.resource("dynamodb"), os.environ["VAULT_TABLE"])
     identifiers = Identifiers.load()
-    guardrail = (*guardrail, identifiers.guardrail_types)
-    return make_handler(
-        Tokenizer(identifiers, vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail)),
-        os.environ["REQUIRED_GROUP"],
-    )
+    if serves == RESTORE:
+        tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_guardrail, _no_guardrail)
+    else:
+        vault = Vault(kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]), store)
+        guardrail = (
+            boto3.client("bedrock-runtime"),
+            os.environ["GUARDRAIL_ID"],
+            os.environ["GUARDRAIL_VERSION"],
+            identifiers.guardrail_types,
+        )
+        tokenizer = Tokenizer(
+            identifiers, vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail)
+        )
+    return make_handler(tokenizer, os.environ["REQUIRED_GROUP"], serves)
 
 
-def lambda_handler(event: dict, context: Any) -> dict:
-    global _handler
-    if _handler is None:
-        _handler = _build()
-    return _handler(event, context)
+def _serve(serves: str, event: dict, context: Any) -> dict:
+    if serves not in _handlers:
+        _handlers[serves] = _build(serves)
+    return _handlers[serves](event, context)
+
+
+def tokenizer_handler(event: dict, context: Any) -> dict:
+    return _serve(TOKENIZE, event, context)
+
+
+def restorer_handler(event: dict, context: Any) -> dict:
+    return _serve(RESTORE, event, context)

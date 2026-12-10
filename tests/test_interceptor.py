@@ -9,9 +9,12 @@ from infra.config import REQUIRED_GROUP
 from lambdas.interceptor import (
     FORBIDDEN,
     REJECTED,
+    RESTORE,
+    TOKENIZE,
     WITHHELD,
     guardrail_detector,
     guardrail_masker,
+    served_by,
 )
 from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
@@ -21,7 +24,8 @@ from scripts.caller import headers
 
 
 def make_handler(tokenizer: Tokenizer):
-    return make_interceptor(tokenizer, REQUIRED_GROUP)
+    handlers = {s: make_interceptor(tokenizer, REQUIRED_GROUP, s) for s in (TOKENIZE, RESTORE)}
+    return lambda event, context: handlers[served_by(event)](event, context)
 
 
 CLAIM = {
