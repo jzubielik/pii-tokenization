@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import unicodedata
 from collections.abc import Callable
 from typing import Protocol
 
@@ -12,10 +13,22 @@ TOKEN = re.compile(r"\b[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}\b")
 # cannot be asked for an index entry.
 INDEX = "mac:"
 ATTEMPTS = 3
+PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
 
 
 def token_kind(token: str) -> str:
     return token.rsplit("_", 1)[0]
+
+
+def normalize(kind: str, value: str) -> str:
+    """The form under which spellings of one value find one token. Only changes that cannot make
+    two different values equal: Unicode composition, white space, letter case (lower(), not
+    casefold(), which would equate Strauß and Strauss) and, in a phone number, separators. No
+    removal of diacritics, no country code, no expansion of abbreviations."""
+    text = " ".join(unicodedata.normalize("NFC", value).split()).lower()
+    if kind == "PHONE":
+        text = PHONE_SEPARATORS.sub("", text)
+    return text
 
 
 class TokenTaken(Exception):
@@ -134,8 +147,9 @@ class Vault:
 
     def tokenize(self, kind: str, value: str) -> str:
         """The token issued for the value of the kind, or a new random one. The MAC finds an
-        issued token and is no part of it."""
-        index = INDEX + self._mac(f"{kind}:{value}".encode()).hex()
+        issued token and is no part of it. The MAC is of the normalized value; the vault keeps
+        the spelling seen first."""
+        index = INDEX + self._mac(f"{kind}:{normalize(kind, value)}".encode()).hex()
         for _ in range(ATTEMPTS):
             found = self.store.find(index)
             if found:

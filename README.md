@@ -173,7 +173,7 @@ flowchart TD
 
 | Term | Meaning |
 | --- | --- |
-| Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind always gives the same token within an environment, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). |
+| Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind always gives the same token within an environment, also in another letter case, spacing or, for a phone number, with other separators, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). |
 | Marker | A fixed string in braces, such as `{PHONE}`. It states only the kind of the value that was removed, has no entry in the vault and cannot be restored. |
 | `{INVALID_NATIONAL_ID}` | The marker for a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on; it is not a valid national ID, so it does not become a token. |
 | Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |

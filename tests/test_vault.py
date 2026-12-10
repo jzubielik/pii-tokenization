@@ -26,6 +26,44 @@ def test_same_value_same_token(vault):
     assert vault.tokenize("NAME", "Jane Doe") == vault.tokenize("NAME", "Jane Doe")
 
 
+@pytest.mark.parametrize(
+    ("kind", "first", "second"),
+    [
+        ("NAME", "Jane Doe", "JANE DOE"),
+        ("NAME", "Jane  Doe", " Jane\tDoe "),
+        ("NAME", "Zoë Roe", "Zoë Roe"),
+        ("ADDRESS", "12 Example Street", "12 example  street"),
+        ("EMAIL", "Jane.Doe@Example.com", "jane.doe@example.com"),
+        ("PHONE", "+1 202-555-0143", "+12025550143"),
+        ("PHONE", "(202) 555.0143", "202/555 0143"),
+    ],
+)
+def test_spellings_of_one_value_share_a_token(vault, kind, first, second):
+    assert vault.tokenize(kind, first) == vault.tokenize(kind, second)
+
+
+@pytest.mark.parametrize(
+    ("kind", "first", "second"),
+    [
+        ("PHONE", "202 555 0143", "+1 202 555 0143"),
+        ("NAME", "Zoe Roe", "Zoë Roe"),
+        ("NAME", "Strauss", "Strauß"),
+        ("EMAIL", "janedoe@example.com", "jane.doe@example.com"),
+        ("EMAIL", "jane@example.com", "jane+claims@example.com"),
+        ("ADDRESS", "12 Example St.", "12 Example Street"),
+        ("NAME", "Jane Doe", "JaneDoe"),
+    ],
+)
+def test_spellings_that_may_be_different_values_keep_their_own_tokens(vault, kind, first, second):
+    assert vault.tokenize(kind, first) != vault.tokenize(kind, second)
+
+
+def test_a_token_restores_the_spelling_seen_first(vault):
+    token = vault.tokenize("NAME", "JANE DOE")
+    assert vault.tokenize("NAME", "Jane Doe") == token
+    assert vault.detokenize(token) == "JANE DOE"
+
+
 def test_each_value_and_kind_gets_its_own_token(vault):
     a = vault.tokenize("NAME", "Jane Doe")
     assert a != vault.tokenize("NAME", "John Roe")
@@ -38,7 +76,7 @@ def test_a_token_is_random_and_carries_nothing_of_the_mac():
     first = Vault(local_mac(KEY), MemoryStore()).tokenize("NAME", "Jane Doe")
     second = Vault(local_mac(KEY), MemoryStore()).tokenize("NAME", "Jane Doe")
     assert first != second
-    digest = local_mac(KEY)(b"NAME:Jane Doe").hex()
+    digest = local_mac(KEY)(b"NAME:jane doe").hex()
     assert first.split("_")[-1].replace("-", "") not in digest
 
 
@@ -242,11 +280,11 @@ class FakeKms:
         return {"Mac": local_mac(KEY)(kwargs["Message"])}
 
 
-def test_kms_mac_sends_kind_and_value_to_the_key():
+def test_kms_mac_sends_kind_and_normalized_value_to_the_key():
     kms = FakeKms()
     store = MemoryStore()
     token = Vault(kms_mac(kms, "key-arn"), store).tokenize("NAME", "Jane Doe")
     assert kms.calls == [
-        {"KeyId": "key-arn", "Message": b"NAME:Jane Doe", "MacAlgorithm": "HMAC_SHA_256"}
+        {"KeyId": "key-arn", "Message": b"NAME:jane doe", "MacAlgorithm": "HMAC_SHA_256"}
     ]
     assert Vault(local_mac(KEY), store).tokenize("NAME", "Jane Doe") == token

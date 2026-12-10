@@ -56,6 +56,20 @@ To tokenize a value, the interceptor:
    draws a new token. After three attempts without a token, the tokenization fails and the
    question or result is not passed on.
 
+The MAC is computed over the kind and the normalized value, so that spellings of one value find
+one token. Normalization applies only changes that cannot make two different values equal:
+
+| Kind | Normalization |
+|---|---|
+| every kind | Unicode composition (NFC); leading, trailing and repeated white space; letter case (`str.lower`) |
+| `PHONE` | in addition, spaces, parentheses, periods, hyphens and slashes are removed; a leading `+` is kept |
+| `NATIONAL_ID` | separators are already removed by the identifier pattern |
+
+Removal of diacritics (`Zoë`, `Zoe`), the full Unicode case folding (`Strauß`, `Strauss`), the
+dots and `+` tags of an e-mail address, an assumed country code of a phone number and the
+expansion of address abbreviations (`St.`, `Street`) are not applied: each can make two different
+values equal. The vault keeps the spelling seen first, which is the one a token restores.
+
 The pattern that finds tokens in text matches only the token shape; an index entry key never
 matches it, so a text cannot cause the interceptor to read an index entry.
 
@@ -74,6 +88,11 @@ matches it, so a text cannot cause the interceptor to read an index entry.
   Its tokens then remain as unresolvable strings wherever they were stored.
 - **Writes.** A value already in the vault costs one read; the previous format wrote the entry on
   every tokenization. A new value costs one read and a transaction of two writes.
+- **Spellings.** `Jane Doe` in a tool result and `JANE DOE` in a question are one token, so the
+  model can relate them. The answer to the user then shows the spelling seen first. Two values
+  are never joined by normalization; spellings that differ beyond it receive separate tokens.
+  Only `nationalId` accepts a token as a tool argument (`argumentKinds`), so normalization
+  changes no tool call.
 - **Permissions.** No new IAM action: DynamoDB authorizes each action of a transaction with the
   permission of that action (`dynamodb:PutItem`), which the interceptor already holds
   (https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis-iam.html).
