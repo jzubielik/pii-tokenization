@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import os
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -35,6 +36,17 @@ def subject(token: str) -> str:
     return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
 
 
+# Amazon Nova writes its reasoning during tool calls in <thinking> tags
+# (https://docs.aws.amazon.com/nova/latest/userguide/prompting-chain-of-thought.html). A tag left
+# open removes the rest of the text.
+REASONING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.DOTALL)
+
+
+def without_reasoning(text: str) -> str:
+    """The answer without the model's reasoning, which is meant for no user and no record."""
+    return REASONING.sub("", text).strip()
+
+
 def handle(
     payload: dict,
     headers: dict,
@@ -48,7 +60,7 @@ def handle(
     prompt, mode = payload["prompt"], payload["mode"]
     with open_tools(token) as tools:
         agent = Agent(model=make_model(mode), tools=tools.list_tools_sync(), callback_handler=None)
-        answer = str(agent(prompt)).strip()
+        answer = without_reasoning(str(agent(prompt)))
     try:
         save_events(subject(token), session_id, [("USER", prompt), ("ASSISTANT", answer)])
     except Exception as exc:

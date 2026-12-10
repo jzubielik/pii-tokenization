@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from agent.app import bearer, create_app, handle, make_model
+from agent.app import bearer, create_app, handle, make_model, without_reasoning
 from lambdas import interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
@@ -164,3 +164,16 @@ def test_a_result_is_passed_on_unchanged():
     from agent.app import without_details
 
     assert without_details(lambda: {"answer": "x"}) == {"answer": "x"}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("<thinking>call get_claim</thinking>\nThe claim is open.", "The claim is open."),
+        ("A <thinking>x</thinking>B<thinking>\ny\n</thinking> C", "A B C"),
+        ("The claim is open.<thinking>never closed", "The claim is open."),
+        ("The claim is open.", "The claim is open."),
+    ],
+)
+def test_reasoning_of_the_model_is_not_in_the_answer(text, expected):
+    assert without_reasoning(text) == expected
