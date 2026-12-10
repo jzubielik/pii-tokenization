@@ -64,10 +64,10 @@ def response_event(status: int, body: str | None) -> dict:
 
 
 class BrokenStore(MemoryStore):
-    def add(self, index, token, kind, value):
+    def add(self, index, token, kind, value, expires_at, replacing=None):
         raise ConnectionError("dynamodb unreachable 12345678903")
 
-    def get_many(self, tokens):
+    def get_many(self, tokens, now):
         raise ConnectionError("dynamodb unreachable")
 
 

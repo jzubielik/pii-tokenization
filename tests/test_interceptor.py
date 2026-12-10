@@ -258,7 +258,7 @@ def test_an_empty_text_is_not_sent_to_the_guardrail(make):
 
 
 class BrokenStore(MemoryStore):
-    def get_many(self, tokens):
+    def get_many(self, tokens, now):
         raise ConnectionError("dynamodb unreachable")
 
 

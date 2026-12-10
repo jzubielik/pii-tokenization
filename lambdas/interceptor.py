@@ -392,7 +392,12 @@ def _build(serves: str) -> Callable[[dict, Any], dict]:
     if serves == RESTORE:
         tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_guardrail, _no_guardrail)
     else:
-        vault = Vault(kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]), store)
+        vault = Vault(
+            kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]),
+            store,
+            retention=int(os.environ["VAULT_RETENTION_SECONDS"]),
+            reissue_window=int(os.environ["REISSUE_WINDOW_SECONDS"]),
+        )
         guardrail = (
             boto3.client("bedrock-runtime"),
             os.environ["GUARDRAIL_ID"],

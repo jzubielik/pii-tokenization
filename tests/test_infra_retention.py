@@ -6,6 +6,7 @@ from aws_cdk.assertions import Template
 
 from infra.app import build
 from infra.retention import DEFAULTS, Retention, retention_context
+from piitoken.vault import REISSUE_WINDOW, VAULT_RETENTION
 from tests.conftest import TEST_CONTEXT
 
 STACKS = ("Masking", "Vault", "Gateway", "Agent")
@@ -85,6 +86,36 @@ def test_a_period_outside_the_limits_stops_the_synth(context):
 
 def test_the_reissue_window_is_the_memory_expiry_and_the_runtime_lifetime():
     assert DEFAULTS.reissue_window_seconds == 7 * 86400 + 28800
+
+
+def test_the_vaults_own_defaults_are_the_environments():
+    assert (VAULT_RETENTION, REISSUE_WINDOW) == (
+        DEFAULTS.vault_retention_days * 86400,
+        DEFAULTS.reissue_window_seconds,
+    )
+
+
+def function_environment(t: Template, handler: str) -> dict:
+    (function,) = [
+        f
+        for f in t.find_resources("AWS::Lambda::Function").values()
+        if f["Properties"]["Handler"] == handler
+    ]
+    return function["Properties"]["Environment"]["Variables"]
+
+
+def test_the_vault_expires_its_entries_and_the_tokenizer_writes_the_expiry():
+    ts = templates(vaultRetentionDays="60", memoryExpiryDays="14", runtimeMaxLifetimeSeconds="3600")
+    (table,) = ts["Vault"].find_resources("AWS::DynamoDB::GlobalTable").values()
+    assert table["Properties"]["TimeToLiveSpecification"] == {
+        "AttributeName": "expiresAt",
+        "Enabled": True,
+    }
+    tokenizer = function_environment(ts["Vault"], "lambdas.interceptor.tokenizer_handler")
+    assert tokenizer["VAULT_RETENTION_SECONDS"] == str(60 * 86400)
+    assert tokenizer["REISSUE_WINDOW_SECONDS"] == str(14 * 86400 + 3600)
+    restorer = function_environment(ts["Vault"], "lambdas.interceptor.restorer_handler")
+    assert "VAULT_RETENTION_SECONDS" not in restorer
 
 
 def test_the_deploy_passes_only_the_periods_set_for_the_environment():

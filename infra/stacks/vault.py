@@ -13,13 +13,13 @@ from constructs import Construct
 
 from infra.config import REQUIRED_GROUP
 from infra.naming import ROLE_PATH, Names
-from infra.retention import DEFAULTS, Retention
+from infra.retention import DAY, DEFAULTS, Retention
 from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
 from infra.stacks.encryption import guardrail_key, own_log_group_key
 from infra.stacks.keys import retention
 from infra.stacks.masking import data_protection_policy
 from infra.stacks.nag import acknowledge, acknowledge_wildcard
-from piitoken.vault import INDEX
+from piitoken.vault import EXPIRES_AT, INDEX
 
 # Requests one function serves at the same time (reserved concurrency).
 CONCURRENCY = 10
@@ -83,6 +83,8 @@ class VaultStack(Stack):
                 "REQUIRED_GROUP": REQUIRED_GROUP,
                 "GUARDRAIL_ID": guardrail_id,
                 "GUARDRAIL_VERSION": guardrail_version,
+                "VAULT_RETENTION_SECONDS": str(periods.vault_retention_days * DAY),
+                "REISSUE_WINDOW_SECONDS": str(periods.reissue_window_seconds),
             },
         )
         self.restorer = self._function(
@@ -100,6 +102,8 @@ class VaultStack(Stack):
             table_name=table_name,
             partition_key=dynamodb.Attribute(name="token", type=dynamodb.AttributeType.STRING),
             billing=dynamodb.Billing.on_demand(),
+            # Each entry expires vaultRetentionDays after it is written (ADR 0004).
+            time_to_live_attribute=EXPIRES_AT,
             # Data: retained on stack deletion or replacement (make destroy PURGE=1 deletes it),
             # protected against deletion and recoverable to any second of the last 35 days. A
             # pull request's environment (n.ephemeral) deletes it with the stack.
