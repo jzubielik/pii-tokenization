@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from piitoken.identifiers import Identifiers
-from piitoken.vault import TOKEN, Vault, set_apart, token_kind
+from piitoken.vault import TOKEN, Vault, normalize, set_apart, token_kind
 
 # The parts of an MCP tools/call answer (measured on the gateway): anything else stops the answer.
 ANSWER = {"jsonrpc", "id", "result", "error"}
@@ -88,6 +88,17 @@ class PromptAttack(ValueError):
     refused, a tool result is withheld whole (docs/threat-model.md)."""
 
 
+class _Call:
+    """One question or one tool result being tokenized: the number of replacements, and the
+    token of each value already issued in it, by kind and normalized form. A value repeated in
+    the same call costs one MAC and one read of the vault (ADR 0008). Nothing outlives the call,
+    so no value is held between requests and no token survives an erasure or a reissue."""
+
+    def __init__(self) -> None:
+        self.replacements = 0
+        self.issued: dict[tuple[str, str], str] = {}
+
+
 class Tokenizer:
     """Replaces sensitive values with tokens in what a tool returns, and tokens with values in
     what a tool is called with.
@@ -114,8 +125,8 @@ class Tokenizer:
 
     def tokenize(self, node: Any) -> tuple[Any, int]:
         """A tool's data, an object or a list."""
-        count = [0]
-        return self._data(node, None, count), count[0]
+        call = _Call()
+        return self._data(node, None, call), call.replacements
 
     def tokenize_tool_result(self, answer: Any, fields: set[str]) -> tuple[dict, int]:
         """A tools/call answer of the gateway. A result's text must be a JSON object or list
@@ -124,7 +135,7 @@ class Tokenizer:
         restored to its value: it is replaced by describe_error, fields being the names in the
         tool's input schema. Any part that is not one of the expected ones raises: the caller
         withholds the answer."""
-        count = [0]
+        call = _Call()
         if not isinstance(answer, dict) or not set(answer) <= ANSWER:
             raise ValueError("unexpected answer")
         new = dict(answer)
@@ -135,10 +146,10 @@ class Tokenizer:
             denied = DENIAL in str(error.get("message", ""))
             new["error"] = {**error, "message": POLICY_DENIED if denied else PROTOCOL_ERROR}
         if "result" in answer:
-            new["result"] = self._result(answer["result"], fields, count)
-        return new, count[0]
+            new["result"] = self._result(answer["result"], fields, call)
+        return new, call.replacements
 
-    def _result(self, result: Any, fields: set[str], count: list[int]) -> dict:
+    def _result(self, result: Any, fields: set[str], call: _Call) -> dict:
         if not isinstance(result, dict) or not set(result) <= RESULT:
             raise ValueError("unexpected result")
         failed = result.get("isError") is True
@@ -146,12 +157,12 @@ class Tokenizer:
         if not isinstance(blocks, list):
             raise ValueError("unexpected content")
         new = dict(result)
-        new["content"] = [self._block(block, failed, fields, count) for block in blocks]
+        new["content"] = [self._block(block, failed, fields, call) for block in blocks]
         if "structuredContent" in result:
-            new["structuredContent"] = self._data(result["structuredContent"], None, count)
+            new["structuredContent"] = self._data(result["structuredContent"], None, call)
         return new
 
-    def _block(self, block: Any, failed: bool, fields: set[str], count: list[int]) -> dict:
+    def _block(self, block: Any, failed: bool, fields: set[str], call: _Call) -> dict:
         if not isinstance(block, dict) or set(block) != BLOCK or block["type"] != "text":
             raise ValueError("unexpected content block")
         text = block["text"]
@@ -165,7 +176,7 @@ class Tokenizer:
         data = _parse_json(text)
         if data is None:
             raise ValueError("the result is not a JSON object or list")
-        return {"type": "text", "text": self._dump(data, None, count)}
+        return {"type": "text", "text": self._dump(data, None, call)}
 
     def tokenize_question(self, text: str) -> tuple[str, int]:
         """A user's question: valid identifiers, then every place the guardrail masked, become
@@ -174,8 +185,8 @@ class Tokenizer:
         because a detection is a text and the same letters can stand elsewhere. What reaches the
         agent is the masked text with tokens for its markers. A masked text that cannot be laid
         over the question stops it."""
-        count = [0]
-        substitute = self._substitute(count)
+        call = _Call()
+        substitute = self._substitute(call)
         source = self.identifiers.replace(text, substitute, mask_invalid=False)
         masked, found = self.find_pii(source)
         spans = _masked_spans(source, masked, found)
@@ -187,7 +198,7 @@ class Tokenizer:
             text += set_apart(text[-1:], substitute(kind, source[start:end]), right)
             done = end
         text += source[done:]
-        return self.identifiers.replace(text, substitute), count[0]
+        return self.identifiers.replace(text, substitute), call.replacements
 
     def detokenize(self, node: Any) -> tuple[Any, int]:
         count = [0]
@@ -230,38 +241,41 @@ class Tokenizer:
         elif isinstance(node, str):
             found += [(field or "", token_kind(token)) for token in TOKEN.findall(node)]
 
-    def _substitute(self, count: list[int]) -> Callable[[str, str], str]:
+    def _substitute(self, call: _Call) -> Callable[[str, str], str]:
         def substitute(kind: str, value: str) -> str:
-            count[0] += 1
-            return self.vault.tokenize(kind, value)
+            call.replacements += 1
+            key = (kind, normalize(kind, value))
+            if key not in call.issued:
+                call.issued[key] = self.vault.tokenize(kind, value)
+            return call.issued[key]
 
         return substitute
 
-    def _data(self, node: Any, rule: str | None, count: list[int]) -> Any:
+    def _data(self, node: Any, rule: str | None, call: _Call) -> Any:
         """rule is what the fields above decided for this node: None (the top, under no field),
         "plain", "free", or the kind of a tokenized field. Under None and "plain" every field
         must be on a list; a text or a number under None belongs to no field, so nothing says
         what it holds, and it stops the result."""
         if isinstance(node, dict):
             return {
-                key: self._data(value, self._rule(key, rule), count) for key, value in node.items()
+                key: self._data(value, self._rule(key, rule), call) for key, value in node.items()
             }
         if isinstance(node, list):
-            return [self._data(value, rule, count) for value in node]
+            return [self._data(value, rule, call) for value in node]
         if isinstance(node, bool) or node is None:
             return node
         if rule is None:
             raise ValueError("a value of the result is under no field")
         if isinstance(node, int | float):
-            return self._number(node, rule, count)
+            return self._number(node, rule, call)
         if rule not in ("plain", "free"):
-            return self._substitute(count)(rule, node)
+            return self._substitute(call)(rule, node)
         data = _parse_json(node)
         if data is not None:
-            return self._dump(data, rule, count)
+            return self._dump(data, rule, call)
         if rule == "free":
-            return self._free(node, count)
-        return self.identifiers.replace(node, self._substitute(count))
+            return self._free(node, call)
+        return self.identifiers.replace(node, self._substitute(call))
 
     def _rule(self, field: str, above: str | None) -> str | None:
         """The rule for a field's value. Below a tokenized field everything is that kind; below
@@ -278,7 +292,7 @@ class Tokenizer:
             raise ValueError("a field of the result is not classified")
         return "plain"
 
-    def _number(self, number: int | float, rule: str, count: list[int]) -> Any:
+    def _number(self, number: int | float, rule: str, call: _Call) -> Any:
         """A number is its digits: below a tokenized field a token of them, elsewhere what the
         identifier patterns make of a whole number, a token or the marker of a failed check
         digit (12345678903.0 is the whole number 12345678903). Other numbers, and every number
@@ -286,22 +300,22 @@ class Tokenizer:
         text: it judges text by its context, and a number has none."""
         digits = json.dumps(number)
         if rule not in ("plain", "free"):
-            return self._substitute(count)(rule, digits)
+            return self._substitute(call)(rule, digits)
         if isinstance(number, float):
             if not number.is_integer():
                 return number
             digits = str(int(number))
-        new = self.identifiers.replace(digits, self._substitute(count))
+        new = self.identifiers.replace(digits, self._substitute(call))
         return number if new == digits else new
 
-    def _dump(self, data: Any, rule: str | None, count: list[int]) -> str:
-        return json.dumps(self._data(data, rule, count), ensure_ascii=False)
+    def _dump(self, data: Any, rule: str | None, call: _Call) -> str:
+        return json.dumps(self._data(data, rule, call), ensure_ascii=False)
 
-    def _free(self, text: str, count: list[int]) -> str:
+    def _free(self, text: str, call: _Call) -> str:
         # Valid identifiers become tokens before the guardrail sees the text; the guardrail then
         # masks the rest (a phone number keeps its {PHONE} marker), and the second pass masks
         # any identifier-shaped run the guardrail left.
-        substitute = self._substitute(count)
+        substitute = self._substitute(call)
         text = self.identifiers.replace(text, substitute, mask_invalid=False)
         return self.identifiers.replace(self.mask_free_text(text), substitute)
 
