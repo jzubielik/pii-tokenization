@@ -9,6 +9,7 @@ import pytest
 
 from infra.app import build
 from infra.stacks.alerts import ALARMS, KEY_EVENTS, OUTCOMES
+from lambdas.interceptor import RESTORE, TOKENIZE, served_by
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import ArgumentsRefused, Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
@@ -20,6 +21,7 @@ from tests.test_interceptor import (
 )
 from tests.test_interceptor_agent import BrokenStore, encode, make_handler
 from tests.test_interceptor_agent import request_event as agent_request_event
+from tests.test_interceptor_agent import response_event as agent_response_event
 
 CONTEXT = SimpleNamespace(aws_request_id="req-1")
 
@@ -203,9 +205,13 @@ def test_project_key_lets_the_alarms_and_the_rule_publish_through_sns_only(templ
     }
 
 
-def interceptor_records(caplog) -> list[dict]:
+FUNCTIONS = {TOKENIZE: "tokenizer", RESTORE: "restorer"}
+
+
+def interceptor_records(caplog) -> tuple[list[dict], list[str]]:
     """Log entries of the interceptor for one question that cannot be tokenized, one result
-    that is withheld, one refused call and one that passes."""
+    that is withheld, one refused call, one answer that cannot be restored and one result that
+    passes; and the function each event goes to."""
     guardrail = FakeGuardrail()
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, guardrail))
@@ -214,12 +220,19 @@ def interceptor_records(caplog) -> list[dict]:
     )
     withheld = make_handler(Tokenizer(Identifiers.load(), vault, FakeGuardrail(fail=True)))
     token = vault.tokenize("NAME", "Jane Doe")
+    answer = encode({"answer": f"{token} holds POL-77."})
+    calls = [
+        (broken, agent_request_event(encode({"prompt": "ID 12345678903"}))),
+        (withheld, claim_response()),
+        (handler, request_event(call_body(7, "Claims___get_claim", {"claimId": token}))),
+        (broken, agent_response_event(200, answer)),
+        (handler, claim_response()),
+    ]
     with caplog.at_level(logging.INFO):
-        broken(agent_request_event(encode({"prompt": "ID 12345678903"})), CONTEXT)
-        withheld(claim_response(), CONTEXT)
-        handler(request_event(call_body(7, "Claims___get_claim", {"claimId": token})), CONTEXT)
-        handler(claim_response(), CONTEXT)
-    return [json.loads(r.getMessage()) for r in caplog.records]
+        for function, event in calls:
+            function(event, CONTEXT)
+    records = [json.loads(r.getMessage()) for r in caplog.records]
+    return records, [FUNCTIONS[served_by(event)] for _, event in calls]
 
 
 def matches(fields: dict, record: dict) -> bool:
@@ -227,9 +240,11 @@ def matches(fields: dict, record: dict) -> bool:
 
 
 def test_each_filter_matches_exactly_its_outcome_in_the_interceptors_log(caplog):
-    records = interceptor_records(caplog)
-    assert len(records) == 4
-    for outcome, index in zip(OUTCOMES, range(3), strict=True):
+    records, functions = interceptor_records(caplog)
+    assert len(records) == 5
+    for outcome, index in zip(OUTCOMES, range(4), strict=True):
         assert [i for i, r in enumerate(records) if matches(outcome.fields, r)] == [index]
+        # The function whose log group carries the filter is the one that logs the outcome.
+        assert outcome.function == functions[index], outcome.metric
     assert OUTCOMES[2].fields["error"] == ArgumentsRefused.__name__
     assert "Jane Doe" not in caplog.text and "12345678903" not in caplog.text

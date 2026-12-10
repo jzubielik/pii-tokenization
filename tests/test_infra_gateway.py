@@ -25,101 +25,181 @@ def resources(t: Template, kind: str) -> dict:
     return t.find_resources(kind)
 
 
-def test_gateway_without_protocol_type_and_with_jwt(t):
-    [gateway] = resources(t, "AWS::BedrockAgentCore::Gateway").values()
-    props = gateway["Properties"]
-    assert "ProtocolType" not in props
-    assert props["AuthorizerType"] == "CUSTOM_JWT"
-    jwt = props["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
-    assert jwt["AllowedAudience"] == [
-        "https://pii-token-test.invalid/agent",
-        "https://pii-token-test.invalid/internal",
-    ]
-    assert len(jwt["AllowedClients"]) == 2
-    assert props["PolicyEngineConfiguration"]["Mode"] == "ENFORCE"
-    configured = props["InterceptorConfigurations"]
-    assert [c["InterceptionPoints"] for c in configured] == [["REQUEST"], ["RESPONSE"]]
-    for interceptor in configured:
-        # The interceptor reads the caller's groups from the Authorization header.
-        assert interceptor["InputConfiguration"] == {"PassRequestHeaders": True}
+KINDS = ("Entry", "Tools")
 
 
-def test_gateway_waits_for_engine_access(t):
-    [(gateway_id, gateway)] = resources(t, "AWS::BedrockAgentCore::Gateway").items()
-    [engine_access] = [
-        k
-        for k, v in resources(t, "AWS::IAM::Policy").items()
-        if "bedrock-agentcore:GetPolicyEngine" in json.dumps(v)
-    ]
-    assert engine_access in gateway["DependsOn"]
+def gateways(t: Template) -> dict[str, dict]:
+    """The two gateways by kind (Entry, Tools), from their names."""
+    found = resources(t, "AWS::BedrockAgentCore::Gateway").values()
+    by_name = {g["Properties"]["Name"]: g for g in found}
+    assert sorted(by_name) == ["pii-token-test-gateway-entry", "pii-token-test-gateway-tools"]
+    return {kind: by_name[f"pii-token-test-gateway-{kind.lower()}"] for kind in KINDS}
 
 
-def test_rules_wait_for_the_targets(t):
-    targets = set(resources(t, "AWS::BedrockAgentCore::GatewayTarget"))
+def logical(t: Template, kind: str, name: str) -> str:
+    (found,) = [k for k, v in resources(t, kind).items() if v["Properties"].get("Name") == name]
+    return found
+
+
+def test_two_gateways_without_protocol_type_on_one_policy_engine(t):
+    (engine,) = resources(t, "AWS::BedrockAgentCore::PolicyEngine")
+    for gateway in gateways(t).values():
+        props = gateway["Properties"]
+        assert "ProtocolType" not in props
+        assert props["AuthorizerType"] == "CUSTOM_JWT"
+        assert props["PolicyEngineConfiguration"] == {
+            "Arn": {"Fn::GetAtt": [engine, "PolicyEngineArn"]},
+            "Mode": "ENFORCE",
+        }
+
+
+def test_each_gateway_accepts_only_the_token_of_its_side(t):
+    """The entry gateway takes the user's token, the tools gateway the exchanged one: a token
+    for one side is refused by the other gateway's authorizer."""
+    jwt = {k: g["Properties"]["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
+           for k, g in gateways(t).items()}  # fmt: skip
+    assert jwt["Entry"]["AllowedAudience"] == ["https://pii-token-test.invalid/agent"]
+    assert jwt["Tools"]["AllowedAudience"] == [INTERNAL]
+    assert "LoginClient" in json.dumps(jwt["Entry"]["AllowedClients"])
+    assert "ExchangeClient" in json.dumps(jwt["Tools"]["AllowedClients"])
+    for side in jwt.values():
+        assert len(side["AllowedClients"]) == 1
+
+
+def test_each_interception_point_calls_the_function_of_its_direction(t):
+    """Toward the agent values become tokens (tokenizer), away from it tokens become values
+    (restorer); only a request carries the caller's groups."""
+    expected = {
+        "Entry": [("REQUEST", "TokenizerLive"), ("RESPONSE", "RestorerLive")],
+        "Tools": [("REQUEST", "RestorerLive"), ("RESPONSE", "TokenizerLive")],
+    }
+    for kind, gateway in gateways(t).items():
+        configured = gateway["Properties"]["InterceptorConfigurations"]
+        found = []
+        for c in configured:
+            (point,) = c["InterceptionPoints"]
+            (alias,) = [a for a in ("TokenizerLive", "RestorerLive")
+                        if a in json.dumps(c["Interceptor"])]  # fmt: skip
+            found.append((point, alias))
+            headers = {"PassRequestHeaders": True} if point == "REQUEST" else None
+            assert c.get("InputConfiguration") == headers, (kind, point)
+        assert found == expected[kind]
+
+
+def test_each_gateway_waits_for_its_engine_access(t):
+    for kind, gateway in gateways(t).items():
+        assert f"{kind}EngineAccess" in " ".join(gateway["DependsOn"])
+
+
+def test_tool_targets_and_their_rules_are_on_the_tools_gateway(t):
+    tools = logical(t, "AWS::BedrockAgentCore::Gateway", "pii-token-test-gateway-tools")
+    targets = resources(t, "AWS::BedrockAgentCore::GatewayTarget")
     assert len(targets) == 2
+    for target in targets.values():
+        assert target["Properties"]["GatewayIdentifier"] == {
+            "Fn::GetAtt": [tools, "GatewayIdentifier"]
+        }
     policies = resources(t, "AWS::BedrockAgentCore::Policy")
     assert len(policies) == 2
     for policy in policies.values():
-        assert targets <= set(policy["DependsOn"])
+        assert set(targets) <= set(policy["DependsOn"])
+        statement = json.dumps(policy["Properties"]["Definition"])
+        assert tools in statement
+        assert "gateway-entry" not in statement
     names = {p["Properties"]["Name"] for p in policies.values()}
     assert names == {"pii_token_test_allow_claims", "pii_token_test_allow_policies"}
 
 
-def test_role_is_narrow(t):
-    [role] = resources(t, "AWS::IAM::Role").values()
-    condition = role["Properties"]["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
-    assert "aws:SourceArn" in condition["ArnLike"]
-    for policy in resources(t, "AWS::IAM::Policy").values():
-        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
-            assert statement["Resource"] != "*"
-
-
-def key_statements(t: Template) -> dict:
-    return {
-        s.get("Sid"): s
+def role_statements(t: Template, role_id: str) -> list[dict]:
+    return [
+        s
         for p in resources(t, "AWS::IAM::Policy").values()
+        if {"Ref": role_id} in p["Properties"]["Roles"]
         for s in p["Properties"]["PolicyDocument"]["Statement"]
-    }
-
-
-def test_gateway_data_keys_by_context_without_via_service(t):
-    s = key_statements(t)["DataKeys"]
-    assert list(s["Condition"]) == ["StringLike"]
-    assert list(s["Condition"]["StringLike"]) == [
-        "kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn"
     ]
 
 
-def test_target_data_keys_bound_to_this_projects_gateways(t):
-    s = key_statements(t)["TargetDataKeys"]
+def test_each_gateway_has_its_own_narrow_role(t):
+    roles = {r["Properties"]["RoleName"]: (k, r) for k, r in resources(t, "AWS::IAM::Role").items()}
+    assert sorted(roles) == ["pii-token-test-gateway-entry", "pii-token-test-gateway-tools"]
+    invoked = {}
+    for name, (role_id, role) in roles.items():
+        trust = role["Properties"]["AssumeRolePolicyDocument"]["Statement"][0]["Condition"]
+        assert f":gateway/{name}-*" in json.dumps(trust["ArnLike"]["aws:SourceArn"])
+        statements = role_statements(t, role_id)
+        for statement in statements:
+            assert statement["Resource"] != "*"
+        (invoke,) = [s for s in statements if s["Action"] == "lambda:InvokeFunction"]
+        invoked[name] = json.dumps(invoke["Resource"])
+    # The entry gateway reaches no tool, the tools gateway both interceptor functions.
+    assert "ToolsLive" not in invoked["pii-token-test-gateway-entry"]
+    assert "ToolsLive" in invoked["pii-token-test-gateway-tools"]
+    for resources_ in invoked.values():
+        assert "TokenizerLive" in resources_ and "RestorerLive" in resources_
+
+
+def key_statements(t: Template, kind: str) -> dict:
+    role_id = logical_role(t, kind)
+    return {s.get("Sid"): s for s in role_statements(t, role_id)}
+
+
+def logical_role(t: Template, kind: str) -> str:
+    name = f"pii-token-test-gateway-{kind.lower()}"
+    (found,) = [k for k, r in resources(t, "AWS::IAM::Role").items()
+                if r["Properties"]["RoleName"] == name]  # fmt: skip
+    return found
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_gateway_data_keys_by_context_without_via_service(t, kind):
+    s = key_statements(t, kind)["DataKeys"]
+    assert list(s["Condition"]) == ["StringLike"]
+    context = s["Condition"]["StringLike"]
+    assert list(context) == ["kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn"]
+    assert f":gateway/pii-token-test-gateway-{kind.lower()}-*" in json.dumps(context)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_target_data_keys_bound_to_its_own_gateway(t, kind):
+    s = key_statements(t, kind)["TargetDataKeys"]
     assert s["Action"] == ["kms:Decrypt", "kms:GenerateDataKey"]
     assert list(s["Condition"]["StringEquals"]) == ["kms:EncryptionContext:accountId"]
     assert s["Condition"]["StringLike"] == {
-        "kms:EncryptionContext:gatewayId": "pii-token-test-gateway-*"
+        "kms:EncryptionContext:gatewayId": f"pii-token-test-gateway-{kind.lower()}-*"
     }
 
 
-def test_log_delivery_data_key_bound_to_the_accounts_logs(t):
-    s = key_statements(t)["LogDeliveryDataKey"]
+@pytest.mark.parametrize("kind", KINDS)
+def test_log_delivery_data_key_bound_to_the_accounts_logs(t, kind):
+    statements = key_statements(t, kind)
+    s = statements["LogDeliveryDataKey"]
     assert s["Action"] == "kms:GenerateDataKey"
     assert set(s["Condition"]["StringEquals"]) == {
         "kms:EncryptionContext:SourceAccount",
         "kms:EncryptionContext:SourceArn",
     }
-    assert "TargetDataKeyUnmeasured" not in key_statements(t)
+    assert "TargetDataKeyUnmeasured" not in statements
 
 
-def test_application_logs(t):
-    [group] = resources(t, "AWS::Logs::LogGroup").values()
-    assert group["Properties"]["RetentionInDays"] == 1
-    policy = json.dumps(group["Properties"]["DataProtectionPolicy"])
-    assert all(json.dumps(r["regex"])[1:-1] in policy for r in cloudwatch_identifiers())
-    t.has_resource_properties("AWS::Logs::DeliverySource", {"LogType": "APPLICATION_LOGS"})
-    t.resource_count_is("AWS::Logs::Delivery", 1)
-    [delivery] = t.find_resources("AWS::Logs::Delivery").values()
-    fields = delivery["Properties"]["RecordFields"]
-    assert "body" not in fields
-    assert {"resource_arn", "event_timestamp", "request_id", "trace_id"} <= set(fields)
+def test_application_logs_of_both_gateways(t):
+    groups = resources(t, "AWS::Logs::LogGroup").values()
+    assert len(groups) == 2
+    for group in groups:
+        assert group["Properties"]["RetentionInDays"] == 1
+        policy = json.dumps(group["Properties"]["DataProtectionPolicy"])
+        assert all(json.dumps(r["regex"])[1:-1] in policy for r in cloudwatch_identifiers())
+    sources = resources(t, "AWS::Logs::DeliverySource").values()
+    assert sorted(s["Properties"]["Name"] for s in sources) == [
+        "pii-token-test-gateway-logs-entry",
+        "pii-token-test-gateway-logs-tools",
+    ]
+    assert {s["Properties"]["LogType"] for s in sources} == {"APPLICATION_LOGS"}
+    deliveries = resources(t, "AWS::Logs::Delivery").values()
+    assert len(deliveries) == 2
+    for delivery in deliveries:
+        fields = delivery["Properties"]["RecordFields"]
+        assert "body" not in fields
+        assert {"resource_arn", "event_timestamp", "request_id", "trace_id"} <= set(fields)
 
 
 def test_tool_rule_requires_group_audience_and_exchange_client():

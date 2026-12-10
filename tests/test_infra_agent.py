@@ -33,8 +33,12 @@ def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
     assert jwt["AllowedAudience"] == ["https://pii-token-test.invalid/internal"]
     assert len(jwt["AllowedClients"]) == 1
     assert "Exchange" in json.dumps(jwt["AllowedClients"])
-    hosting = jwt["AllowedWorkloadConfiguration"]["HostingEnvironments"]
-    assert "GatewayArn" in json.dumps(hosting)
+    hosting = json.dumps(jwt["AllowedWorkloadConfiguration"]["HostingEnvironments"])
+    # Relayed by the entry gateway only; the agent calls tools through the tools gateway.
+    assert "EntryGateway" in hosting and "GatewayArn" in hosting
+    assert "ToolsGateway" not in hosting
+    url = json.dumps(props["EnvironmentVariables"]["GATEWAY_URL"])
+    assert "ToolsGateway" in url and "EntryGateway" not in url
     assert props["RequestHeaderConfiguration"]["RequestHeaderAllowlist"] == ["Authorization"]
     code = props["AgentRuntimeArtifact"]["CodeConfiguration"]
     assert code["EntryPoint"] == ["opentelemetry-instrument", "main.py"]
@@ -108,6 +112,11 @@ def test_readers(t):
     assert unmask == {"pii-token-test-auditor"}
     assert "bedrock-agentcore:ListEvents" in json.dumps(statements["pii-token-test-developer"])
     assert "regex-probe" not in json.dumps(statements["pii-token-test-gw-operator"])
+    # The application logs of both gateways, imported from the Gateway stack.
+    for reader, reads in (("gw-operator", True), ("auditor", True), ("developer", False)):
+        text = json.dumps(statements[f"pii-token-test-{reader}"])
+        for kind in ("Entry", "Tools"):
+            assert (f"PiiToken-test-Gateway-{kind}GatewayLogGroup" in text) is reads, reader
 
 
 def test_each_reader_role_trusts_only_its_own_principals(t):

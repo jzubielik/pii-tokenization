@@ -61,6 +61,16 @@ OUTCOMES = (
         "itself; five in five minutes point to a schema mismatch or to tokens sent to "
         "arguments that do not accept them.",
     ),
+    Outcome(
+        "AnswerUnavailable",
+        "answer-unavailable",
+        "restorer",
+        {"direction": "agent-reply", "status": 502},
+        1,
+        "An answer was replaced with 502: its tokens could not be restored from the vault. "
+        "The function answers instead of failing, so its error alarm does not see it; no rate "
+        "is expected in normal operation, so one occurrence alarms.",
+    ),
 )
 
 # Every alarm of the environment, by the component of its name (pii-token-<env>-<component>):

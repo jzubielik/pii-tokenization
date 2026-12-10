@@ -46,7 +46,8 @@ def test_service_limits_hold_for_the_longest_environment():
     policies = [x.policy(r) for r in ("allow_claims", "allow_policies", "allow_agent")]
     for snake in (x.runtime, x.memory, x.policy_engine, *policies):
         assert re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,47}", snake), snake
-    assert re.fullmatch(r"([0-9a-zA-Z][-]?){1,48}", x.gateway)
+    for gateway in (x.entry_gateway, x.tools_gateway):
+        assert re.fullmatch(r"([0-9a-zA-Z][-]?){1,48}", gateway), gateway
     assert re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x.domain_prefix)
     for part in STACK_PARTS:
         assert re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,127}", x.stack(part))
@@ -94,8 +95,11 @@ def test_the_environment_owns_every_name_in_its_templates(test_context, stage):
 
 def test_an_environment_does_not_own_the_names_of_one_that_extends_its_name():
     n = names("qa", "123456789012", "us-east-2", "0a1b2c3d", "test")
-    assert n.owns_gateway_id("pii-token-qa-gateway-ab12cd")
-    assert not n.owns_gateway_id("pii-token-qa-gateway-gateway-ab12cd")
+    assert n.owns_gateway_id("pii-token-qa-gateway-entry-ab12cd")
+    assert n.owns_gateway_id("pii-token-qa-gateway-tools-ab12cd")
+    assert not n.owns_gateway_id("pii-token-qa-gateway-ab12cd")
+    assert not n.owns_gateway_id("pii-token-qa-gateway-gateway-entry-ab12cd")
+    assert not n.owns_gateway_id("pii-token-qa-gateway-entry-gateway-entry-ab12cd")
     for own in ("pii-token-qa", "pii-token-qa-vault",
                 "pii_token_qa_agent-Ab12", "pii_token_qa_agent-Ab12-DEFAULT",
                 "pii_token_qa_memory-Ab12", "PiiToken-qa-Vault",

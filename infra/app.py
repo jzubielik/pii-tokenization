@@ -147,10 +147,12 @@ def build(context: dict | None = None) -> App:
         exchange_client=users.exchange_client,
         exchange_secret=users.exchange_secret,
         discovery_url=users.discovery_url,
-        gateway=gateway.gateway,
-        gateway_role=gateway.role,
-        gateway_url=gateway.gateway_url,
-        gateway_log_group_name=Fn.import_value(gateway.log_group_export),
+        entry_gateway=gateway.entry.resource,
+        entry_gateway_role=gateway.entry.role,
+        tools_gateway_url=gateway.tools.url,
+        gateway_log_group_names=[
+            Fn.import_value(g.log_group_export) for g in (gateway.entry, gateway.tools)
+        ],
         policy_engine_id=gateway.engine.attr_policy_engine_id,
         guardrail_arn=masking.guardrail.attr_guardrail_arn,
         guardrail_id=masking.guardrail.attr_guardrail_id,

@@ -67,8 +67,9 @@ def model_statements(model_route: dict) -> list[iam.PolicyStatement]:
 
 
 class AgentStack(Stack):
-    """Memory, the Runtime reachable only through the gateway, the Agent target with token
-    exchange and its Policy rule and the reader roles. The model invocation
+    """Memory, the Runtime reachable only through the entry gateway and calling tools through
+    the tools gateway, the Agent target on the entry gateway with token exchange and its Policy
+    rule, and the reader roles. The model invocation
     log is an account setting (scripts/account_observability.py); the auditor reads it."""
 
     def __init__(
@@ -82,10 +83,10 @@ class AgentStack(Stack):
         exchange_client: cognito.IUserPoolClient,
         exchange_secret: secretsmanager.ISecret,
         discovery_url: str,
-        gateway: agentcore.CfnGateway,
-        gateway_role: iam.IRole,
-        gateway_url: str,
-        gateway_log_group_name: str,
+        entry_gateway: agentcore.CfnGateway,
+        entry_gateway_role: iam.IRole,
+        tools_gateway_url: str,
+        gateway_log_group_names: list[str],
         policy_engine_id: str,
         guardrail_arn: str,
         guardrail_id: str,
@@ -146,7 +147,8 @@ class AgentStack(Stack):
                 allowlisted_headers=["Authorization"]
             ),
             environment_variables={
-                "GATEWAY_URL": gateway_url,
+                # The agent's tool calls go through the tools gateway.
+                "GATEWAY_URL": tools_gateway_url,
                 "MEMORY_ID": self.memory_id,
                 "MODEL_ID": model_route["modelId"],
                 "GUARDRAIL_ID": guardrail_id,
@@ -158,15 +160,15 @@ class AgentStack(Stack):
                 idle_runtime_session_timeout=Duration.minutes(5)
             ),
         )
-        # Only requests relayed by this gateway; the construct has no parameter for it.
+        # Only requests relayed by the entry gateway; the construct has no parameter for it.
         self.runtime.node.default_child.add_property_override(
             "AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration",
-            {"HostingEnvironments": [{"Arn": gateway.attr_gateway_arn}]},
+            {"HostingEnvironments": [{"Arn": entry_gateway.attr_gateway_arn}]},
         )
 
         provider = self._exchange_provider(discovery_url, exchange_client, exchange_secret)
-        target = self._agent_target(gateway, provider)
-        self._grant_gateway(gateway_role, exchange_secret, provider)
+        target = self._agent_target(entry_gateway, provider)
+        self._grant_gateway(entry_gateway_role, exchange_secret, provider)
 
         rule = agentcore.CfnPolicy(
             self,
@@ -176,7 +178,7 @@ class AgentStack(Stack):
             definition=agentcore.CfnPolicy.PolicyDefinitionProperty(
                 cedar=agentcore.CfnPolicy.CedarPolicyProperty(
                     statement=agent_policy(
-                        gateway.attr_gateway_arn, login_client_id, n.audience_external
+                        entry_gateway.attr_gateway_arn, login_client_id, n.audience_external
                     )
                 )
             ),
@@ -188,7 +190,7 @@ class AgentStack(Stack):
             "", ["/aws/bedrock-agentcore/runtimes/", self.runtime.agent_runtime_id, "-DEFAULT"]
         )
         self._alarm(agent_log_group)
-        self._readers(agent_log_group, gateway_log_group_name, reader_principals)
+        self._readers(agent_log_group, gateway_log_group_names, reader_principals)
 
         for name, value in {
             "RuntimeArn": self.runtime.agent_runtime_arn,
@@ -356,7 +358,9 @@ class AgentStack(Stack):
             )
 
         runtime_arn = self.runtime.agent_runtime_arn
-        identity = arn(f"workload-identity-directory/default/workload-identity/{self.n.gateway}-*")
+        identity = arn(
+            f"workload-identity-directory/default/workload-identity/{self.n.entry_gateway}-*"
+        )
         policy = iam.Policy(
             self,
             "GatewayAgentAccess",
@@ -417,7 +421,10 @@ class AgentStack(Stack):
         notify(alarm, self.alerts)
 
     def _readers(
-        self, agent_log_group: str, gateway_log_group: str, principals: dict[str, list[str]]
+        self,
+        agent_log_group: str,
+        gateway_log_groups: list[str],
+        principals: dict[str, list[str]],
     ) -> None:
         """People's roles (verify-read-access): who reads which log group, who unmasks, and
         who may assume each. The trust names the account and narrows it to the role's own
@@ -432,12 +439,13 @@ class AgentStack(Stack):
             )
 
         read = ["logs:GetLogEvents", "logs:FilterLogEvents", "logs:DescribeLogStreams"]
-        agent, gateway_group = group_arn(agent_log_group), group_arn(gateway_log_group)
+        agent = group_arn(agent_log_group)
+        gateway_groups = [group_arn(g) for g in gateway_log_groups]
         probe, invocations = group_arn(self.n.probe_group), group_arn(self.n.invocation_log_group)
         roles = {
             "developer": ([agent, probe], False),
-            "gw-operator": ([gateway_group], False),
-            "auditor": ([agent, gateway_group, invocations, probe], True),
+            "gw-operator": (gateway_groups, False),
+            "auditor": ([agent, *gateway_groups, invocations, probe], True),
         }
         for name, (groups, unmask) in roles.items():
             role = iam.Role(

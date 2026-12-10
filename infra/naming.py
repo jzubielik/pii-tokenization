@@ -6,8 +6,8 @@ the length:
 - Stacks PiiToken-<env>-<Part>: ^[A-Za-z][A-Za-z0-9-]*$, <= 128 (CloudFormation).
 - Runtime, Memory, Policy engine pii_token_<env with - as _>_<part>:
   ^[a-zA-Z][a-zA-Z0-9_]{0,47}$ (aws-bedrockagentcore construct validation).
-- Gateway pii-token-<env>-gateway: ^([0-9a-zA-Z][-]?){1,48}$, no two hyphens in a row
-  (AWS::BedrockAgentCore::Gateway schema).
+- Gateways pii-token-<env>-gateway-entry and -gateway-tools: ^([0-9a-zA-Z][-]?){1,48}$, no two
+  hyphens in a row (AWS::BedrockAgentCore::Gateway schema).
 - Cognito prefix domain pii-token-<env>-<login suffix>: ^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$,
   unique in the region across all of AWS; the random suffix (LOGIN_SUFFIX_<env> in local.mk)
   makes it unique without the account id, which a browser would show in the login address.
@@ -63,8 +63,9 @@ BACKUP_STACK_PART = "Backup"
 # Every component of the names pii-token-<env>-<component> and pii_token_<env>_<component>
 # (Names.owns). A name in a synthesized template that is not listed fails tests/test_naming.py.
 COMPONENTS = (
-    "agent-log-findings", "alerts", "arguments-refused", "auditor", "backup", "codedeploy",
-    "developer", "exchange", "external", "functions", "gateway", "gateway-logs", "gw-operator",
+    "agent-log-findings", "alerts", "answer-unavailable", "arguments-refused", "auditor",
+    "backup", "codedeploy", "developer", "exchange", "external", "functions", "gateway-entry",
+    "gateway-logs-entry", "gateway-logs-tools", "gateway-tools", "gw-operator",
     "internal", "key-changes", "login", "memory", "probe", "restorer", "restorer-errors",
     "result-withheld", "tester", "tokenization-unavailable", "tokenizer", "tokenizer-errors",
     "tools", "tools-errors", "users", "vault",
@@ -142,7 +143,8 @@ class Names:
     def owns_gateway_id(self, ident: str) -> bool:
         """A gateway's id is its name and an ending without hyphens. Asked only where gateway
         ids are listed: another environment's fixed name can have the same shape."""
-        return re.fullmatch(f"{re.escape(self.gateway)}-[a-z0-9]+", ident) is not None
+        names = "|".join(re.escape(g) for g in (self.entry_gateway, self.tools_gateway))
+        return re.fullmatch(f"({names})-[a-z0-9]+", ident) is not None
 
     def resource(self, component: str) -> str:
         """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""
@@ -176,7 +178,18 @@ class Names:
 
     @property
     def gateway(self) -> str:
+        """The prefix of both gateways' names, and so of their ids and workload identities."""
         return self.resource("gateway")
+
+    @property
+    def entry_gateway(self) -> str:
+        """The user's way in, in front of the Agent target."""
+        return self.resource("gateway-entry")
+
+    @property
+    def tools_gateway(self) -> str:
+        """The agent's way to the tools."""
+        return self.resource("gateway-tools")
 
     @property
     def domain_prefix(self) -> str:
