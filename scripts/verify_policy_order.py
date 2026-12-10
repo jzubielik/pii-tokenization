@@ -67,6 +67,12 @@ def verdict(results: dict) -> str:
     return SEES_VALUE
 
 
+def exit_code(outcome: str) -> int:
+    """0 only for the order the project is built on; another order, like an invalid run, is a
+    finding."""
+    return 0 if outcome == SEES_VALUE else 1
+
+
 def metric_sums(cw, engine_id: str, start: datetime, end: datetime) -> dict:
     """Decisions of the policy engine in [start, end), per minute. The metrics have no ToolName
     dimension (seen 2026-12-06) and CloudWatch publishes each decision under several dimension
@@ -147,7 +153,7 @@ def main() -> int:
             f"AllowDecisions {m['AllowDecisions']:.0f}, DenyDecisions {m['DenyDecisions']:.0f}"
         )
     print(f"verify-policy-order: {outcome_text} ({out.relative_to(ROOT)})")
-    return 0 if outcome_text == SEES_VALUE else 1
+    return exit_code(outcome_text)
 
 
 if __name__ == "__main__":

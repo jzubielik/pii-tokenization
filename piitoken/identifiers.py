@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from piitoken.vault import TOKEN
+
 DEFAULT_CONFIG = Path(__file__).with_name("identifiers.json")
 
 
@@ -22,6 +24,8 @@ class Pattern:
     name: str
     regex: re.Pattern[str]
     validate: Callable[[str], bool]
+    # Whether validate checks anything: only then is a run written in groups read as one value.
+    checked: bool
 
 
 @dataclass(frozen=True)
@@ -38,34 +42,63 @@ def _pattern(entry: dict) -> Pattern:
     regex = re.compile(rf"(?<![0-9])(?:{entry['regex']})(?![0-9])")
     spec = entry.get("validator")
     if spec is None:
-        return Pattern(entry["name"], regex, lambda _: True)
+        return Pattern(entry["name"], regex, lambda _: True, False)
     params = {k: v for k, v in spec.items() if k != "type"}
     check = VALIDATORS[spec["type"]]
-    return Pattern(entry["name"], regex, lambda value: check(value, **params))
+    return Pattern(entry["name"], regex, lambda value: check(value, **params), True)
 
 
 # Written between the digits of an identifier: 123 456 789 03, 123-456-789-03, 123.456.789.03.
 SEPARATORS = " ./-"
-# Groups of digits joined by single separators, with no letter or digit on either side: a
-# token's digest has letters next to its digits or groups of eight, so no chain in it can be
-# an identifier.
+# Groups of digits joined by single separators, with no letter or digit on either side.
 CHAIN = re.compile(rf"(?<![0-9A-Za-z])[0-9]+(?:[{re.escape(SEPARATORS)}][0-9]+)+(?![0-9A-Za-z])")
 GROUP = re.compile("[0-9]+")
+# No stretch of groups with more digits is read as one value: the work per chain stays
+# proportional to its length.
+MAX_DIGITS = 32
+
+# (start, end, pattern, value, whether the value passes the pattern's validator)
+Run = tuple[int, int, Pattern, str, bool]
 
 
-def _windows(chain: re.Match[str]) -> list[tuple[int, int, str, bool]]:
-    """(start, end, digits, whole) of every stretch of two or more whole groups of a chain;
-    whole says that the stretch is the entire chain."""
-    groups = [(g.start() + chain.start(), g.end() + chain.start()) for g in
-              GROUP.finditer(chain.group())]  # fmt: skip
-    text = chain.string
-    return [
-        (groups[first][0], groups[last][1],
-         "".join(text[a:b] for a, b in groups[first : last + 1]),
-         first == 0 and last == len(groups) - 1)
-        for first in range(len(groups))
-        for last in range(first + 1, len(groups))
-    ]  # fmt: skip
+def _stretches(chain: re.Match[str]) -> list[tuple[int, int, str, bool]]:
+    """(start, end, digits, whole) of every stretch of two or more groups of a chain that are
+    joined by one and the same separator: a value written in groups uses one. whole says that
+    no further group continues the stretch with that separator on either side."""
+    text, offset = chain.string, chain.start()
+    groups = [(g.start() + offset, g.end() + offset) for g in GROUP.finditer(chain.group())]
+    joints = [text[end] for _, end in groups[:-1]]
+    found = []
+    for first in range(len(groups) - 1):
+        digits = text[groups[first][0] : groups[first][1]]
+        opens = first == 0 or joints[first - 1] != joints[first]
+        for last in range(first + 1, len(groups)):
+            if joints[last - 1] != joints[first]:
+                break
+            digits += text[groups[last][0] : groups[last][1]]
+            if len(digits) > MAX_DIGITS:
+                break
+            closes = last == len(groups) - 1 or joints[last] != joints[first]
+            found.append((groups[first][0], groups[last][1], digits, opens and closes))
+    return found
+
+
+def _settled(candidates: list[Run]) -> list[Run]:
+    """The runs of one chain. Valid readings that overlap (07 123 456 789 and 123 456 789 03
+    can both pass the check digit) cannot be told apart: together they become one run that is
+    no valid value, so no part of either stays in clear."""
+    valid = sorted((run for run in candidates if run[4]), key=lambda run: run[0])
+    settled: list[Run] = [run for run in candidates if not run[4]]
+    while valid:
+        group = [valid.pop(0)]
+        while valid and valid[0][0] < max(run[1] for run in group):
+            group.append(valid.pop(0))
+        if len(group) == 1:
+            settled += group
+        else:
+            start, end = group[0][0], max(run[1] for run in group)
+            settled.append((start, end, group[0][2], "", False))
+    return settled
 
 
 class Identifiers:
@@ -105,27 +138,36 @@ class Identifiers:
             return "free"
         return "plain" if name in self.plain_fields else None
 
-    def _runs(self, text: str) -> list[tuple[int, int, Pattern, str]]:
-        """(start, end, pattern, value) of every run a pattern matches, by position: the runs
-        written as they are, and those written with separators between groups of digits, with
-        the value free of separators, so both spellings of an identifier are one value. In a
-        chain of groups a valid identifier may stand next to other numbers (77 123 456 789 03);
-        a stretch that fails its validator counts only when it is the whole chain, as a run
-        written together counts only with no digit on either side."""
-        found = [(m.start(), m.end(), p, m.group()) for p in self.patterns
-                 for m in p.regex.finditer(text)]  # fmt: skip
-        for chain in CHAIN.finditer(text):
-            for start, end, digits, whole in _windows(chain):
+    def _runs(self, text: str) -> list[Run]:
+        """Every run a pattern matches, by position: the runs written as they are, and for a
+        pattern with a validator those written in groups joined by one separator, with the
+        value free of separators, so both spellings of an identifier are one value. In a chain
+        of groups a valid identifier may stand next to other numbers (77 123 456 789 03); a
+        stretch that fails the validator counts only when no group continues it, as a run
+        written together counts only with no digit on either side. Tokens are left out of the
+        search: the digits of a token are no part of any run."""
+        shielded = TOKEN.sub(lambda token: "x" * len(token.group()), text)
+        found: list[Run] = [
+            (m.start(), m.end(), p, m.group(), p.validate(m.group()))
+            for p in self.patterns
+            for m in p.regex.finditer(shielded)
+        ]
+        for chain in CHAIN.finditer(shielded):
+            candidates: list[Run] = []
+            for start, end, digits, whole in _stretches(chain):
                 for p in self.patterns:
-                    if p.regex.fullmatch(digits) and (whole or p.validate(digits)):
-                        found.append((start, end, p, digits))
+                    if p.checked and p.regex.fullmatch(digits):
+                        valid = p.validate(digits)
+                        if valid or whole:
+                            candidates.append((start, end, p, digits, valid))
+            found += _settled(candidates)
         return sorted(found, key=lambda run: (run[0], run[1] - run[0]))
 
     def find(self, text: str) -> list[Match]:
         return [
             Match(pattern.name, value, start, end)
-            for start, end, pattern, value in self._runs(text)
-            if pattern.validate(value)
+            for start, end, pattern, value, valid in self._runs(text)
+            if valid
         ]
 
     def replace(
@@ -136,10 +178,10 @@ class Identifiers:
         (mask_invalid=False leaves it, for a caller that masks it later). An identifier
         written with separators is replaced as a whole."""
         out, pos = [], 0
-        for start, end, pattern, value in self._runs(text):
+        for start, end, pattern, value, valid in self._runs(text):
             if start < pos:
                 continue
-            if pattern.validate(value):
+            if valid:
                 new = substitute(pattern.name, value)
             elif mask_invalid:
                 new = f"{{INVALID_{pattern.name}}}"

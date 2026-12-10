@@ -4,6 +4,7 @@ import random
 import pytest
 
 from piitoken.identifiers import DEFAULT_CONFIG, Identifiers
+from piitoken.vault import TOKEN
 
 
 @pytest.fixture
@@ -83,6 +84,68 @@ def test_eleven_digits_with_separators_that_fail_the_check_digit_get_the_marker(
 ):
     assert ids.replace(text, lambda kind, _: "<ID>") == expected
     assert ids.replace(text, lambda kind, _: "<ID>", mask_invalid=False) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "on 2026-12-10 100 claims",  # separators of two kinds join no identifier
+        "10.12.2026 123",
+        "paid 1 234 567.89 12",
+        "ID 12345 678-903",
+    ],
+)
+def test_groups_joined_by_different_separators_are_no_identifier(ids, text):
+    assert ids.replace(text, lambda kind, _: "<ID>") == text
+
+
+def test_a_valid_identifier_is_found_between_groups_joined_by_another_separator(ids):
+    text = "claim CLM-1001 123-456-789-03 of 2026-12-10"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "claim CLM-1001 <ID> of 2026-12-10"
+
+
+def test_two_readings_of_one_chain_leave_no_part_of_it_in_clear(ids):
+    """07 123 456 789 and 123 456 789 03 both pass the check digit: neither is taken for the
+    identifier, and the whole stretch gets the marker."""
+    text = "policy 07 123 456 789 03 holds"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "policy {INVALID_NATIONAL_ID} holds"
+    assert ids.find(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Did NATIONAL_ID_49ac4298-74777660 123 times call?",
+        "NAME_abcdef12-12345678 123",
+        "NAME_abcdef12-12345678.123",
+        "NAME_12345678-90123456 123 456 789 0",
+    ],
+)
+def test_digits_after_a_token_do_not_change_the_token(ids, text):
+    [token] = TOKEN.findall(text)
+    assert token in ids.replace(text, lambda kind, _: "<ID>")
+
+
+def test_an_identifier_after_a_token_is_still_found(ids):
+    text = "NAME_abcdef12-12345678 123 456 789 03"
+    assert ids.replace(text, lambda kind, _: "<ID>") == "NAME_abcdef12-12345678 <ID>"
+
+
+def test_a_long_chain_of_groups_is_handled_in_linear_time(ids):
+    import time
+
+    text = " ".join(["1"] * 5_000)
+    started = time.perf_counter()
+    assert ids.replace(text, lambda kind, _: "<ID>") == text
+    assert time.perf_counter() - started < 2
+
+
+def test_the_reading_with_separators_applies_only_to_patterns_with_a_validator():
+    config = json.loads(DEFAULT_CONFIG.read_text())
+    config["patterns"].append({"name": "PIN", "regex": "[0-9]{4}"})
+    ids = Identifiers(config)
+    assert ids.replace("room 12 10", lambda kind, _: f"<{kind}>") == "room 12 10"
+    assert ids.replace("ID 123 456 789 03", lambda kind, _: f"<{kind}>") == "ID <NATIONAL_ID>"
 
 
 def test_field_kinds(ids):

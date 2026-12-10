@@ -42,6 +42,12 @@ TOOLS = ("Claims___get_claim", "Policies___find_by_national_id")
 TARGETS = ("Agent", *TOOLS)
 
 
+def exit_code(plain: list[str], with_body: int) -> int:
+    """A plain value in the log is a finding, and so is any entry that holds a body: a body
+    with tokens only would hold a value the day the interceptor misses one."""
+    return 1 if plain or with_body else 0
+
+
 def role_session(session, account: str, env: str, name: str):
     role = f"arn:aws:iam::{account}:role/{PREFIX}/{PREFIX}-{env}-{name}"
     c = session.client("sts").assume_role(RoleArn=role, RoleSessionName="verify-gateway-logs")[
@@ -172,7 +178,7 @@ def main() -> int:
         print(f"  FAIL plain values in the gateway's log: {plain}")
     if with_body:
         print(f"  FAIL {with_body} entries hold a request or response body")
-    return 1 if plain or with_body else 0
+    return exit_code(plain, with_body)
 
 
 if __name__ == "__main__":

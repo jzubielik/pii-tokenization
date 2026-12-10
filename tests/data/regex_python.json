@@ -51,6 +51,9 @@
   "slashed": {
     "NATIONAL_ID": []
   },
+  "after_number": {
+    "NATIONAL_ID": []
+  },
   "spaced_wrong_check_digit": {
     "NATIONAL_ID": []
   },

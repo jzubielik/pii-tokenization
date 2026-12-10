@@ -275,12 +275,15 @@ class Tokenizer:
 
     def _number(self, number: int | float, rule: str, count: list[int]) -> Any:
         """A number is its digits: below a tokenized field a token of them, elsewhere what the
-        identifier patterns make of them, a token or the marker of a failed check digit. Other
-        numbers pass as numbers. The guardrail is not asked about a number in free text: it
-        judges text by its context, and a number has none."""
+        identifier patterns make of a whole number, a token or the marker of a failed check
+        digit. Other numbers, and every number with a fraction, pass as numbers. The guardrail
+        is not asked about a number in free text: it judges text by its context, and a number
+        has none."""
         digits = json.dumps(number)
         if rule not in ("plain", "free"):
             return self._substitute(count)(rule, digits)
+        if not isinstance(number, int):
+            return number
         new = self.identifiers.replace(digits, self._substitute(count))
         return number if new == digits else new
 

@@ -477,6 +477,12 @@ def test_a_number_that_is_an_identifier_is_tokenized_like_its_digits(vault, guar
     }
 
 
+def test_a_number_with_a_fraction_is_no_identifier(vault, guardrail):
+    tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
+    document = {"deductible": 12345678.903, "policyId": 1234.5678901}
+    assert tokenizer.tokenize(document) == (document, 0)
+
+
 def test_a_number_that_fails_the_check_digit_gets_the_marker_like_its_digits(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     out, _ = tokenizer.tokenize({"deductible": 12345678904, "description": 12025550143})

@@ -16,11 +16,11 @@ def cloudwatch_mask(text: str) -> str:
     masked = list(text)
     for rule in cloudwatch_identifiers():
         pattern, pos = re.compile(rule["regex"]), 0
-        # A match takes its boundary characters with it, so the next one is searched from the
-        # last character of the match: the boundary two neighbouring numbers share.
+        # CloudWatch Logs masks every position at which a rule matches, overlapping matches
+        # included (measured: in "77 123 456 789 03" both readings are masked).
         while found := pattern.search(text, pos):
             masked[found.start() : found.end()] = "*" * (found.end() - found.start())
-            pos = max(found.end() - 1, found.start() + 1)
+            pos = found.start() + 1
     return "".join(masked)
 
 
