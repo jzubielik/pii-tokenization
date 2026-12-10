@@ -297,6 +297,13 @@ make flow       # the whole chain in one process, with every hop printed
 | `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions), then cfn-lint | a finding not acknowledged on its resource with a reason (`infra/stacks/nag.py`) |
 | `make checkov` | checkov on the templates and the bootstrap templates | a finding not skipped on its resource with a reason; a checkov configuration file |
 
+Every dependency of the tools image and of the agent package is pinned by version and by the
+hash of each of its files: the `*.in` files name the direct dependencies, `make lock` resolves
+them into `requirements-dev.txt`, `agent/requirements.txt`, `checkov.txt` and
+`cdk-cli/package-lock.json`, and the image and the agent package install only from those files
+(`pip --require-hashes`, `npm ci`). The base images are pinned by digest and gitleaks by the
+SHA-256 of its archive.
+
 cdk-nag and checkov have no rules for AgentCore resources; for those, the template assertions
 in `tests/` are the check. Changes to the key stack, the account bootstrap and the CI
 configuration require a review by the code owner (`.github/CODEOWNERS`).

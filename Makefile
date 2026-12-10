@@ -131,11 +131,30 @@ CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(C
 CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),prod) \
 	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 
-.PHONY: image check secrets lint test flow synth checkov package regex-ref whoami model-route verify-role-separation \
+.PHONY: image lock check secrets lint test flow synth checkov package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
 
 image:
 	docker build -t $(IMAGE) .
+
+# Every dependency is pinned by version and by the hash of each of its files: the *.in files
+# name the direct dependencies, make lock resolves them into the *.txt files (pip-compile) and
+# cdk-cli/package-lock.json (npm), and the image and the agent package install only those
+# files. Run after changing a *.in file or cdk-cli/package.json, with network.
+PYTHON_IMAGE := python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+NODE_IMAGE := node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
+PIP_TOOLS := pip-tools==7.7.0
+COMPILE := /tmp/.local/bin/pip-compile --quiet --generate-hashes --allow-unsafe --strip-extras \
+	--no-emit-index-url
+lock:
+	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR):/work -w /work \
+		$(PYTHON_IMAGE) sh -c 'rm -f requirements-dev.txt agent/requirements.txt checkov.txt && \
+		pip install --quiet --user $(PIP_TOOLS) && \
+		$(COMPILE) --output-file requirements-dev.txt requirements-dev.in && \
+		$(COMPILE) --output-file agent/requirements.txt agent/requirements.in && \
+		$(COMPILE) --output-file checkov.txt checkov.in'
+	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR)/cdk-cli:/work \
+		-w /work $(NODE_IMAGE) npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
 # Every check CI runs, in this order; each also runs alone.
 check: secrets lint test synth checkov
@@ -185,7 +204,7 @@ build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent
 		sh -c 'set -e; rm -rf build/agent; \
 			pip install --quiet --no-cache-dir --no-compile --target build/agent \
 				--platform manylinux2014_aarch64 --implementation cp --python-version 3.13 \
-				--only-binary=:all: -r agent/requirements.txt; \
+				--only-binary=:all: --require-hashes -r agent/requirements.txt; \
 			mkdir build/agent/agent; \
 			cp agent/__init__.py agent/app.py agent/scripted_model.py build/agent/agent/; \
 			cp agent/entry.py build/agent/main.py; \

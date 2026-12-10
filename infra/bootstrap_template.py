@@ -40,7 +40,7 @@ import yaml
 from infra.naming import PIPELINE_ROLES, RELEASE_STAGES, ROLE_PATH
 
 # The template of the CDK CLI installed in the tools image (Dockerfile).
-STOCK = Path("/usr/local/lib/node_modules/aws-cdk/lib/api/bootstrap/bootstrap-template.yaml")
+STOCK = Path("/opt/cdk-cli/node_modules/aws-cdk/lib/api/bootstrap/bootstrap-template.yaml")
 RESTRICTED_ROLES = (
     "DeploymentActionRole",
     "FilePublishingRole",

@@ -20,16 +20,19 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git make \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g aws-cdk@2.1149.0 && npm cache clean --force
+# Every dependency is installed from a lock file with the hash of each file (make lock).
+COPY cdk-cli/package.json cdk-cli/package-lock.json /opt/cdk-cli/
+RUN cd /opt/cdk-cli && npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force \
+    && ln -s /opt/cdk-cli/node_modules/.bin/cdk /usr/local/bin/cdk
 
-COPY requirements-dev.txt /tmp/requirements-dev.txt
-COPY agent/requirements.txt /tmp/agent/requirements.txt
-COPY infra/requirements.txt /tmp/infra/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
+COPY requirements-dev.txt checkov.txt /tmp/
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements-dev.txt
 # checkov pins packaging<24 and pytest needs packaging>=24, so checkov gets its own venv.
 RUN python -m venv /opt/checkov \
-    && /opt/checkov/bin/pip install --no-cache-dir checkov==3.4.14 \
+    && /opt/checkov/bin/pip install --no-cache-dir --require-hashes -r /tmp/checkov.txt \
     && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
 COPY --from=fetch /usr/local/bin/gitleaks /usr/local/bin/gitleaks
 
+# Tests that need a file of the image fail here instead of being skipped.
+ENV TOOLS_IMAGE=1
 WORKDIR /work

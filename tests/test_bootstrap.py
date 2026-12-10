@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 
@@ -35,6 +36,12 @@ from scripts.bootstrap import account_role_principals, linked_role_parameters
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "infra/bootstrap"
+
+# Outside the tools image the CDK CLI is not installed; inside it the template must be there.
+NEEDS_STOCK = pytest.mark.skipif(
+    not STOCK.exists() and not os.environ.get("TOOLS_IMAGE"),
+    reason="the CDK CLI of the tools image",
+)
 
 
 class CfnLoader(yaml.SafeLoader):
@@ -177,7 +184,7 @@ def test_root_cannot_bootstrap():
         derive_patterns("arn:aws:iam::123456789012:root")
 
 
-@pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
+@NEEDS_STOCK
 def test_stock_template_narrows_to_the_caller():
     out = restrict_template(yaml.safe_load(STOCK.read_text()), "arn:aws:iam::1:role/deployer")
     for name in ("DeploymentActionRole", "FilePublishingRole", "ImagePublishingRole", "LookupRole"):
@@ -199,7 +206,7 @@ def deploy_statements(release_stage: str) -> dict:
     return {st.get("Sid"): st for st in policy["PolicyDocument"]["Statement"]}
 
 
-@pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
+@NEEDS_STOCK
 @pytest.mark.parametrize("release_stage", RELEASE_STAGES)
 def test_deploy_role_writes_only_the_environment_stacks(release_stage):
     statements = deploy_statements(release_stage)
@@ -212,7 +219,7 @@ def test_deploy_role_writes_only_the_environment_stacks(release_stage):
     assert not [s for s in statements if s and "Import" in s]
 
 
-@pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
+@NEEDS_STOCK
 def test_only_a_prod_account_keeps_the_pipeline_off_the_key_stacks():
     assert "DenyKeyStacks" not in deploy_statements("test")
     deny = deploy_statements("prod")["DenyKeyStacks"]
@@ -221,7 +228,7 @@ def test_only_a_prod_account_keeps_the_pipeline_off_the_key_stacks():
     assert "stack/PiiToken-*-Backup/*" in json.dumps(deny["Resource"])
 
 
-@pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
+@NEEDS_STOCK
 def test_only_a_prod_account_denies_the_deploy_role_any_stack_deletion():
     assert "DenyDeleteStacks" not in deploy_statements("test")
     deny = deploy_statements("prod")["DenyDeleteStacks"]
@@ -233,7 +240,7 @@ def test_unknown_release_stage_is_refused():
         narrow_policies({}, "staging")
 
 
-@pytest.mark.skipif(not STOCK.exists(), reason="the CDK CLI of the tools image")
+@NEEDS_STOCK
 def test_lookup_role_has_no_read_access():
     out = narrow_policies(yaml.safe_load(STOCK.read_text()), "test")
     assert "ManagedPolicyArns" not in out["Resources"]["LookupRole"]["Properties"]
