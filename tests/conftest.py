@@ -12,6 +12,16 @@ TEST_CONTEXT = {
     "loginSuffix": "0a1b2c3d",
     "releaseStage": "test",
     "guardrailVersion": "3",
+    "readerPrincipals": json.dumps(
+        {
+            "developer": ["arn:aws:iam::123456789012:role/team/developers-*"],
+            "gw-operator": ["arn:aws:iam::123456789012:role/team/operators"],
+            "auditor": [
+                "arn:aws:iam::123456789012:role/team/auditor",
+                "arn:aws:iam::123456789012:user/audit",
+            ],
+        }
+    ),
     "modelRoute": json.dumps(
         {
             "modelId": "us.test-model",

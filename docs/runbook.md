@@ -89,6 +89,9 @@ Account block (`<name>` is chosen by the operator, for example `sandbox`):
 | `PIPELINE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |
 | `BACKUP_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-backup-admin`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
 | `RESTORE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
+| `DEVELOPER_PRINCIPALS_<name>` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
+| `GW_OPERATOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
+| `AUDITOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
 | `SEPARATION_PROFILES_<name>` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,
@@ -352,6 +355,9 @@ written together. The result is written to `results/run-<user>-<mode>-custom.jso
 
 **Prerequisites:** section 7 completed. The checks read logs, keys and roles that the pipeline is
 not permitted to read; they run with the account administrator's profile (section 2.1).
+Checks 3, 6, 7 and 10 assume the reader roles of the environment with that profile, so its role
+is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
+`AUDITOR_PRINCIPALS_<name>` of an account on which they run.
 
 | Order | Command | Verifies |
 | --- | --- | --- |

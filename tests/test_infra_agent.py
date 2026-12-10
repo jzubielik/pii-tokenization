@@ -110,6 +110,63 @@ def test_readers(t):
     assert "regex-probe" not in json.dumps(statements["pii-token-test-gw-operator"])
 
 
+def test_each_reader_role_trusts_only_its_own_principals(t):
+    trusted = {}
+    for role in t.find_resources("AWS::IAM::Role").values():
+        name = role["Properties"].get("RoleName", "")
+        if name.removeprefix("pii-token-test-") in ("developer", "gw-operator", "auditor"):
+            [statement] = role["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+            assert statement["Action"] == "sts:AssumeRole"
+            assert "root" in json.dumps(statement["Principal"])
+            trusted[name] = statement["Condition"]
+    assert trusted == {
+        "pii-token-test-developer": {
+            "ArnLike": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/team/developers-*"]}
+        },
+        "pii-token-test-gw-operator": {
+            "ArnLike": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/team/operators"]}
+        },
+        "pii-token-test-auditor": {
+            "ArnLike": {
+                "aws:PrincipalArn": [
+                    "arn:aws:iam::123456789012:role/team/auditor",
+                    "arn:aws:iam::123456789012:user/audit",
+                ]
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("principals", "message"),
+    [
+        ({"developer": ["arn:aws:iam::123456789012:role/a"]}, "GW_OPERATOR_PRINCIPALS"),
+        ({"developer": [], "gw-operator": ["x"], "auditor": ["x"]}, "DEVELOPER_PRINCIPALS"),
+        (
+            {
+                "developer": ["arn:aws:iam::123456789012:role/a"],
+                "gw-operator": ["arn:aws:iam::123456789012:role/a"],
+                "auditor": ["arn:aws:iam::123456789012:root"],
+            },
+            "AUDITOR_PRINCIPALS",
+        ),
+        (
+            {
+                "developer": ["arn:aws:iam::999999999999:role/a"],
+                "gw-operator": ["arn:aws:iam::123456789012:role/a"],
+                "auditor": ["arn:aws:iam::123456789012:role/a"],
+            },
+            "DEVELOPER_PRINCIPALS",
+        ),
+    ],
+)
+def test_reader_principals_must_name_roles_or_users_of_the_account(
+    test_context, principals, message
+):
+    with pytest.raises(ValueError, match=message):
+        build({**test_context, "readerPrincipals": json.dumps(principals)})
+
+
 def test_invocation_log_is_not_an_environment_resource(t):
     assert not t.find_resources("AWS::Logs::LogGroup")
     auditor = json.dumps(t.find_resources("AWS::IAM::Policy"))

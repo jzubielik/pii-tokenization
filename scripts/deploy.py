@@ -30,7 +30,8 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError, WaiterError
 
-from infra.config import MODEL
+from infra.bootstrap_template import role_principals
+from infra.config import MODEL, READER_PRINCIPALS
 from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, names
 from scripts.model_route import route
 from scripts.observability import protect_agent_logs, require_account_settings
@@ -204,12 +205,25 @@ def delete_old_guardrail_versions(session, cfn, n) -> None:
             print(f"--- guardrail version {version} not deleted: {e}")
 
 
+def reader_context(account: str) -> list[str]:
+    """Who may assume each reader role, from the settings of local.mk, as context of the app;
+    stops on a missing or invalid setting before anything is synthesized."""
+    try:
+        given = {
+            role: role_principals(setting, os.environ.get(setting, ""), account)
+            for role, setting in READER_PRINCIPALS.items()
+        }
+    except ValueError as e:
+        raise SystemExit(f"{e} ({os.environ['ACCOUNT_NAME']} in local.mk); nothing done") from None
+    return ["-c", f"readerPrincipals={json.dumps(given)}"]
+
+
 def synth(session, n, out: str, version: str, variant: str | None = None) -> None:
     """The CDK app synthesized into out with the model route found in the Region and the
     guardrail version for the Vault and Agent stacks."""
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
-    extra = ["-c", f"policyVariant={variant}"] if variant else []
+    extra = reader_context(n.account) + (["-c", f"policyVariant={variant}"] if variant else [])
     if os.environ.get("MEMORY_EXPIRY_DAYS"):
         extra += ["-c", f"memoryExpiryDays={os.environ['MEMORY_EXPIRY_DAYS']}"]
     run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,

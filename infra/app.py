@@ -1,6 +1,7 @@
 """The CDK app of one environment. make passes the environment, account, Region, login suffix
 and the model route found in that Region as context (-c env=... -c account=... -c region=...
--c loginSuffix=... -c modelRoute=<json>)."""
+-c loginSuffix=... -c modelRoute=<json>), and who may assume each reader role
+(-c readerPrincipals=<json>)."""
 
 import json
 
@@ -9,6 +10,8 @@ from aws_cdk import App, Aspects, Aws, DefaultStackSynthesizer, Environment, IAs
 from aws_cdk import aws_iam as iam
 from constructs import IConstruct
 
+from infra.bootstrap_template import role_principals
+from infra.config import READER_PRINCIPALS
 from infra.naming import (
     BACKUP_STACK_PART,
     BOOTSTRAP_QUALIFIER,
@@ -31,6 +34,7 @@ from infra.stacks.vault import VaultStack
 # another stack imports it, and a new guardrail version must reach Vault and Agent.
 REQUIRED_CONTEXT = (
     "env", "account", "region", "loginSuffix", "releaseStage", "modelRoute", "guardrailVersion",
+    "readerPrincipals",
 )  # fmt: skip
 
 
@@ -41,6 +45,17 @@ def model_route(app: App) -> dict:
     if not route.get("modelId") or not route.get("modelArns"):
         raise ValueError("modelRoute needs modelId and modelArns")
     return route
+
+
+def reader_principals(app: App, account: str) -> dict[str, list[str]]:
+    """The ARN patterns each reader role trusts ({role: [pattern]}), checked like those of the
+    account roles: IAM roles or users of this account, never the account as a whole."""
+    value = app.node.try_get_context("readerPrincipals")
+    given = json.loads(value) if isinstance(value, str) else value
+    return {
+        role: role_principals(setting, ",".join(given.get(role) or []), account)
+        for role, setting in READER_PRINCIPALS.items()
+    }
 
 
 def environment(app: App) -> Names:
@@ -123,6 +138,7 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=guardrail_version,
         model_route=model_route(app),
+        reader_principals=reader_principals(app, n.account),
         key=masking.key,
         memory_key_arn=keys.memory_key.key_arn,
         # Days Memory keeps session events (CreateMemory: 3 to 3650); context memoryExpiryDays

@@ -88,6 +88,7 @@ class AgentStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         model_route: dict,
+        reader_principals: dict[str, list[str]],
         key: kms.IKey,
         memory_key_arn: str,
         memory_expiry_days: int = 7,
@@ -178,7 +179,7 @@ class AgentStack(Stack):
             "", ["/aws/bedrock-agentcore/runtimes/", self.runtime.agent_runtime_id, "-DEFAULT"]
         )
         self._alarm(agent_log_group)
-        self._readers(agent_log_group, gateway_log_group_name)
+        self._readers(agent_log_group, gateway_log_group_name, reader_principals)
 
         for name, value in {
             "RuntimeArn": self.runtime.agent_runtime_arn,
@@ -351,8 +352,12 @@ class AgentStack(Stack):
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
 
-    def _readers(self, agent_log_group: str, gateway_log_group: str) -> None:
-        """People's roles (verify-read-access): who reads which log group, who unmasks."""
+    def _readers(
+        self, agent_log_group: str, gateway_log_group: str, principals: dict[str, list[str]]
+    ) -> None:
+        """People's roles (verify-read-access): who reads which log group, who unmasks, and
+        who may assume each. The trust names the account and narrows it to the role's own
+        principals, so a permission to assume roles is not enough to read the logs."""
 
         def group_arn(name: str) -> str:
             return self.format_arn(
@@ -375,7 +380,9 @@ class AgentStack(Stack):
                 self,
                 f"Reader{name.title().replace('-', '')}",
                 role_name=self.n.resource(name),
-                assumed_by=iam.AccountRootPrincipal(),
+                assumed_by=iam.AccountRootPrincipal().with_conditions(
+                    {"ArnLike": {"aws:PrincipalArn": principals[name]}}
+                ),
             )
             role.add_to_policy(iam.PolicyStatement(actions=read, resources=groups))
             role.add_to_policy(use_statement(self, self.key.key_arn, READ, "logs", "LogsKey"))

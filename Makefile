@@ -22,7 +22,9 @@ endif
 #   (make restore, prod release stage),
 #   BOOTSTRAP_RELEASE_STAGE_<name>, and the principals each account role trusts,
 #   KEY_ADMIN_PRINCIPALS_<name> and PIPELINE_PRINCIPALS_<name>, in the prod release stage also
-#   BACKUP_ADMIN_PRINCIPALS_<name> and RESTORE_PRINCIPALS_<name> (make bootstrap);
+#   BACKUP_ADMIN_PRINCIPALS_<name> and RESTORE_PRINCIPALS_<name> (make bootstrap), and the
+#   principals each reader role of an environment trusts, DEVELOPER_PRINCIPALS_<name>,
+#   GW_OPERATOR_PRINCIPALS_<name> and AUDITOR_PRINCIPALS_<name> (make deploy);
 # - environment <env>: ACCOUNT_<env> (an account name), LOGIN_SUFFIX_<env>, optional
 #   MEMORY_EXPIRY_DAYS_<env> (3-3650).
 # Account targets take ACCOUNT=<name> on the command line; environment targets take ENV and
@@ -31,7 +33,8 @@ endif
 ACCOUNT_VARS := ACCOUNT_ID REGION ADMIN_PROFILE PIPELINE_PROFILE KEY_ADMIN_PROFILE \
 	BACKUP_ADMIN_PROFILE RESTORE_PROFILE \
 	BOOTSTRAP_RELEASE_STAGE KEY_ADMIN_PRINCIPALS PIPELINE_PRINCIPALS BACKUP_ADMIN_PRINCIPALS \
-	RESTORE_PRINCIPALS SEPARATION_PROFILES
+	RESTORE_PRINCIPALS SEPARATION_PROFILES DEVELOPER_PRINCIPALS GW_OPERATOR_PRINCIPALS \
+	AUDITOR_PRINCIPALS
 ENV_VARS := ACCOUNT LOGIN_SUFFIX MEMORY_EXPIRY_DAYS
 SHELL_CONFIG := $(strip $(foreach v,ACCOUNT PROFILE,$(if $(filter environment%,$(origin $(v))),$(v))))
 $(foreach v,$(SHELL_CONFIG),$(eval $(v) :=))
@@ -104,6 +107,9 @@ AWS_DOCKER = aws sts get-caller-identity --profile $(PROFILE) >/dev/null && $(DO
 	-e 'KEY_ADMIN_PRINCIPALS=$(KEY_ADMIN_PRINCIPALS)' -e 'PIPELINE_PRINCIPALS=$(PIPELINE_PRINCIPALS)' \
 	-e 'BACKUP_ADMIN_PRINCIPALS=$(BACKUP_ADMIN_PRINCIPALS)' -e 'RESTORE_PRINCIPALS=$(RESTORE_PRINCIPALS)' \
 	-e 'SEPARATION_PROFILES=$(SEPARATION_PROFILES)' \
+	-e 'DEVELOPER_PRINCIPALS=$(DEVELOPER_PRINCIPALS)' \
+	-e 'GW_OPERATOR_PRINCIPALS=$(GW_OPERATOR_PRINCIPALS)' \
+	-e 'AUDITOR_PRINCIPALS=$(AUDITOR_PRINCIPALS)' \
 	-v $(HOME)/.aws:/tmp/.aws:ro \
 	-v $(HOME)/.aws/sso/cache:/tmp/.aws/sso/cache
 AWS_RUN = $(AWS_DOCKER) -v $(CURDIR):/work:ro $(IMAGE)
@@ -114,11 +120,13 @@ cdk_context = -c env=$(1) -c account=$(2) -c region=$(3) -c loginSuffix=$(4) -c 
 # `make synth` checks the templates without an account or a Region: placeholder values that
 # only pass the naming rules; a deploy passes REGION and the route found there.
 CHECK_ROUTE := {"modelId":"check-model","profileArn":null,"modelArns":["arn:aws:bedrock:check-region::foundation-model/check-model"]}
+CHECK_READER := ["arn:aws:iam::000000000000:role/check"]
+CHECK_READERS := {"developer":$(CHECK_READER),"gw-operator":$(CHECK_READER),"auditor":$(CHECK_READER)}
 CHECK_CONTEXT := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),test) \
-	-c guardrailVersion=1
+	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 # The prod release stage has its own key policies and the Backup stack: checked as well.
 CHECK_CONTEXT_PROD := $(call cdk_context,check,000000000000,check-region,00000000,$(CHECK_ROUTE),prod) \
-	-c guardrailVersion=1
+	-c guardrailVersion=1 -c 'readerPrincipals=$(CHECK_READERS)'
 
 .PHONY: image lint test flow synth package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns import import-plan
