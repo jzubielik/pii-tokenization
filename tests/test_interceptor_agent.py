@@ -107,6 +107,49 @@ def test_a_function_refuses_the_events_of_the_other(vault):
         tokenizing(response_event(200, encode({"answer": "x"})), CONTEXT)
 
 
+def mcp_event(method: str, response: dict | None) -> dict:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": {}}
+    return {"mcp": {"gatewayRequest": {"headers": {}, "body": body}, "gatewayResponse": response}}
+
+
+def untouchable() -> Tokenizer:
+    """A tokenizer whose key, vault and guardrail all fail when used."""
+
+    def fail(*_):
+        raise AssertionError("used")
+
+    return Tokenizer(Identifiers.load(), Vault(fail, BrokenStore()), fail, fail)
+
+
+@pytest.mark.parametrize("method", ["tools/list", "initialize"])
+@pytest.mark.parametrize("serves", [TOKENIZE, RESTORE])
+def test_both_functions_pass_mcp_methods_other_than_tools_call_unchanged(method, serves):
+    """The entry gateway lists the Agent target's tools live through its interceptors (MCP
+    events) when a Policy is created (measured): neither function may refuse them."""
+    function = make_interceptor(untouchable(), REQUIRED_GROUP, serves)
+    request = mcp_event(method, None)
+    out = function(request, CONTEXT)
+    assert out["mcp"]["transformedGatewayRequest"] == {
+        "body": request["mcp"]["gatewayRequest"]["body"]
+    }
+    listed = {"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "Agent___invoke"}]}}
+    out = function(mcp_event(method, {"statusCode": 200, "body": listed}), CONTEXT)
+    assert out["mcp"]["transformedGatewayResponse"] == {"statusCode": 200, "body": listed}
+
+
+def test_a_tool_call_in_the_wrong_function_is_still_refused(vault):
+    tokenizer = Tokenizer(Identifiers.load(), vault, lambda text: text)
+    with pytest.raises(ValueError):
+        make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE)(
+            mcp_event("tools/call", None), CONTEXT
+        )
+    result = {"statusCode": 200, "body": {"jsonrpc": "2.0", "id": 1, "result": {}}}
+    with pytest.raises(ValueError):
+        make_interceptor(tokenizer, REQUIRED_GROUP, RESTORE)(
+            mcp_event("tools/call", result), CONTEXT
+        )
+
+
 def test_the_restorer_restores_without_a_mac_key(vault):
     token = vault.tokenize("NAME", "Jane Doe")
     restoring_vault = Vault(without_mac, vault.store)

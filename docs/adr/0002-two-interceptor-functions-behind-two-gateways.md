@@ -35,7 +35,12 @@ the environment has two gateways:
 | Tools (`pii-token-<env>-gateway-tools`) | the exchanged token: exchange client, audience `…/internal` | restorer | tokenizer | the tool targets |
 
 `served_by` in `lambdas/interceptor.py` derives the function from the event, and a function
-refuses an event meant for the other one. Only the `REQUEST` configuration receives the request
+refuses an event meant for the other one. MCP events other than `tools/call` (`tools/list`,
+`initialize`) carry no tool arguments or results; either function passes them unchanged without
+the key, the vault or the guardrail. The entry gateway sends such events as well: when a Policy
+is created for the Agent target, the service lists that target's tools live through the
+gateway, and the listing passes through both interception points (measured on 2026-12-11; a
+refusal there makes the Policy, and with it the Agent stack, fail). Only the `REQUEST` configuration receives the request
 headers: the group check (`CallerNotInGroup`) is made on a request, and a response answers a
 request that was already checked.
 

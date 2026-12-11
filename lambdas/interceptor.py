@@ -70,10 +70,15 @@ def make_handler(
     tokenizer: Tokenizer, required_group: str, serves: str
 ) -> Callable[[dict, Any], dict]:
     def handler(event: dict, context: Any) -> dict:
+        request_id = getattr(context, "aws_request_id", None)
+        if "mcp" in event and not _is_tool_call(event["mcp"]):
+            # Not a tool call: passed unchanged, with no key, vault or guardrail, by either
+            # function. The entry gateway sends these too: it lists the Agent target's tools
+            # live through its interceptors when a Policy is created (measured).
+            return _tool_event(tokenizer, event["mcp"], request_id, required_group)
         if served_by(event) != serves:
             # A gateway configured with the wrong function: fail, which the alarm reports.
             raise ValueError(f"an event for the {served_by(event)} function")
-        request_id = getattr(context, "aws_request_id", None)
         if "http" in event:
             return _agent_event(tokenizer, event["http"], request_id, required_group)
         return _tool_event(tokenizer, event["mcp"], request_id, required_group)
@@ -174,11 +179,15 @@ def _encode(document: dict) -> str:
     return base64.b64encode(json.dumps(document, ensure_ascii=False).encode()).decode()
 
 
+def _is_tool_call(mcp: dict) -> bool:
+    return mcp["gatewayRequest"]["body"].get("method") == "tools/call"
+
+
 def _tool_event(
     tokenizer: Tokenizer, mcp: dict, request_id: str | None, required_group: str
 ) -> dict:
     body = mcp["gatewayRequest"]["body"]
-    is_call = body.get("method") == "tools/call"
+    is_call = _is_tool_call(mcp)
 
     # The request phase carries "gatewayResponse": null, not an absent key.
     response = mcp.get("gatewayResponse")
