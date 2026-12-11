@@ -298,24 +298,24 @@ also deploys the Keys stack, and the backup administrator and the restore operat
 exist.
 
 Each role that a person assumes trusts its own list of principals, set per account in
-`local.mk`. The same applies to the three roles that read the logs of an environment
+`local.toml`. The same applies to the three roles that read the logs of an environment
 (`developer`, `gw-operator`, `auditor`); only the auditor reads log entries unmasked. The
 check `make verify-role-separation` attempts every account role with every profile listed in
-`SEPARATION_PROFILES_<account>` (the holders of the roles and the account administrator), and
-fails when an identity is admitted to more than one role.
+the account's `SEPARATION_PROFILES` (the holders of the roles and the account administrator),
+and fails when an identity is admitted to more than one role.
 
 ## Retention and erasure
 
-Every store keeps data for a period set in `local.mk`, per environment or, for the model
-invocation log, per account; the defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-retention)):
+Every store keeps data for a period set in `local.toml`, per environment (`[env.<env>]`) or,
+for the model invocation log, per account (`[account.<account>]`); the defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-retention)):
 
 | Store | Default | Setting |
 | --- | --- | --- |
-| Vault entry | 30 days from its creation, deleted by DynamoDB time to live | `VAULT_RETENTION_DAYS_<env>` |
-| Memory event | 7 days | `MEMORY_EXPIRY_DAYS_<env>` |
-| Log groups of the environment | 1 day | `LOG_RETENTION_DAYS_<env>` |
-| Runtime session | 5 minutes idle, 8 hours at most | `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` |
-| Model invocation log, shared by the account's environments | 1 day | `INVOCATION_LOG_RETENTION_DAYS_<account>` |
+| Vault entry | 30 days from its creation, deleted by DynamoDB time to live | `VAULT_RETENTION_DAYS` |
+| Memory event | 7 days | `MEMORY_EXPIRY_DAYS` |
+| Log groups of the environment | 1 day | `LOG_RETENTION_DAYS` |
+| Runtime session | 5 minutes idle, 8 hours at most | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` |
+| Model invocation log, shared by the account's environments | 1 day | `INVOCATION_LOG_RETENTION_DAYS` |
 
 A token is reissued when less than the Memory expiry plus the Runtime lifetime remains before
 its expiry, so a token held by a Memory event can always be restored. `make deploy` refuses a
@@ -339,6 +339,7 @@ the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md
 | `infra/stacks/` | The CDK stacks of an environment: `Keys`, `Masking`, `Users`, `Vault`, `Gateway`, `Agent`, and `Backup` in the `prod` release stage. |
 | `infra/bootstrap/` | The account layer: permissions boundary, account roles and the policies of the deployment role. |
 | `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, and the checks `verify-*`. |
+| `ops/` | The command line behind `make`: the settings of `local.toml`, the `docker run` of each target, and the command log. |
 | `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
 | `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
 | `docs/threat-model.md` | The threat model of the agent: the model as an adversary, the controls and their evidence. |
@@ -346,9 +347,12 @@ the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md
 
 ## Running the demonstration
 
-Checks and operations run in a pinned tools image through `make`, except the browser login of
-a test user, which runs on the workstation. The workstation needs Docker, and for the targets
-that call AWS also the AWS CLI v2 and Python 3.
+Checks and operations run in a pinned tools image through `make`. The workstation needs Docker,
+GNU make, GNU xargs and a browser, and the AWS CLI v2 for `aws sso login` only. Each target
+first runs `python -m ops plan` in the image, without network, credentials or a writable
+repository: it validates `local.toml` and prints the arguments of the target's `docker run`.
+The target's container then runs its commands and writes a log to
+`logs/<UTC start>-<target>[-<env>].log`.
 
 Without an AWS account:
 
@@ -378,7 +382,7 @@ cdk-nag and checkov have no rules for AgentCore resources; for those, the templa
 in `tests/` are the check. Changes to the key stack, the account bootstrap and the CI
 configuration require a review by the code owner (`.github/CODEOWNERS`).
 
-On an AWS account the order is: configuration of `local.mk` from `local.mk.example`, account
+On an AWS account the order is: configuration of `local.toml` from `local.toml.example`, account
 preparation, deployment, test users, a question to the agent, verification, removal. Each
 step, the identity that performs it and its expected result are in the
 [runbook](docs/runbook.md):

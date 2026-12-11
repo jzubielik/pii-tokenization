@@ -6,13 +6,15 @@ expected result and rollback.
 
 All commands are executed from the repository root. Account-level targets take
 `ACCOUNT=<name>`; environment-level targets take `ENV=<env>`. All other settings are read from
-`local.mk`.
+`local.toml`. This runbook writes a setting of an account table as `<SETTING>_<account>` and a
+setting of an environment table as `<SETTING>_<env>`: `ADMIN_PROFILE_<account>` is
+`ADMIN_PROFILE` in the table `[account.<account>]` (section 3.2).
 
 ## 1. Terms
 
 | Term | Definition |
 | --- | --- |
-| Account | An AWS account and Region described by an account block in `local.mk`. |
+| Account | An AWS account and Region described by an account table in `local.toml`. |
 | Environment | One deployment of the application in an account, identified by `ENV`. |
 | Pull request environment | An environment named `pr-<n>`, created for a pull request and removed with it. Its data is deleted together with its stacks. |
 | Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE_<account>`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
@@ -24,7 +26,7 @@ All commands are executed from the repository root. Account-level targets take
 Each type of change is assigned to one identity. No identity can remove resources managed by
 another identity.
 
-| Identity | Profile in `local.mk` | Permitted operations | Excluded operations |
+| Identity | Profile in `local.toml` | Permitted operations | Excluded operations |
 | --- | --- | --- | --- |
 | Account administrator (operator, IAM Identity Center) | `ADMIN_PROFILE_<account>` | account preparation and removal; user creation; deletion of retained application data; verification of removal | management of the data keys of a `prod` environment |
 | Pipeline | `PIPELINE_PROFILE_<account>` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; search of account resources by tag; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` or `*-Backup` stack |
@@ -66,37 +68,50 @@ the `prod` release stage, requires `PROFILE=<admin profile>`.
 
 ### 3.1 Workstation
 
-- Docker, AWS CLI v2 and Python 3. The browser login of test users runs on the workstation.
+- Docker, GNU make, GNU xargs and a browser. Every target runs in the tools image, the browser
+  login of test users included.
+- The AWS CLI v2, for `aws sso login` only: the tools image holds the AWS CLI v1, which has no
+  `sso login` command.
 - The tools image: `make image`.
 - An IAM Identity Center session for each account: `aws sso login --profile <profile>`.
 
-### 3.2 Configuration file `local.mk`
+Each target runs in two containers of the tools image (`ops/`). The first, without network,
+without credentials and with the repository read-only, reads `local.toml`, validates the
+settings and prints the arguments of the target's `docker run`; a validation error stops the
+target before any container that reaches AWS starts. The second container runs the target's
+commands. Before the commands of a target that calls AWS it checks that the profile has a
+valid session, and refreshes the stored logins the target uses (section 7).
 
-Create the file with `cp local.mk.example local.mk`. The file contains one block per account and
-one block per environment. A setting without an account or environment suffix is rejected.
+### 3.2 Configuration file `local.toml`
 
-Account block (`<name>` is chosen by the operator, for example `sandbox`):
+Create the file with `cp local.toml.example local.toml`. The file contains one table per account,
+`[account.<name>]`, and one per environment, `[env.<env>]`; each value is written in full,
+without references to other settings. A setting outside a table is rejected. A value given on
+the make command line overrides the file; a variable set only in the shell environment is not
+read.
+
+Account table `[account.<name>]` (`<name>` is chosen by the operator, for example `sandbox`):
 
 | Setting | Description |
 | --- | --- |
-| `ACCOUNT_ID_<name>` | 12-digit account ID. Every target that calls AWS verifies that its profile belongs to this account, except `make login` and `make refresh-login`, which only read the outputs of the `Users` stack. |
-| `REGION_<name>` | Region of the account's bootstrap and environments. |
-| `ADMIN_PROFILE_<name>` | Profile of the account administrator. |
-| `PIPELINE_PROFILE_<name>` | Profile of `pii-token-pipeline-sso` in this account. |
-| `KEY_ADMIN_PROFILE_<name>` | Profile of `pii-token-key-admin` in this account. |
-| `BACKUP_ADMIN_PROFILE_<name>` | Profile of `pii-token-backup-admin` in this account. Used on an account in the `prod` release stage only. |
-| `RESTORE_PROFILE_<name>` | Profile of `pii-token-restore` in this account. Used on an account in the `prod` release stage only. |
-| `BOOTSTRAP_RELEASE_STAGE_<name>` | Account release stage, `test` or `prod`. Mandatory; there is no default value. |
-| `KEY_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-key-admin`: comma-separated ARN patterns of IAM roles or users of the account. Mandatory; there is no default value. |
-| `PIPELINE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |
-| `BACKUP_ADMIN_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-backup-admin`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
-| `RESTORE_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
-| `DEVELOPER_PRINCIPALS_<name>` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
-| `GW_OPERATOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
-| `AUDITOR_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
-| `ERASER_PRINCIPALS_<name>` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
-| `INVOCATION_LOG_RETENTION_DAYS_<name>` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account, not per environment. |
-| `SEPARATION_PROFILES_<name>` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
+| `ACCOUNT_ID` | 12-digit account ID. Every target that calls AWS verifies that its profile belongs to this account, except `make login` and `make refresh-login`, which only read the outputs of the `Users` stack. |
+| `REGION` | Region of the account's bootstrap and environments. |
+| `ADMIN_PROFILE` | Profile of the account administrator. |
+| `PIPELINE_PROFILE` | Profile of `pii-token-pipeline-sso` in this account. |
+| `KEY_ADMIN_PROFILE` | Profile of `pii-token-key-admin` in this account. |
+| `BACKUP_ADMIN_PROFILE` | Profile of `pii-token-backup-admin` in this account. Used on an account in the `prod` release stage only. |
+| `RESTORE_PROFILE` | Profile of `pii-token-restore` in this account. Used on an account in the `prod` release stage only. |
+| `BOOTSTRAP_RELEASE_STAGE` | Account release stage, `test` or `prod`. Mandatory; there is no default value. |
+| `KEY_ADMIN_PRINCIPALS` | Principals permitted to assume `pii-token-key-admin`: comma-separated ARN patterns of IAM roles or users of the account. Mandatory; there is no default value. |
+| `PIPELINE_PRINCIPALS` | Principals permitted to assume `pii-token-pipeline-sso`, in the same form. Mandatory; there is no default value. |
+| `BACKUP_ADMIN_PRINCIPALS` | Principals permitted to assume `pii-token-backup-admin`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
+| `RESTORE_PRINCIPALS` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
+| `DEVELOPER_PRINCIPALS` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
+| `GW_OPERATOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
+| `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
+| `ERASER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
+| `INVOCATION_LOG_RETENTION_DAYS` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account, not per environment. |
+| `SEPARATION_PROFILES` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,
 backup administration and restore. The separation is effective only if the lists name different
@@ -105,17 +120,17 @@ single-operator test account) has no such separation. A pattern for another acco
 that consists only of wildcards is rejected. `make preflight` prints the identity of the caller
 in the required form.
 
-Environment block (`<env>`: lowercase letters and digits with single inner hyphens, starting
-with a letter, maximum 15 characters):
+Environment table `[env.<env>]` (`<env>`: lowercase letters and digits with single inner
+hyphens, starting with a letter, maximum 15 characters):
 
 | Setting | Description |
 | --- | --- |
-| `ACCOUNT_<env>` | Name of the account block in which the environment is deployed. |
-| `LOGIN_SUFFIX_<env>` | Random suffix of the public Cognito login domain. Generate once: `openssl rand -hex 4`. |
-| `MEMORY_EXPIRY_DAYS_<env>` | Optional. Retention of Memory session events in days, 3–3650; default 7. |
-| `LOG_RETENTION_DAYS_<env>` | Optional. Retention of every log group of the environment in days, one of the periods CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90 and longer); default 1. |
-| `VAULT_RETENTION_DAYS_<env>` | Optional. Days a vault entry is kept from its creation; default 30. Must exceed the Memory retention plus the runtime lifetime, so that a token outlives every Memory event that can hold it. |
-| `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` | Optional. The Runtime's idle timeout and maximum instance lifetime in seconds, 60–28800, the idle timeout not above the lifetime; defaults 300 and 28800. |
+| `ACCOUNT` | Name of the account table in which the environment is deployed. |
+| `LOGIN_SUFFIX` | Random suffix of the public Cognito login domain. Generate once: `openssl rand -hex 4`. |
+| `MEMORY_EXPIRY_DAYS` | Optional. Retention of Memory session events in days, 3–3650; default 7. |
+| `LOG_RETENTION_DAYS` | Optional. Retention of every log group of the environment in days, one of the periods CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90 and longer); default 1. |
+| `VAULT_RETENTION_DAYS` | Optional. Days a vault entry is kept from its creation; default 30. Must exceed the Memory retention plus the runtime lifetime, so that a token outlives every Memory event that can hold it. |
+| `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` | Optional. The Runtime's idle timeout and maximum instance lifetime in seconds, 60–28800, the idle timeout not above the lifetime; defaults 300 and 28800. |
 
 All the defaults are the values of a demo. `make deploy` refuses a value outside its limits
 before anything is synthesized (`infra/retention.py`).
@@ -161,7 +176,7 @@ that role, in the permission set:
 }
 ```
 
-The role's principals setting in `local.mk` then names the role that IAM Identity Center
+The role's principals setting in `local.toml` then names the role that IAM Identity Center
 created for the permission set (`AWSReservedSSO_<permission set>_<suffix>`); `make preflight`
 prints it for the profile in use.
 
@@ -170,10 +185,25 @@ prints it for the profile in use.
 `make whoami ENV=<env>` displays the effective settings and verifies that the profile belongs
 to the configured account.
 
+### 3.5 Command logs
+
+Every target except `make image` and `make lock` writes a log to
+`logs/<UTC start>-<target>[-<env>].log` (directory 0700, file 0600, `logs/` is gitignored). The
+header names the target, the environment, the account, the profile, the Region and the start
+time; the footer the exit code and the duration. A validation error of the settings is logged as
+well. The last line of the command's output is the path of its log.
+
+A target that reads input (the cdk approval of `make deploy`, the typed stack name of
+`make destroy`, the hidden value of `make erase`, the wait for the browser in `make login`)
+runs under a pseudo-terminal when make has one. The log holds what the commands print, not
+what is typed; the value of `make erase` is not echoed and therefore not logged. The
+passwords of `make users` are written to a file of their own (section 7), not to the log. A log
+holds account IDs, profile names and the output of the scripts.
+
 ## 4. Release stage
 
 Each account has one release stage, `test` or `prod`, set by `BOOTSTRAP_RELEASE_STAGE_<account>`
-in `local.mk`. It applies to every environment of the account and is used in two places:
+in `local.toml`. It applies to every environment of the account and is used in two places:
 
 | Applied by | Aspect | `test` | `prod` |
 | --- | --- | --- | --- |
@@ -226,7 +256,7 @@ Step details:
    stores them in a local file. `make unbootstrap`
    restores the account from this file. The file is written only once, because a later run
    would record the project's own settings as the original state. The target also prints the
-   identity of the caller as an ARN pattern for the principal lists in `local.mk`.
+   identity of the caller as an ARN pattern for the principal lists in `local.toml`.
 2. `bootstrap` creates the execution policies, the permissions boundary, the roles
    `pii-token-key-admin` and `pii-token-pipeline-sso` with the policy `PiiTokenPipeline`, and
    the CDK bootstrap with the qualifier `piitoken`. The CDK roles trust only the pipeline roles.
@@ -257,7 +287,7 @@ The stacks are updated in place.
 **Purpose:** confirm that each account role lets in exactly the identities named in its
 principals setting, and that no identity is let into more than one role.
 
-**Prerequisites:** step 2 of section 5 completed; `SEPARATION_PROFILES_<name>` in `local.mk`
+**Prerequisites:** step 2 of section 5 completed; `SEPARATION_PROFILES_<name>` in `local.toml`
 lists the profile of each person who holds a role and the account administrator's profile; an
 active session for each of these profiles.
 
@@ -348,9 +378,14 @@ the previous version automatically.
 
 | Step | Command | Executed by | Expected result |
 | --- | --- | --- | --- |
-| 1 | `make users ENV=<env>` | account administrator | Users `adjuster` and `intern` created; passwords displayed once. |
-| 2 | `make login ENV=<env> USER=adjuster` | account administrator | Browser login (PKCE); token stored. |
-| 3 | `make login ENV=<env> USER=intern PRINT=1` | account administrator | Login address printed for a private browser window; token stored. |
+| 1 | `make users ENV=<env>` | account administrator | Users `adjuster` and `intern` created; their passwords written to `state/users/<env>.txt` (mode 0600), whose path is the only output. |
+| 2 | `make login ENV=<env> USER=adjuster` | account administrator | Login address printed; after the login in the browser (PKCE), token stored. |
+| 3 | `make login ENV=<env> USER=intern` | account administrator | Login address printed and opened in a private browser window; token stored. |
+
+`make login` runs in the tools image with its listener published on `127.0.0.1:8976` only; the
+browser on the workstation returns to `http://localhost:8976/callback`. The stored logins are
+kept in `~/.config/pii-tokenization`; the targets that use them refresh them in their
+container before the script runs.
 | 4 | `make run ENV=<env> USER=adjuster MODE=scripted` | account administrator | HTTP 200; the answer contains plain values. |
 | 5 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
 | 6 | `make run ENV=<env> USER=intern MODE=scripted` | account administrator | HTTP 403: the user is not a member of the adjusters' group. The tokenizer refuses the question before tokenizing it; its log entry has `error` `CallerNotInGroup`. |
@@ -870,14 +905,14 @@ conditions of docs/threat-model.md, section 7.
 | Each gateway runs the request interceptor before the policy engine. | Without a check of their own, the tokenizer would tokenize the question of any signed-in user (guardrail, KMS, a write to the vault) and the restorer would restore the tool arguments of any caller before Cedar refuses them; an answer of the interceptor (HTTP 400, 403 or 503) skips Policy altogether. | The `REQUEST` configuration of each gateway passes the request headers (`passRequestHeaders`), and the function refuses a caller whose token does not list the group `adjusters` in `cognito:groups`, before any transformation: HTTP 403 `forbidden` for a question, a failed call for a tool. It uses the groups only to refuse; Cedar remains the decision to admit. The token is never logged and never forwarded: the functions return a body only. Not yet measured on an account: the headers in the functions' events and the refusal of `intern` by the tokenizer (section 7, step 6, and the log entry `error` `CallerNotInGroup`). |
 | The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 | On an account in the `test` release stage the CloudFormation execution role can change the key policies. | A template deployed through that role can add a reader to a key policy; narrowing the role's KMS permissions does not protect against such a template. | Keys of production data are kept on an account in the `prod` release stage, where every key policy denies key management to all principals except `pii-token-key-admin` (section 4). |
-| The separation of duties holds only where the principal lists of the account roles differ. | One principal named in the lists of two roles holds both duties; the validation of `local.mk` does not detect it. | `make verify-role-separation` (section 5.1) reports every profile that can assume a role other than its own. |
+| The separation of duties holds only where the principal lists of the account roles differ. | One principal named in the lists of two roles holds both duties; the validation of `local.toml` does not detect it. | `make verify-role-separation` (section 5.1) reports every profile that can assume a role other than its own. |
 | The guardrail and KMS receive plain values. | `ApplyGuardrail` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser for `make erase` only (`make verify-key`). The guardrail is called by the tokenizer and, for the checks of section 8, by the `probe` role; the guardrail trace of the agent's model calls is disabled. |
 | Recovery points hold the plain values of the vault for 35 days. | On an account in the `prod` release stage every recovery point holds the rows of the vault table, including entries erased or expired after the backup. | The recovery points are encrypted with the backup key; the backup administrator is denied restore and copy, and a restore is performed only by `pii-token-restore` (section 11). |
 | Personal data detected in the free text of a tool result is not returned to the user. | A name or a phone number in a claim description reaches the user as `{NAME}` or `{PHONE}`; the same values in the user's question become tokens and are restored in the answer. | A value that the user needs is returned by the tool in a field with a kind of its own (section 15). |
 | A result field in no list withholds the whole result of the tool. | A tool extended by a field returns no data until the field is classified. | `make test` fails when a field declared in `outputSchema` is not classified (section 15, step 4). |
 | Only data that passes through the gateways is protected. | Personal data stored earlier in other stores (object storage, databases, exports) is not tokenized by the interceptor. | Outside the scope of the project; such data requires its own discovery and masked copies. |
 | A Runtime session cannot be ended by the client. | Through the entry gateway with Policy in `ENFORCE` mode, the operation that stops a session is not a tool known to the policy engine, and the Runtime accepts no call that does not come through the entry gateway. | The session ends after `RUNTIME_IDLE_SECONDS_<env>` without a request, five minutes by default (section 18.1); its resources are billed until then. |
-| `make users` prints the passwords of the test users in the terminal. | The password is random and permanent (no change is required at the first login); it is printed once and not stored, but remains in the terminal's scrollback. | The users exist for test environments only. In production, users sign in through the organisation's identity provider; this is outside the scope of the project. |
+| `make users` writes the passwords of the test users to `state/users/<env>.txt`. | The password is random and permanent (no change is required at the first login); the file is readable by the operator's OS user only (mode 0600) and is replaced by the next `make users`, but it stays on the workstation until it is deleted. | The users exist for test environments only. In production, users sign in through the organisation's identity provider; this is outside the scope of the project. |
 | The caller chooses between the scripted model and the model, and the scripted model is the default. | A request without `mode` is answered by the scripted model (`lambdas/interceptor.py`), which exercises the tool calls, spans and Memory without a model invocation. | In production the scripted model is removed from the Runtime package and the interceptor accepts no `mode`. |
 | Memory is written and not read. | Every question and answer is recorded as a Memory event, but the agent answers each question without the history of the session. | A conversation over several turns reads the session's events before the model call; the events contain tokens only. |
 | Access to claims is not authorised per record. | Every member of the adjusters' group can retrieve any claim with `get_claim`; the rules decide by group, audience and client, not by the claim. | In production, the tool checks the assignment of the user to the claim, with the user's identity taken from the exchanged token, or a rule of the policy engine reads an attribute of the claim. |
@@ -922,8 +957,8 @@ conditions of docs/threat-model.md, section 7.
 
 ### 18.1 Retention
 
-Each store of the environment keeps data for a period set in the environment block of
-`local.mk` (section 3.2). The defaults are the values of a demo; in production the periods follow
+Each store of the environment keeps data for a period set in the environment table of
+`local.toml` (section 3.2). The defaults are the values of a demo; in production the periods follow
 the retention schedule of the organisation.
 
 | Store | Holds | Period | Setting |
