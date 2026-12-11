@@ -1,6 +1,6 @@
 {
   "minRecall": {"EMAIL": 1.0, "PHONE": 0.9, "NAME": 0.8, "ADDRESS": 0.7},
-  "minRecallStatus": "target; to be confirmed by the first run on an account",
+  "minRecallStatus": "confirmed by make eval-detector on 2026-12-11 (docs/evidence/detector-eval.json)",
   "samples": [
     {"id": "phone_digits", "lang": "en", "text": "Claimant can be reached at 12025550143.",
      "entities": [{"type": "PHONE", "text": "12025550143"}]},

@@ -525,13 +525,18 @@ the personal data texts the threshold would refuse; the changed answers of the r
 (`/opt/evals/bin/inspect view --log-dir docs/evidence/inspect` in the tools image). The files hold no text other than the synthetic samples and the detector's
 output for them.
 
-The probe of section 8.4 measured the 67 samples of that time on account on 2026-12-11
-(`docs/evidence/guardrail-checks-probe.json`): recall `NAME` 1.00 in English and 0.83 in Polish,
-`PHONE` 0.91 in English and 1.00 in Polish, `EMAIL` and `ADDRESS` 1.00 in both; precision 1.00 for
-every type. The three entities not detected are a United Kingdom phone number, a Polish name in
-lower case and a Polish name in the genitive. `minRecallStatus` in `tests/data/freetext.json`
-records that the minimums are not yet confirmed by `make eval-detector` on the deployed
-environment.
+`make eval-detector ENV=prod` passed every gate on 2026-12-11
+(`docs/evidence/detector-eval.json`, method version 2): protection recall `EMAIL` 81/81 (1.00,
+interval 0.95–1.00), `NAME` 88/91 (0.97, 0.91–0.99), `PHONE` 77/80 (0.96, 0.90–0.99) and
+`ADDRESS` 76/80 (0.95, 0.88–0.98; 0.62 by findings alone); precision 1.00, `ADDRESS` 0.99. The
+values left in plain form are a United Kingdom phone number and two Polish landline numbers; an
+English name in the possessive, a Polish name in lower case and one in the genitive; and four
+Polish addresses, of which the detector finds no part or only a part (one with no finding, one
+with the postal code first, one in lower case, one with a box number before the street). On the
+test set the prompt attack check at the threshold 0.6 detected 77 of 100 attacks (0.68–0.84) and
+took 1 of 150 benign texts for an attack; 2 of the 50 repeated texts, both attacks, changed their
+scores. `minRecallStatus` in `tests/data/freetext.json` records the run that confirmed the
+minimums.
 
 ### 8.3 Evaluation of the agent
 
