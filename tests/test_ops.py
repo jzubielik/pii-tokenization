@@ -196,6 +196,31 @@ def test_log_name_modes_header_and_footer(monkeypatch, tmp_path):
     assert "output\n---\nexit: 3\nduration: " in text
 
 
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [b"\x1b[1;32mPASSED\x1b[0m for \x1b]8;;https://x\x07link\x1b]8;;\x07\n"],
+        # A sequence cut between two reads of the terminal.
+        [b"\x1b[1;", b"32mPASSED\x1b", b"[0m for \x1b]8;;https://x\x07link\x1b]8;;", b"\x1b\\\n"],
+    ],
+)
+def test_the_log_leaves_out_terminal_escape_sequences(monkeypatch, tmp_path, chunks):
+    monkeypatch.setattr(log, "LOG_DIR", tmp_path / "logs")
+    entry = log.Log("checkov", "", "", "", "")
+    for chunk in chunks:
+        entry.write(chunk)
+    entry.close(0)
+    assert "PASSED for link\n---\nexit: 0" in entry.path.read_text()
+
+
+def test_the_log_drops_an_unfinished_escape_sequence_at_the_end(monkeypatch, tmp_path):
+    monkeypatch.setattr(log, "LOG_DIR", tmp_path / "logs")
+    entry = log.Log("lint", "", "", "", "")
+    entry.write(b"done\n\x1b[1;3")
+    entry.close(0)
+    assert "done\n---\nexit: 0" in entry.path.read_text()
+
+
 def test_log_names_do_not_collide_and_omit_an_invalid_env(monkeypatch, tmp_path):
     monkeypatch.setattr(log, "LOG_DIR", tmp_path)
     first = log.Log("lint", "", "", "", "")

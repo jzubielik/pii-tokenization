@@ -13,7 +13,9 @@ from these intended differences:
   flags of cdk.json;
 - run passes PROMPT with the command line's value (the Makefile's bare ``-e PROMPT`` let the
   shell's PROMPT through); users mounts state/ for its passwords file;
-- login and refresh-login, which ran on the host, run in a container.
+- login and refresh-login, which ran on the host, run in a container;
+- checkov lists every check, not only the failed ones (no ``--quiet``);
+- with make's terminal every target gets one, not only those that read standard input.
 """
 
 from __future__ import annotations
@@ -445,6 +447,8 @@ def test_plan_runs_the_makefiles_container(name):
         # passes the command line's value, and nothing when it has none.
         at = recorded.index("PROMPT")
         recorded[at - 1 : at + 1] = ["-e", f"PROMPT={cli['PROMPT']}"] if "PROMPT" in cli else []
+    if target == "checkov":
+        recorded = [a.replace("checkov --quiet ", "checkov ") for a in recorded]
     at = recorded.index(IMAGE)
     assert without(options, LOGS, TOKENS_RW, *INTENDED.get(target, ())) == recorded[:at]
     assert steps == [recorded[at + 1 :]]
@@ -510,10 +514,22 @@ def test_errors_are_the_makefiles(name):
     assert str(raised.value) == new
 
 
-def test_terminal_only_when_make_has_one():
+def test_every_target_gets_the_terminal_when_make_has_one():
     tty = Host("/repo", "/home/op", "1000", "1000", IMAGE, tty=True)
-    for target, cli in (("deploy", DEV), ("erase", DEV), ("login", {**DEV, "USER": "a"})):
+    for target, cli in (
+        ("deploy", DEV),
+        ("erase", DEV),
+        ("login", {**DEV, "USER": "a"}),
+        ("users", DEV),
+        ("lint", {}),
+        ("synth", {}),
+        ("checkov", {}),
+    ):
         assert "-it" in _plan(target, cli, host=tty)
+
+
+def test_without_a_terminal_only_targets_that_read_standard_input_keep_it():
+    for target, cli in (("deploy", DEV), ("erase", DEV), ("login", {**DEV, "USER": "a"})):
         assert "-it" not in _plan(target, cli) and "-i" in _plan(target, cli)
-    assert "-it" not in _plan("users", DEV, host=tty)
-    assert "-i" not in _plan("lint", {}, host=tty)
+    for target, cli in (("users", DEV), ("lint", {}), ("synth", {})):
+        assert "-i" not in _plan(target, cli) and "-it" not in _plan(target, cli)

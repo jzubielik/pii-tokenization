@@ -130,9 +130,13 @@ def docker_base(host: Host) -> list[str]:
     ]
 
 
-def _tty(host: Host) -> list[str]:
-    # A terminal only when there is one: CI runs without, and docker -t fails there.
-    return ["-it" if host.tty else "-i"]
+def _tty(host: Host, reads_stdin: bool) -> list[str]:
+    # Every target gets make's terminal when there is one: its commands then run under a
+    # pseudo-terminal and colour their output. CI runs without, and docker -t fails there; a
+    # target that reads standard input keeps make's (CONFIRM, a value piped to make erase).
+    if host.tty:
+        return ["-it"]
+    return ["-i"] if reads_stdin else []
 
 
 def _repo(host: Host, *writable: str) -> list[str]:
@@ -265,7 +269,7 @@ LOCAL = {
                 "sh",
                 "-c",
                 "test ! -e .checkov.yaml && test ! -e .checkov.yml && "
-                "checkov --quiet --compact --skip-download --framework cloudformation "
+                "checkov --compact --skip-download --framework cloudformation "
                 "-d cdk.out -d infra/bootstrap",
             ]
         ],
@@ -281,6 +285,7 @@ def local_spec(target: str, host: Host) -> Spec:
     if offline:
         options += ["--network", "none"]
     options += _repo(host, *writable)
+    options += _tty(host, reads_stdin=False)
     return Spec(options, [list(s) for s in steps])
 
 
@@ -332,8 +337,9 @@ def aws_docker(host: Host, s: Settings, request: Request) -> list[str]:
 
 @dataclass(frozen=True)
 class Aws:
-    """An AWS target: its scope, its command, whether it takes a terminal, the repository paths
-    it writes, and the logins it refreshes first (USER means the USER of the command line)."""
+    """An AWS target: its scope, its command, whether it reads standard input (a prompt, or a
+    value piped to make without a terminal), the repository paths it writes, and the logins it
+    refreshes first (USER means the USER of the command line)."""
 
     scope: str
     command: tuple[str, ...] = ()
@@ -511,8 +517,7 @@ def aws_spec(target: str, host: Host, request: Request, data: dict) -> tuple[Spe
             extra_env.append(f"PROMPT={request.get('PROMPT')}")
         refresh = [user]
     options = aws_docker(host, s, request)
-    if t.tty:
-        options += _tty(host)
+    options += _tty(host, reads_stdin=t.tty)
     if target == "login":
         options += ["-p", f"127.0.0.1:{LOGIN_PORT}:{LOGIN_PORT}"]
     for value in extra_env:
