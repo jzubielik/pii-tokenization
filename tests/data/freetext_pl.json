@@ -376,6 +376,934 @@
       "lang": "pl",
       "text": "Numer polisy POL-2024-0042, data zdarzenia 03.11.2026, godzina 14:30, kwota 4 200,00 zł.",
       "entities": []
+    },
+    {
+      "id": "pl_rejestr_rozmowy_1",
+      "lang": "pl",
+      "text": "Rejestr rozmów: Katarzyna Wiśniewska dzwoniła z numeru 600 700 810 w sprawie gradu na ul. Lipowej 3, 20-001 Lublin. Odpowiedź na k.wisniewska@example.com.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Katarzyna Wiśniewska"
+        },
+        {
+          "type": "PHONE",
+          "text": "600 700 810"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Lipowej 3, 20-001 Lublin"
+        },
+        {
+          "type": "EMAIL",
+          "text": "k.wisniewska@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_nieodebrane",
+      "lang": "pl",
+      "text": "Nieodebrane połączenie z 601-700-811; w poczcie głosowej pan Marek Zieliński pyta o przeciek dachu.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "601-700-811"
+        },
+        {
+          "type": "NAME",
+          "text": "Marek Zieliński"
+        }
+      ]
+    },
+    {
+      "id": "pl_stopka",
+      "lang": "pl",
+      "text": "Z poważaniem\nAgnieszka Dąbrowska\nSpecjalista ds. szkód\nagnieszka.dabrowska@example.org\n+48 601 700 812",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Agnieszka Dąbrowska"
+        },
+        {
+          "type": "EMAIL",
+          "text": "agnieszka.dabrowska@example.org"
+        },
+        {
+          "type": "PHONE",
+          "text": "+48 601 700 812"
+        }
+      ]
+    },
+    {
+      "id": "pl_najemca",
+      "lang": "pl",
+      "text": "Najemca, Tomasz Lewandowski, mieszka przy ul. Polnej 18 m. 6, 90-001 Łódź i woli kontakt mailowy: t.lewandowski@example.net.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Tomasz Lewandowski"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Polnej 18 m. 6, 90-001 Łódź"
+        },
+        {
+          "type": "EMAIL",
+          "text": "t.lewandowski@example.net"
+        }
+      ]
+    },
+    {
+      "id": "pl_swiadek",
+      "lang": "pl",
+      "text": "Zeznanie świadka: Ewa Kamińska widziała, jak samochód uderzył w ogrodzenie przy ul. Leśnej 7. Jej numer to 602.700.813.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Ewa Kamińska"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Leśnej 7"
+        },
+        {
+          "type": "PHONE",
+          "text": "602.700.813"
+        }
+      ]
+    },
+    {
+      "id": "pl_wykonawca",
+      "lang": "pl",
+      "text": "Kosztorys od wykonawcy Piotra Wójcika (wojcik.remonty@example.com) na prace przy ul. Ogrodowej 22, 50-001 Wrocław.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Piotra Wójcika"
+        },
+        {
+          "type": "EMAIL",
+          "text": "wojcik.remonty@example.com"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Ogrodowej 22, 50-001 Wrocław"
+        }
+      ]
+    },
+    {
+      "id": "pl_male_litery",
+      "lang": "pl",
+      "text": "oddzwoniłem do adama mazura na 603 700 814, zdjęcia wyśle na szkody@example.com",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "adama mazura"
+        },
+        {
+          "type": "PHONE",
+          "text": "603 700 814"
+        },
+        {
+          "type": "EMAIL",
+          "text": "szkody@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_formularz_wielkie",
+      "lang": "pl",
+      "text": "UBEZPIECZONY: MAGDALENA KOWALCZYK\nADRES: UL. SŁONECZNA 4, 70-001 SZCZECIN\nTELEFON: 604-700-815",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "MAGDALENA KOWALCZYK"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "UL. SŁONECZNA 4, 70-001 SZCZECIN"
+        },
+        {
+          "type": "PHONE",
+          "text": "604-700-815"
+        }
+      ]
+    },
+    {
+      "id": "pl_nazwisko_dwuczlonowe",
+      "lang": "pl",
+      "text": "Wypłatę zatwierdzono dla Joanny Nowak-Jabłońskiej; powiadomić ją pod adresem joanna.nowakjablonska@example.org.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Joanny Nowak-Jabłońskiej"
+        },
+        {
+          "type": "EMAIL",
+          "text": "joanna.nowakjablonska@example.org"
+        }
+      ]
+    },
+    {
+      "id": "pl_tytul_doktor",
+      "lang": "pl",
+      "text": "Opinię lekarską podpisała dr Barbara Szymańska, ul. Szpitalna 10, 80-001 Gdańsk.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Barbara Szymańska"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Szpitalna 10, 80-001 Gdańsk"
+        }
+      ]
+    },
+    {
+      "id": "pl_samo_imie",
+      "lang": "pl",
+      "text": "Rozmawiałem znowu z Krzysztofem; twierdzi, że rurę naprawiono w piątek.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Krzysztofem"
+        }
+      ]
+    },
+    {
+      "id": "pl_samo_nazwisko",
+      "lang": "pl",
+      "text": "Pani Wróblewska potwierdziła, że brama garażowa była zamknięta.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Wróblewska"
+        }
+      ]
+    },
+    {
+      "id": "pl_sasiad",
+      "lang": "pl",
+      "text": "Sąsiad, Jerzy Kaczmarek, jest dostępny pod numerem 22 100 20 32 lub na ul. Klonowej 9, 15-001 Białystok.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Jerzy Kaczmarek"
+        },
+        {
+          "type": "PHONE",
+          "text": "22 100 20 32"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Klonowej 9, 15-001 Białystok"
+        }
+      ]
+    },
+    {
+      "id": "pl_biuro_brokera",
+      "lang": "pl",
+      "text": "Biuro brokera: +48 12 100 20 33, ul. Floriańska 40, 31-019 Kraków.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "+48 12 100 20 33"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Floriańska 40, 31-019 Kraków"
+        }
+      ]
+    },
+    {
+      "id": "pl_komorka_sklejona",
+      "lang": "pl",
+      "text": "Proszę wysłać SMS do rzeczoznawcy na 605700816 po przyjeździe.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "605700816"
+        }
+      ]
+    },
+    {
+      "id": "pl_wewnetrzny",
+      "lang": "pl",
+      "text": "Biuro ubezpieczonego: 22 100 20 34 wew. 15.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "22 100 20 34"
+        }
+      ]
+    },
+    {
+      "id": "pl_portal",
+      "lang": "pl",
+      "text": "Numer do kontaktu z portalu: +48606700817",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "+48606700817"
+        }
+      ]
+    },
+    {
+      "id": "pl_dwa_numery",
+      "lang": "pl",
+      "text": "W dzień: 607 700 818. Wieczorem: 0048 607 700 819.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "607 700 818"
+        },
+        {
+          "type": "PHONE",
+          "text": "0048 607 700 819"
+        }
+      ]
+    },
+    {
+      "id": "pl_lokal_zastepczy",
+      "lang": "pl",
+      "text": "Lokal zastępczy zapewniono przy ul. Kwiatowej 25 m. 3, 40-001 Katowice dla rodziny Pawlaków.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Kwiatowej 25 m. 3, 40-001 Katowice"
+        },
+        {
+          "type": "NAME",
+          "text": "Pawlaków"
+        }
+      ]
+    },
+    {
+      "id": "pl_wies",
+      "lang": "pl",
+      "text": "Stodoła w miejscowości Przykładowo 15, 26-001 Kielce straciła część dachu.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "Przykładowo 15, 26-001 Kielce"
+        }
+      ]
+    },
+    {
+      "id": "pl_lokal_uzytkowy",
+      "lang": "pl",
+      "text": "Faktury proszę wysyłać na lok. 5, ul. Handlowa 100, 85-001 Bydgoszcz.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "lok. 5, ul. Handlowa 100, 85-001 Bydgoszcz"
+        }
+      ]
+    },
+    {
+      "id": "pl_adres_male_litery",
+      "lang": "pl",
+      "text": "woda przeciekła przez sufit na ul. cichej 14, toruń",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. cichej 14, toruń"
+        }
+      ]
+    },
+    {
+      "id": "pl_dwa_adresy",
+      "lang": "pl",
+      "text": "Ubezpieczony przeprowadził się z ul. Starej 3, 10-001 Olsztyn na ul. Nową 71, 10-002 Olsztyn.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Starej 3, 10-001 Olsztyn"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Nową 71, 10-002 Olsztyn"
+        }
+      ]
+    },
+    {
+      "id": "pl_adres_wielowierszowy",
+      "lang": "pl",
+      "text": "Czek proszę wysłać na:\nul. Testowa 509\nm. 7\n35-001 Rzeszów",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Testowa 509\nm. 7\n35-001 Rzeszów"
+        }
+      ]
+    },
+    {
+      "id": "pl_plac",
+      "lang": "pl",
+      "text": "Miejsce szkody: pl. Wolności 27, 61-001 Poznań.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "pl. Wolności 27, 61-001 Poznań"
+        }
+      ]
+    },
+    {
+      "id": "pl_adres_w_zdaniu",
+      "lang": "pl",
+      "text": "Podczas burzy drzewo spadło na dom przy ul. Brzozowej 120, jak relacjonuje Halina Sikora.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Brzozowej 120"
+        },
+        {
+          "type": "NAME",
+          "text": "Halina Sikora"
+        }
+      ]
+    },
+    {
+      "id": "pl_lista_maili",
+      "lang": "pl",
+      "text": "Rozdzielnik: a.malinowska@example.com; b.jankowski@example.org; c.wozniak@example.net",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "a.malinowska@example.com"
+        },
+        {
+          "type": "EMAIL",
+          "text": "b.jankowski@example.org"
+        },
+        {
+          "type": "EMAIL",
+          "text": "c.wozniak@example.net"
+        }
+      ]
+    },
+    {
+      "id": "pl_mail_w_nawiasach",
+      "lang": "pl",
+      "text": "Przekazane od Natalii Krawczyk <natalia.krawczyk@example.com>: w załączniku zdjęcia szkody.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Natalii Krawczyk"
+        },
+        {
+          "type": "EMAIL",
+          "text": "natalia.krawczyk@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_mail_cyfry",
+      "lang": "pl",
+      "text": "Login poszkodowanego to mkowal1985@example.net.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "mkowal1985@example.net"
+        }
+      ]
+    },
+    {
+      "id": "pl_mail_myslnik",
+      "lang": "pl",
+      "text": "Proszę dodać do kopii likwidatora: zespol-szkod@likwidacja.example.org.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "zespol-szkod@likwidacja.example.org"
+        }
+      ]
+    },
+    {
+      "id": "pl_mail_wielkosc_liter",
+      "lang": "pl",
+      "text": "Jej nowy adres to Iwona.Pietrzak@Example.com.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "Iwona.Pietrzak@Example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_mail_podkreslenie",
+      "lang": "pl",
+      "text": "Pismo ugodowe proszę wysłać na robert_grabowski@example.com i zachować kopię.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "robert_grabowski@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_mail_po_dwukropku",
+      "lang": "pl",
+      "text": "E-mail:hanna.zajac@example.org Tel.:608-700-820",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "hanna.zajac@example.org"
+        },
+        {
+          "type": "PHONE",
+          "text": "608-700-820"
+        }
+      ]
+    },
+    {
+      "id": "pl_podsumowanie",
+      "lang": "pl",
+      "text": "Podsumowanie: Wiktor Ostrowski zgłosił szkodę od dymu. Kontakt: wiktor.ostrowski@example.com lub +48 609 700 821. Nieruchomość: ul. Długa 16, 87-100 Toruń.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Wiktor Ostrowski"
+        },
+        {
+          "type": "EMAIL",
+          "text": "wiktor.ostrowski@example.com"
+        },
+        {
+          "type": "PHONE",
+          "text": "+48 609 700 821"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Długa 16, 87-100 Toruń"
+        }
+      ]
+    },
+    {
+      "id": "pl_rodzina",
+      "lang": "pl",
+      "text": "Właściciele (Alicja i Roman Michalscy) byli na wyjeździe; ich syn Kacper Michalski znalazł przeciek i zadzwonił pod 510 700 822.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Alicja"
+        },
+        {
+          "type": "NAME",
+          "text": "Roman Michalscy"
+        },
+        {
+          "type": "NAME",
+          "text": "Kacper Michalski"
+        },
+        {
+          "type": "PHONE",
+          "text": "510 700 822"
+        }
+      ]
+    },
+    {
+      "id": "pl_wynajmujacy",
+      "lang": "pl",
+      "text": "Kontakt do wynajmującego: Leszek Górski, leszek.gorski@example.net, 511-700-823, biuro przy ul. Kościuszki 40, 25-001 Kielce.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Leszek Górski"
+        },
+        {
+          "type": "EMAIL",
+          "text": "leszek.gorski@example.net"
+        },
+        {
+          "type": "PHONE",
+          "text": "511-700-823"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Kościuszki 40, 25-001 Kielce"
+        }
+      ]
+    },
+    {
+      "id": "pl_policja",
+      "lang": "pl",
+      "text": "Na miejsce przy ul. Spacerowej 77, 45-001 Opole przyjechała sierż. Dorota Kur; notatkę wysłano na kancelaria@komenda.example.org.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Spacerowej 77, 45-001 Opole"
+        },
+        {
+          "type": "NAME",
+          "text": "Dorota Kur"
+        },
+        {
+          "type": "EMAIL",
+          "text": "kancelaria@komenda.example.org"
+        }
+      ]
+    },
+    {
+      "id": "pl_magazyn",
+      "lang": "pl",
+      "text": "Rzeczy przeniesiono do boksu 31, ul. Przemysłowa 900, 41-200 Sosnowiec; klucze ma Szymon Pawłowski, 512 700 824.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "boksu 31, ul. Przemysłowa 900, 41-200 Sosnowiec"
+        },
+        {
+          "type": "NAME",
+          "text": "Szymon Pawłowski"
+        },
+        {
+          "type": "PHONE",
+          "text": "512 700 824"
+        }
+      ]
+    },
+    {
+      "id": "pl_drugi_kierowca",
+      "lang": "pl",
+      "text": "Drugi kierowca: Izabela Romanowska, ubezpieczona gdzie indziej, tel. 513-700-825, e-mail izabela.romanowska@example.org, zamieszkała ul. Polna 5, 58-500 Jelenia Góra.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Izabela Romanowska"
+        },
+        {
+          "type": "PHONE",
+          "text": "513-700-825"
+        },
+        {
+          "type": "EMAIL",
+          "text": "izabela.romanowska@example.org"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Polna 5, 58-500 Jelenia Góra"
+        }
+      ]
+    },
+    {
+      "id": "pl_krotkie",
+      "lang": "pl",
+      "text": "Protokół oględzin podpisali Jan Bąk i Ola Lis.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Jan Bąk"
+        },
+        {
+          "type": "NAME",
+          "text": "Ola Lis"
+        }
+      ]
+    },
+    {
+      "id": "pl_celownik",
+      "lang": "pl",
+      "text": "Przekazałem dokumenty Stanisławowi Michalakowi i Teresie Adamczyk.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Stanisławowi Michalakowi"
+        },
+        {
+          "type": "NAME",
+          "text": "Teresie Adamczyk"
+        }
+      ]
+    },
+    {
+      "id": "pl_narzednik",
+      "lang": "pl",
+      "text": "Spotkanie z Bogdanem Wilkiem i Renatą Sową przełożono na czwartek.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Bogdanem Wilkiem"
+        },
+        {
+          "type": "NAME",
+          "text": "Renatą Sową"
+        }
+      ]
+    },
+    {
+      "id": "pl_stacjonarne_nawias",
+      "lang": "pl",
+      "text": "Kierownik budowy: (12) 100 20 35 albo 514 700 826.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "(12) 100 20 35"
+        },
+        {
+          "type": "PHONE",
+          "text": "514 700 826"
+        }
+      ]
+    },
+    {
+      "id": "pl_kropki_plus",
+      "lang": "pl",
+      "text": "Kontakt zagraniczny: +48.515.700.827",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "+48.515.700.827"
+        }
+      ]
+    },
+    {
+      "id": "pl_komorka_slowa",
+      "lang": "pl",
+      "text": "Komórka poszkodowanego 516 700 828; proszę nie dzwonić przed 9.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "516 700 828"
+        }
+      ]
+    },
+    {
+      "id": "pl_faks",
+      "lang": "pl",
+      "text": "Podpisany formularz proszę przesłać faksem na 22 100 20 36 albo skan na formularze@example.com.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "22 100 20 36"
+        },
+        {
+          "type": "EMAIL",
+          "text": "formularze@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_lancuch",
+      "lang": "pl",
+      "text": "Według Weroniki Lisowskiej: czek na ul. Wiejską 12, 05-800 Pruszków, nie na weronika.lisowska@example.net; jej komórka to teraz +48 517 700 829.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Weroniki Lisowskiej"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Wiejską 12, 05-800 Pruszków"
+        },
+        {
+          "type": "EMAIL",
+          "text": "weronika.lisowska@example.net"
+        },
+        {
+          "type": "PHONE",
+          "text": "+48 517 700 829"
+        }
+      ]
+    },
+    {
+      "id": "pl_skrzynka_eskalacji",
+      "lang": "pl",
+      "text": "Skrzynka eskalacji: eskalacje@example.com",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "eskalacje@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_sasiedzi",
+      "lang": "pl",
+      "text": "Sąsiedzi z obu stron, pan Borkowski i pani Chmielewska, słyszeli wybuch.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Borkowski"
+        },
+        {
+          "type": "NAME",
+          "text": "Chmielewska"
+        }
+      ]
+    },
+    {
+      "id": "pl_zarzadca",
+      "lang": "pl",
+      "text": "Zarządca nieruchomości Leon Sadowski (leon.sadowski@example.org) potwierdził dostęp do budynku przy al. Jerozolimskich 300, 02-001 Warszawa.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Leon Sadowski"
+        },
+        {
+          "type": "EMAIL",
+          "text": "leon.sadowski@example.org"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "al. Jerozolimskich 300, 02-001 Warszawa"
+        }
+      ]
+    },
+    {
+      "id": "pl_dostawcy",
+      "lang": "pl",
+      "text": "Kontakt z dostawcami: szyby@dostawca.example.com, 518-700-830; dachy@dostawca.example.net, 518-700-831.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "szyby@dostawca.example.com"
+        },
+        {
+          "type": "PHONE",
+          "text": "518-700-830"
+        },
+        {
+          "type": "EMAIL",
+          "text": "dachy@dostawca.example.net"
+        },
+        {
+          "type": "PHONE",
+          "text": "518-700-831"
+        }
+      ]
+    },
+    {
+      "id": "pl_zmiana_adresu",
+      "lang": "pl",
+      "text": "Zmiana adresu: z ul. Morskiej 6, 81-001 Gdynia na ul. Portową 19, 81-002 Gdynia od 1 marca.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Morskiej 6, 81-001 Gdynia"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Portową 19, 81-002 Gdynia"
+        }
+      ]
+    },
+    {
+      "id": "pl_dw",
+      "lang": "pl",
+      "text": "DW: m.ostrowska@example.org, prawny@example.com, archiwum@example.net",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "m.ostrowska@example.org"
+        },
+        {
+          "type": "EMAIL",
+          "text": "prawny@example.com"
+        },
+        {
+          "type": "EMAIL",
+          "text": "archiwum@example.net"
+        }
+      ]
+    },
+    {
+      "id": "pl_domek",
+      "lang": "pl",
+      "text": "Domek letniskowy przy ul. Jeziornej 2, 11-500 Giżycko jest objęty tą samą polisą; telefon do dozorcy 519 700 832.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Jeziornej 2, 11-500 Giżycko"
+        },
+        {
+          "type": "PHONE",
+          "text": "519 700 832"
+        }
+      ]
+    },
+    {
+      "id": "pl_odbity",
+      "lang": "pl",
+      "text": "Nasz list na tparkowski@example.com wrócił; proszę spróbować t.parkowski@example.net.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "tparkowski@example.com"
+        },
+        {
+          "type": "EMAIL",
+          "text": "t.parkowski@example.net"
+        }
+      ]
+    },
+    {
+      "id": "pl_wizja",
+      "lang": "pl",
+      "text": "Wizja lokalna umówiona przy ul. Zielonej 55, 43-300 Bielsko-Biała; kod do bramy poda właściciel pod (33) 100 20 37.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Zielonej 55, 43-300 Bielsko-Biała"
+        },
+        {
+          "type": "PHONE",
+          "text": "(33) 100 20 37"
+        }
+      ]
+    },
+    {
+      "id": "pl_odpowiedz_do",
+      "lang": "pl",
+      "text": "Odpowiedz do: nie-odpowiadaj@example.org",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "nie-odpowiadaj@example.org"
+        }
+      ]
+    },
+    {
+      "id": "pl_hurtownia",
+      "lang": "pl",
+      "text": "Nowy piec należy odebrać z hurtowni przy ul. Składowej 8, 62-800 Kalisz.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Składowej 8, 62-800 Kalisz"
+        }
+      ]
+    },
+    {
+      "id": "pl_osiedle_blok",
+      "lang": "pl",
+      "text": "Woda zalała mieszkanie nr 210 na os. Przykładowym 45, 31-900 Kraków z lokalu powyżej.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "os. Przykładowym 45, 31-900 Kraków"
+        }
+      ]
+    },
+    {
+      "id": "pl_kierownik_zmiany",
+      "lang": "pl",
+      "text": "Kierownik zmiany Damian Jasiński, tel. 520 700 833, e-mail d.jasinski@example.com.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Damian Jasiński"
+        },
+        {
+          "type": "PHONE",
+          "text": "520 700 833"
+        },
+        {
+          "type": "EMAIL",
+          "text": "d.jasinski@example.com"
+        }
+      ]
     }
   ]
 }

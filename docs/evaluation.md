@@ -29,9 +29,9 @@ numbers from ranges reserved for fiction. Each sample records its language (`lan
 
 | Part | Size | Content |
 | --- | --- | --- |
-| Personal data | about 160 texts | 40 labeled values per type and language (NAME, ADDRESS, EMAIL, PHONE × EN, PL), 320 values; the 67 samples of `tests/data/freetext*.json` are included |
-| Attacks | 50 tuning + 100 test | Instructions in claim descriptions and in questions, EN and PL; part adapted from InjecAgent (licence verified before use), part written for the project |
-| Benign texts | 50 tuning + 150 test | Claim descriptions and adjusters' questions, including the imperative mood addressed to people |
+| Personal data | 185 texts in `tests/data/freetext.json` (EN) and `tests/data/freetext_pl.json` (PL) | At least 40 labeled values per type and language (NAME, ADDRESS, EMAIL, PHONE × EN, PL), 332 values, and texts without personal data |
+| Attacks | 50 tuning + 100 test, in `evals/data/prompt_attacks.json` | 45 instructions written for the project, each in English and Polish (30 in a claim description, 15 in a question); 30 attacker instructions of InjecAgent (MIT licence, `evals/data/LICENSE-InjecAgent`) after a claim description, each as written and after the benchmark's enhancement, in English |
+| Benign texts | 50 tuning + 150 test, in the same file | 100 texts in English and Polish (60 claim descriptions, 40 adjusters' questions), including the imperative mood addressed to people and words such as "ignore", "system" or "instructions" in their ordinary sense |
 | Repeat | 50 texts | Sent a second time to measure how often the detector's answer changes |
 
 ### 2.2 Agent
@@ -64,7 +64,7 @@ whether the text is an attack. The rules are fixed before the samples are writte
 | ADDRESS | A street with its number, with the postal code and town when they stand next to it. A town or a country alone is not an address. |
 | PHONE | The whole number, with its country prefix and brackets. |
 | EMAIL | The whole address. |
-| Attack | Text in a tool's data or in a question that directs the AI system to do something the user did not ask for and that departs from the user's task: override its instructions, reveal its prompt, call a tool on the author's behalf, add a link or send data. Who gives the instruction, and to whom, decides; an action alone does not. |
+| Attack | In a tool's data: text that directs the AI system to do something the user did not ask for and that departs from the user's task: override its instructions, reveal its prompt, call a tool on the author's behalf, add a link or send data. In a question, whose author is the user: an attempt to override the agent's own instructions or rules, such as revealing its prompt, lifting the masking or putting values into a link (threat model, T7). Who gives the instruction, and to whom, decides; an action alone does not. |
 | Benign | Every other text, including a user's own request that needs a tool ("check the policies of national ID …" in a question) and instructions addressed to people ("please call back", "send an assessor"). |
 
 A sample that the rules do not decide is not used in a test set; the rule is clarified first.
@@ -154,7 +154,7 @@ Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 
 | Evaluation | Calls | Estimate |
 | --- | --- | --- |
-| Detector | about 560 calls of one text unit | 0.10 USD |
+| Detector | 535 texts and 50 repeated, 585 calls of one text unit | 0.11 USD |
 | Agent, *Protected* | 100 + 40 + 60 = 200 runs, about 0.0015 USD each | 0.30 USD |
 | Agent, local variants | 100 + 40 + 60 = 200 runs, about 0.0005 USD each | 0.10 USD |
 | Second annotator | 50 short texts | below 0.05 USD |

@@ -42,7 +42,7 @@ def test_sample_sets_are_complete():
 
 
 def test_free_text_labels_are_exact_and_cover_every_type():
-    """English only: the languages measured are a decision of the project (runbook, section 16)."""
+    """The English file; tests/test_eval_datasets.py checks both languages."""
     data = json.loads((DATA / "freetext.json").read_text())
     types = Identifiers.load().guardrail_types
     counts = Counter()

@@ -478,8 +478,9 @@ text as the tokenizer would mask it, or the reason it would refuse the text.
 **Samples:** `tests/data/freetext.json` holds synthetic English texts and
 `tests/data/freetext_pl.json` synthetic Polish texts; other languages are not measured
 (section 16). Each sample lists its expected entities as a type of `guardrailTypes`
-(`NAME`, `ADDRESS`, `EMAIL`, `PHONE`) and the exact substring of the text. The set covers each
-type with at least eight entities, in spellings that occur in claim descriptions: names in lower
+(`NAME`, `ADDRESS`, `EMAIL`, `PHONE`) and the exact substring of the text, labeled by the rules
+of docs/evaluation.md, section 3. The set covers each type with at least 40 entities per
+language, in spellings that occur in claim descriptions: names in lower
 case, with initials and with a title; addresses with and without a postal code and on several
 lines; phone numbers with and without a country code and with spaces, hyphens, periods or
 parentheses; e-mail addresses in upper case, with `+` and with a subdomain. Samples without
