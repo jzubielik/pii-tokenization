@@ -241,9 +241,30 @@ def test_unknown_release_stage_is_refused():
 
 
 @NEEDS_STOCK
-def test_lookup_role_has_no_read_access():
-    out = narrow_policies(yaml.safe_load(STOCK.read_text()), "test")
-    assert "ManagedPolicyArns" not in out["Resources"]["LookupRole"]["Properties"]
+@pytest.mark.parametrize("release_stage", RELEASE_STAGES)
+def test_lookup_role_reads_only_the_environment_stack_templates(release_stage):
+    """cdk deploy without --require-approval never reads the deployed template with the
+    lookup role (readCurrentTemplate) to show the IAM changes; nothing else."""
+    out = narrow_policies(yaml.safe_load(STOCK.read_text()), release_stage)
+    lookup = out["Resources"]["LookupRole"]["Properties"]
+    assert "ManagedPolicyArns" not in lookup
+    allows = [
+        s
+        for p in lookup["Policies"]
+        for s in p["PolicyDocument"]["Statement"]
+        if s["Effect"] == "Allow"
+    ]
+    assert allows == [
+        {
+            "Sid": "ReadEnvironmentStackTemplates",
+            "Effect": "Allow",
+            "Action": ["cloudformation:DescribeStacks", "cloudformation:GetTemplate"],
+            "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/"
+                "PiiToken-*/*"
+            },
+        }
+    ]
 
 
 def account_resources() -> dict:

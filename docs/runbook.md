@@ -246,7 +246,8 @@ Step details:
    stops the target, with instructions, before any change.
 3. `account-observability` configures settings shared by all environments of the account.
 
-Repeat step 2 after every change in `infra/bootstrap/` and to change the account release stage.
+Repeat step 2 after every change in `infra/bootstrap/` or `infra/bootstrap_template.py` and to
+change the account release stage.
 The stacks are updated in place.
 
 **Rollback:** section 9.4.
@@ -278,7 +279,8 @@ states that the duties are not separated. The result is written to
 **Purpose:** create or update an environment.
 
 **Prerequisites:** section 5 completed; on an account in the `prod` release stage, an active
-session of the key administrator. A commit that changes `infra/bootstrap/` requires
+session of the key administrator. A commit that changes `infra/bootstrap/` or
+`infra/bootstrap_template.py` requires
 `make bootstrap ACCOUNT=<name>` before the deployment, because the deployment checks only that
 the bootstrap exists, not its version. The permissions of new roles, such as
 `pii-token-<env>-eraser`, are bounded by the permissions boundary of the bootstrap.
@@ -893,6 +895,7 @@ conditions of docs/threat-model.md, section 7.
 
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
+| `AccessDenied` for `cdk-piitoken-lookup-role` on `cloudformation:DescribeStacks` during `make deploy` without `APPROVE=never` | The bootstrap predates the lookup role's read of the environment stack templates, which cdk uses to show the IAM changes before approval. | `make bootstrap ACCOUNT=<name>`. |
 | `AccessDenied` for `assumed-role/pii-token-pipeline-sso` | A script calls an AWS API that `PiiTokenPipeline` does not permit. | Add the single missing action, restricted to the project, in `infra/bootstrap/account.yaml`; run `make bootstrap ACCOUNT=<name>`. |
 | `AccessDenied` for `cdk-piitoken-cfn-exec-role` in a stack event | The execution policy does not permit an action required by a resource handler. | Add the single missing action, restricted to the project, in `infra/bootstrap/execution-policies.yaml`; run `make bootstrap ACCOUNT=<name>`. |
 | Explicit Deny from `PiiTokenPipeline` on an account in the `prod` release stage | Intended control. | Perform the deletion with `PROFILE=<admin profile>`, or as the key administrator with `make keys` or `make keys-destroy`. |

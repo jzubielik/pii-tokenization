@@ -11,7 +11,8 @@ copies it and:
   refactor included) only on PiiToken-*; with --release-stage prod also off PiiToken-*-Keys,
   which the key administrator deploys (make keys), and PiiToken-*-Backup, which the backup
   administrator deploys (make backup);
-- removes ReadOnlyAccess from the lookup role (the app makes no lookups).
+- removes ReadOnlyAccess from the lookup role (the app makes no lookups) and lets it read only
+  the templates of PiiToken-* stacks, for the IAM change review of cdk deploy.
 make bootstrap passes the result to cdk bootstrap --template.
 
     python -m infra.bootstrap_template --caller-arn <sts arn> --release-stage test|prod OUT
@@ -161,7 +162,11 @@ def deploy_role_denies(release_stage: str) -> list[dict]:
 
 def narrow_policies(template: dict, release_stage: str) -> dict:
     """Deploy role: Deny statements added (deploy_role_denies). Lookup role: no
-    ReadOnlyAccess (the app makes no lookups), so it can read nothing."""
+    ReadOnlyAccess (the app makes no lookups); it reads only the templates of the environments'
+    stacks, which cdk deploy reads with it to show the IAM changes before asking for approval
+    (readCurrentTemplate; without --require-approval never). A role it can assume but that
+    cannot read fails the deploy: cdk falls back to the deploy role only when the assumption
+    fails."""
     if release_stage not in RELEASE_STAGES:
         raise ValueError(f"release stage must be one of {RELEASE_STAGES}: {release_stage!r}")
     out = copy.deepcopy(template)
@@ -170,6 +175,15 @@ def narrow_policies(template: dict, release_stage: str) -> dict:
     default["PolicyDocument"]["Statement"].extend(deploy_role_denies(release_stage))
     lookup = out["Resources"]["LookupRole"]["Properties"]
     lookup.pop("ManagedPolicyArns", None)
+    (read,) = lookup["Policies"]
+    read["PolicyDocument"]["Statement"].append(
+        {
+            "Sid": "ReadEnvironmentStackTemplates",
+            "Effect": "Allow",
+            "Action": ["cloudformation:DescribeStacks", "cloudformation:GetTemplate"],
+            "Resource": _stack_arn(STACKS),
+        }
+    )
     return out
 
 
