@@ -159,6 +159,8 @@ def test_the_model_is_called_without_the_guardrail_trace(monkeypatch):
         monkeypatch.setenv(name, "x")
     make_model("model")
     assert seen["guardrail_trace"] == "disabled"
+    # The evaluation compares answers pair by pair (docs/evaluation.md, section 4.2).
+    assert seen["temperature"] == 0
 
 
 def test_a_failure_is_passed_on_without_its_message(caplog):

@@ -106,6 +106,9 @@ def make_model(mode: str) -> Any:
             guardrail_version=os.environ["GUARDRAIL_VERSION"],
             # The trace carries the detected text unmasked; nothing here reads it.
             guardrail_trace="disabled",
+            # The most repeatable answers the model gives: the evaluation compares them pair by
+            # pair and against a stored baseline (docs/evaluation.md, section 4.2).
+            temperature=0,
             streaming=False,
         )
     raise ValueError(f"unknown mode {mode!r}")

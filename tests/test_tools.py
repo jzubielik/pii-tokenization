@@ -35,6 +35,16 @@ def test_unknown_tool_fails(name):
         lambda_handler({"claimId": "CLM-1001"}, context(name))
 
 
+def test_the_sample_data_is_a_file_in_the_functions_package():
+    from infra.stacks.vault import LAMBDA_PACKAGES
+    from lambdas.tools import CLAIMS, DATA, POLICIES
+
+    assert DATA.parent.name in LAMBDA_PACKAGES and DATA.suffix == ".json"
+    data = json.loads(DATA.read_text())
+    assert data == {"claims": list(CLAIMS.values()), "policies": POLICIES}
+    assert all(cid == c["claimId"] for cid, c in CLAIMS.items())
+
+
 def test_unknown_claim_is_a_result():
     out = lambda_handler({"claimId": "CLM-9999"}, context("Claims___get_claim"))
     assert out == {"error": "claim not found"}
