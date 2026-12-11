@@ -2,5 +2,6 @@ results/
 state/
 cdk.out/
 build/
-local.mk
+logs/
+local.toml
 __pycache__/

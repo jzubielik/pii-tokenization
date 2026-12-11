@@ -1,12 +1,13 @@
-# Copy to local.mk (gitignored) and fill in. One block per AWS account, one per environment;
-# nothing is shared. Account targets take ACCOUNT=<name> (make bootstrap ACCOUNT=sandbox),
-# environment targets take ENV=<env> (make deploy ENV=pr-1).
+# Copy to local.toml (gitignored) and fill in. One table per AWS account, one per environment;
+# nothing is shared, and a setting outside a table is refused. Account targets take
+# ACCOUNT=<name> (make bootstrap ACCOUNT=sandbox), environment targets take ENV=<env>
+# (make deploy ENV=pr-1). Values are written in full: no references between settings.
 
-# Account "sandbox".
-ACCOUNT_ID_sandbox = <12-digit-account-id>
-REGION_sandbox = <aws-region, e.g. us-east-2>
+[account.sandbox]
+ACCOUNT_ID = "<12-digit-account-id>"
+REGION = "<aws-region, e.g. us-east-2>"
 # The person's profile for the account targets (bootstrap, account settings).
-ADMIN_PROFILE_sandbox = <aws-cli-profile>
+ADMIN_PROFILE = "<aws-cli-profile>"
 # Profiles of the account's roles: the role names are the same in every account, so each
 # profile name ends with the account name. In ~/.aws/config, with source_profile = the admin
 # profile:
@@ -15,52 +16,53 @@ ADMIN_PROFILE_sandbox = <aws-cli-profile>
 #   [profile pii-token-key-admin-sandbox]
 #   role_arn = arn:aws:iam::<id>:role/pii-token/pii-token-key-admin
 # The pipeline's permissions for a person (environment targets).
-PIPELINE_PROFILE_sandbox = pii-token-pipeline-sso-sandbox
+PIPELINE_PROFILE = "pii-token-pipeline-sso-sandbox"
 # The key administrator, for make keys (prod release stage) and make keys-destroy.
-KEY_ADMIN_PROFILE_sandbox = pii-token-key-admin-sandbox
+KEY_ADMIN_PROFILE = "pii-token-key-admin-sandbox"
 # The release stage the account serves, read by make bootstrap: test or prod. No default.
-BOOTSTRAP_RELEASE_STAGE_sandbox = test
+BOOTSTRAP_RELEASE_STAGE = "test"
 # Who may assume each account role, read by make bootstrap: comma-separated ARN patterns of IAM
 # roles or users of this account. No default. make preflight prints the caller's own identity
 # in this form. The separation of duties holds only where the lists name different principals.
-KEY_ADMIN_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<KeyAdminPermissionSet>_????????????????
-PIPELINE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeployPermissionSet>_????????????????
+KEY_ADMIN_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<KeyAdminPermissionSet>_????????????????"
+PIPELINE_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeployPermissionSet>_????????????????"
 # Who may assume each reader role of an environment (pii-token-<env>-developer, -gw-operator,
 # -auditor), read by make deploy: ARN patterns in the same form. No default. The checks of
 # make verify-read-access, verify-model-log, verify-gateway-logs and verify-span-values assume
 # these roles with the account administrator's profile, so on an account where they run each
 # list names that profile's role as well. Only the auditor reads log entries unmasked.
-DEVELOPER_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeveloperPermissionSet>_????????????????
-GW_OPERATOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<OperatorPermissionSet>_????????????????
-AUDITOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AuditorPermissionSet>_????????????????
+DEVELOPER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeveloperPermissionSet>_????????????????"
+GW_OPERATOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<OperatorPermissionSet>_????????????????"
+AUDITOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AuditorPermissionSet>_????????????????"
 # Who may assume pii-token-<env>-eraser and delete a person's vault entries (make erase, run with
 # PROFILE= of one of them). Read by make deploy, and by make keys in the prod release stage.
 # The permission set of such a principal: docs/runbook.md section 18.2.
-ERASER_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PrivacyPermissionSet>_????????????????
+ERASER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PrivacyPermissionSet>_????????????????"
 # Optional: days the model invocation log keeps entries, one of the periods CloudWatch Logs
 # accepts; default 1. Read by make account-observability; one group serves every environment.
-# INVOCATION_LOG_RETENTION_DAYS_sandbox = 1
+# INVOCATION_LOG_RETENTION_DAYS = 1
 # For make verify-role-separation: the profiles of the identities to try against every account
 # role, separated by spaces: one for each person who holds a role, and the account
 # administrator's. Each must be let in exactly where the settings above name it.
-# SEPARATION_PROFILES_sandbox = pii-keys pii-deploy pii-backup pii-restore <aws-cli-profile>
+# SEPARATION_PROFILES = "pii-keys pii-deploy pii-backup pii-restore <aws-cli-profile>"
 # Only for an account in the prod release stage: the backup administrator's profile (make
 # backup, backup-now, backup-destroy; role_arn .../role/pii-token/pii-token-backup-admin), and
 # who administers the backups and who restores.
-# BACKUP_ADMIN_PROFILE_sandbox = pii-token-backup-admin-sandbox
+# BACKUP_ADMIN_PROFILE = "pii-token-backup-admin-sandbox"
 # The restore operator's profile (make restore; role_arn .../role/pii-token/pii-token-restore).
-# RESTORE_PROFILE_sandbox = pii-token-restore-sandbox
-# BACKUP_ADMIN_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<BackupPermissionSet>_????????????????
-# RESTORE_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<RestorePermissionSet>_????????????????
+# RESTORE_PROFILE = "pii-token-restore-sandbox"
+# BACKUP_ADMIN_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<BackupPermissionSet>_????????????????"
+# RESTORE_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<RestorePermissionSet>_????????????????"
 
 # Environment "pr-1" in account "sandbox".
-ACCOUNT_pr-1 = sandbox
+[env.pr-1]
+ACCOUNT = "sandbox"
 # The end of the public login domain (so the account id is not in it): openssl rand -hex 4, once.
-LOGIN_SUFFIX_pr-1 = <8-hex-characters>
+LOGIN_SUFFIX = "<8-hex-characters>"
 # Optional retention periods; the values below are the defaults, chosen for a demo. Limits and
 # the rule that the vault outlives Memory: infra/retention.py.
-# MEMORY_EXPIRY_DAYS_pr-1 = 7
-# LOG_RETENTION_DAYS_pr-1 = 1
-# VAULT_RETENTION_DAYS_pr-1 = 30
-# RUNTIME_IDLE_SECONDS_pr-1 = 300
-# RUNTIME_MAX_LIFETIME_SECONDS_pr-1 = 28800
+# MEMORY_EXPIRY_DAYS = 7
+# LOG_RETENTION_DAYS = 1
+# VAULT_RETENTION_DAYS = 30
+# RUNTIME_IDLE_SECONDS = 300
+# RUNTIME_MAX_LIFETIME_SECONDS = 28800
