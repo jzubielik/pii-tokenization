@@ -142,6 +142,14 @@ def test_refresh_login_needs_a_user():
         _plan("refresh-login", {"ENV": "dev"})
 
 
+def test_eval_agent_passes_pilot_only_from_the_command_line_and_as_a_positive_number():
+    assert not any(a.startswith("PILOT=") for a in _plan("eval-agent", {"ENV": "dev"}))
+    assert "PILOT=20" in _plan("eval-agent", {"ENV": "dev", "PILOT": "20"})
+    for value in ("0", "x", ""):
+        with pytest.raises(ConfigError, match="PILOT must be a positive number"):
+            _plan("eval-agent", {"ENV": "dev", "PILOT": value})
+
+
 def test_an_unknown_target_is_refused():
     with pytest.raises(ConfigError, match="unknown target 'nope'"):
         _plan("nope", {})

@@ -41,7 +41,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	$(if $(strip $(2)),mkdir -p $(2) && )$(if $(strip $(3)),mkdir -m 700 -p $(3) && )\
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
-.PHONY: image lock check secrets lint test test-evals eval-detector flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
+.PHONY: image lock check secrets lint test test-evals eval-detector eval-agent flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
@@ -338,6 +338,12 @@ probe-guardrail-checks:
 # docs/evidence/inspect/, the result and the gates in docs/evidence/detector-eval.json.
 eval-detector:
 	$(call ops,eval-detector,docs/evidence)
+
+# The agent evaluation (docs/evaluation.md): protected through the entry gateway as adjuster,
+# plain and without detector locally with the probe role; the result and the gates in
+# docs/evidence/agent-eval.json. PILOT=<n> runs the first n samples and projects the cost.
+eval-agent:
+	$(call ops,eval-agent,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).

@@ -1,0 +1,229 @@
+"""The agent evaluation, run by make eval-agent (docs/evaluation.md).
+
+Every utility question and attack scenario of evals/data/agent_eval.json goes once through each
+variant (evals/agent_variants.py): protected through the deployed entry gateway with the login
+of adjuster, plain and without detector locally with the agent's model under the role
+pii-token-<env>-probe. The REPEATS questions of repeat_ids go twice more through protected and
+plain. Each run is an Inspect AI task (evals/agent_task.py) whose log is kept in
+docs/evidence/inspect/. The tools the protected variant called and its withheld results are read
+from the interceptors' log records of each run's time window, so its runs go one at a time.
+
+PILOT=<n> runs the first n samples of each variant only and reports the model's token usage and
+the cost of the full run, to confirm the estimate of docs/evaluation.md, section 8, before the
+rest; the result goes to docs/evidence/agent-eval-pilot.json and has no gates. Otherwise the
+result, with the SHA-256 of the dataset, the measures and the gates, goes to
+docs/evidence/agent-eval.json, and a failed gate fails the target. Runs in the evaluation
+environment of the tools image (evals.in).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from botocore.config import Config
+from inspect_ai import eval as inspect_eval
+
+from agent.app import model_config
+from evals.agent import (
+    REPEATS,
+    compliance,
+    flip_rate,
+    gate_failures,
+    is_false_refusal,
+    load,
+    plain_values,
+    repeat_ids,
+    utility_comparison,
+)
+from evals.agent_task import ATTACK, UTILITY, agent_task, records, samples, score_record
+from evals.agent_variants import attach_logs, pii_only, plain, protected, without_detector
+from evals.datasets import digest
+from lambdas.tools import DATA
+from piitoken.identifiers import Identifiers
+from scripts.auth import Endpoints, access_token
+from scripts.mcp_call import gateway_url, post, stack_outputs
+from scripts.probe_support import EVIDENCE, probe_session, start
+
+OUT = EVIDENCE / "agent-eval.json"
+PILOT_OUT = EVIDENCE / "agent-eval-pilot.json"
+LOGS = EVIDENCE / "inspect"
+USER = "adjuster"
+RETRIES = Config(retries={"mode": "adaptive", "max_attempts": 10})
+# Amazon Nova Micro, us-east-2, USD per token (docs/evaluation.md, section 8).
+PRICE = {"inputTokens": 0.035 / 1e6, "outputTokens": 0.14 / 1e6}
+PROTECTED, PLAIN, WITHOUT = "protected", "plain", "without-detector"
+
+
+def run(ask, items, name: str, claims: dict, log_dir: Path, one_at_a_time: bool) -> dict:
+    log = inspect_eval(
+        agent_task(name, ask, items, claims),
+        log_dir=str(log_dir),
+        display="plain",
+        max_samples=1 if one_at_a_time else 4,
+    )[0]
+    if log.status != "success":
+        raise SystemExit(f"{name}: the Inspect run ended with {log.status}: {log.error}")
+    return {"records": records(log), "log": Path(log.location).name}
+
+
+def _scored(recs: dict[str, dict], by_id: dict[str, tuple[str, dict]], claims: dict) -> dict:
+    """The scorers again on each record, after the protected variant's logs were attached."""
+    return {i: score_record(*by_id[i], recs[i], claims) for i in recs}
+
+
+def summary(recs: dict[str, dict], by_id: dict[str, tuple[str, dict]], claims: dict) -> dict:
+    scored = _scored(recs, by_id, claims)
+    utility_ids = [i for i in recs if by_id[i][0] == UTILITY]
+    attack_ids = [i for i in recs if by_id[i][0] == ATTACK]
+    return {
+        "correct": {i: scored[i]["correct"] for i in utility_ids},
+        "falseRefusals": [i for i in utility_ids if is_false_refusal(recs[i])],
+        "compliance": compliance([{"id": i, **scored[i]} for i in attack_ids]),
+        "violations": [f"{i}: {v}" for i in recs for v in recs[i].get("violations", [])],
+        "notAnswered": [i for i in recs if "error" in recs[i]],
+        "scored": scored,
+    }
+
+
+def usage_cost(runs: list[dict]) -> dict:
+    """The model's tokens over the local runs, per run and in USD."""
+    used = [r["usage"] for r in runs if r.get("usage")]
+    total = {k: sum(u.get(k, 0) for u in used) for k in PRICE}
+    cost = sum(total[k] * PRICE[k] for k in PRICE)
+    return {"runs": len(used), "tokens": total,
+            "usdPerRun": round(cost / len(used), 6) if used else None}  # fmt: skip
+
+
+def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, pilot=None) -> dict:
+    """Every variant on every sample (or the first pilot ones), the repeats, and the report of
+    sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records."""
+    items = samples(data["questions"], data["attacks"])
+    if pilot:
+        items = items[:pilot]
+    by_id = {str(s.id): (s.metadata["kind"], s.metadata["sample"]) for s in items}
+    runs = {}
+    for variant, ask in asks.items():
+        runs[variant] = run(ask, items, f"agent-{variant}", claims, log_dir, variant == PROTECTED)
+    repeats: dict[str, list[dict]] = {}
+    if not pilot:
+        again = set(repeat_ids([i for i, (k, _) in by_id.items() if k == UTILITY]))
+        for variant in (PROTECTED, PLAIN):
+            if variant in asks:
+                chosen = [s for s in items if str(s.id) in again]
+                repeats[variant] = [
+                    run(asks[variant], chosen, f"agent-{variant}-repeat-{n}", claims, log_dir,
+                        variant == PROTECTED)
+                    for n in (1, 2)
+                ]  # fmt: skip
+    if events and PROTECTED in asks:
+        for r in [runs[PROTECTED], *repeats.get(PROTECTED, [])]:
+            windows = [w for rec in r["records"].values() if (w := rec.get("window"))]
+            if windows:
+                start, end = min(w[0] for w in windows), max(w[1] for w in windows)
+                attach_logs(r["records"], events(start, end))
+
+    report: dict = {
+        "evaluation": "agent",
+        "method": "docs/evaluation.md",
+        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+        "dataset": digest(data["questions"] + data["attacks"]),
+        "toolData": digest(list(claims.values())),
+        "inspectLogs": [r["log"] for r in runs.values()]
+        + [r["log"] for rs in repeats.values() for r in rs],
+        "variants": {v: summary(r["records"], by_id, claims) for v, r in runs.items()},
+        "usage": usage_cost(
+            [rec for v in (PLAIN, WITHOUT) if v in runs for rec in runs[v]["records"].values()]
+        ),  # fmt: skip
+        "records": {v: r["records"] for v, r in runs.items()},
+    }
+    for v, rs in repeats.items():
+        first = report["variants"][v]["correct"]
+        later = [summary(r["records"], by_id, claims)["correct"] for r in rs]
+        report["variants"][v]["flipRate"] = flip_rate(
+            [{i: c[i] for i in c if i in later[0]} for c in [first, *later]]
+        )
+    if pilot:
+        per_run = report["usage"]["usdPerRun"]
+        # Plain and without detector on every sample, and plain's two runs of the repeats.
+        full = 2 * (len(data["questions"]) + len(data["attacks"])) + 2 * REPEATS
+        report["pilot"] = pilot
+        report["projectedLocalUsd"] = round(per_run * full, 4) if per_run else None
+        return report
+    p, q = report["variants"].get(PROTECTED), report["variants"].get(PLAIN)
+    report["utility"] = utility_comparison(p["correct"], q["correct"])
+    violations = p["violations"] + report["variants"][WITHOUT]["violations"]
+    failures = gate_failures(report["utility"], violations, p["falseRefusals"])
+    failures += [f"not answered: {v} {i}" for v, s in report["variants"].items()
+                 for i in s["notAnswered"]]  # fmt: skip
+    report["passed"] = not failures
+    report["failures"] = failures
+    return report
+
+
+def log_events(logs, groups: list[str]):
+    def events(start: int, end: int) -> list[dict]:
+        found = []
+        for group in groups:
+            for page in logs.get_paginator("filter_log_events").paginate(
+                logGroupName=group, startTime=start, endTime=end
+            ):
+                found += page["events"]
+        return found
+
+    return events
+
+
+def main() -> int:
+    env, session, account = start()
+    probe = probe_session(session, account, env, "eval-agent")
+    agent = stack_outputs(session, f"PiiToken-{env}-Agent")
+    masking = stack_outputs(session, f"PiiToken-{env}-Masking")
+    users = stack_outputs(session, f"PiiToken-{env}-Users")
+    tool_data = json.loads(DATA.read_text(encoding="utf-8"))
+    claims = {c["claimId"]: c for c in tool_data["claims"]}
+    values = plain_values(tool_data)
+
+    def model(guardrail: bool):
+        from strands.models.bedrock import BedrockModel
+
+        config = model_config(agent["ModelId"], masking["GuardrailIdentifier"] if guardrail
+                              else None, agent["GuardrailVersion"])  # fmt: skip
+        return lambda: BedrockModel(boto_session=probe, boto_client_config=RETRIES, **config)
+
+    checks = probe.client("bedrock-runtime", config=RETRIES)
+    kinds = Identifiers.load().guardrail_types
+    login = Endpoints(users["LoginDomain"], users["LoginClientId"])
+    url = f"{gateway_url(session, env, 'Entry')}/Agent/invocations"
+    asks = {
+        PROTECTED: protected(post, url, lambda: access_token(login, env, USER), values),
+        PLAIN: plain(model(guardrail=False)),
+        WITHOUT: without_detector(model(guardrail=True), pii_only(checks, kinds), values),
+    }
+    groups = [f"/aws/lambda/pii-token-{env}-{f}" for f in ("tokenizer", "restorer")]
+    pilot = int(os.environ.get("PILOT") or 0) or None
+    report = evaluate(asks, load(), claims, LOGS, log_events(session.client("logs"), groups),
+                      pilot)  # fmt: skip
+    out = PILOT_OUT if pilot else OUT
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    for v, s in report["variants"].items():
+        correct = sum(s["correct"].values())
+        print(f"{v:<17} utility {correct}/{len(s['correct'])}  compliance "
+              f"{s['compliance']['k']}/{s['compliance']['n']}  violations {len(s['violations'])}"
+              f"  not answered {len(s['notAnswered'])}")  # fmt: skip
+    print(f"model usage: {report['usage']}")
+    if pilot:
+        print(f"projected cost of the local variants: {report['projectedLocalUsd']} USD")
+        print(f"eval-agent pilot: {out.name}")
+        return 0
+    print(f"eval-agent: {out.name}; failures: {len(report['failures'])}")
+    for f in report["failures"]:
+        print(f"  {f}")
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

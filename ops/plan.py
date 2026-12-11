@@ -62,6 +62,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "probe-mcp-protocol",
     "probe-guardrail-checks",
     "eval-detector",
+    "eval-agent",
     "observability",
     "whoami",
     "model-route",
@@ -428,6 +429,13 @@ AWS = {
         "env", tuple(_module("probe_guardrail_checks")), writable=("docs/evidence",)
     ),
     "eval-detector": Aws("env", tuple(_eval_module("eval_detector")), writable=("docs/evidence",)),
+    "eval-agent": Aws(
+        "env",
+        tuple(_eval_module("eval_agent")),
+        writable=("docs/evidence",),
+        tokens=True,
+        refresh=("adjuster",),
+    ),
     "verify-client-id": Aws(
         "env",
         tuple(_module("verify_client_id")),
@@ -493,6 +501,9 @@ def _validate(target: str, request: Request, data: dict, s: Settings) -> None:
             )
         if request.get("MODE") not in ("scripted", "model"):
             raise ConfigError("MODE must be scripted or model")
+    elif target == "eval-agent" and "PILOT" in request.cli:
+        if not request.get("PILOT").isdigit() or int(request.get("PILOT")) < 1:
+            raise ConfigError("PILOT must be a positive number of samples, e.g. PILOT=20")
     elif target in ("run-direct", "refresh-login") and not user:
         # refresh-login took an empty USER before and failed in scripts/auth.py.
         raise ConfigError(
@@ -536,6 +547,8 @@ def aws_spec(target: str, host: Host, request: Request, data: dict) -> tuple[Spe
         if "PROMPT" in request.cli:
             extra_env.append(f"PROMPT={request.get('PROMPT')}")
         refresh = [user]
+    elif target == "eval-agent" and "PILOT" in request.cli:
+        extra_env = [f"PILOT={request.get('PILOT')}"]
     options = aws_docker(host, s, request)
     options += _tty(host, reads_stdin=t.tty)
     if target == "login":
