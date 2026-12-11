@@ -427,7 +427,7 @@ is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
 | 7 | `make verify-model-log ENV=<env>` | Spans, invocation log and Memory contain no plain values. Requires a prior `make run ... MODE=model`. |
 | 8 | `make verify-key ENV=<env>` | Only the tokenizer, and the eraser for `make erase`, perform `GenerateMac` with the HMAC key. |
 | 9 | `make verify-kms-deny ENV=<env>` | The Runtime role cannot use the project key or the Memory key outside the services it calls through (IAM policy simulator). |
-| 10 | `make verify-span-values ENV=<env>` | Spans are masked. Performs up to three paid model invocations; execute last. |
+| 10 | `make verify-span-values ENV=<env>` | Spans are masked: a national ID that the model writes into a tool call's argument from digits spelled as words in the question. Performs up to three paid model invocations; execute last. |
 
 Checks 4 and 5 deploy rule variants of the Gateway stack and restore the production variant on
 completion. Each check writes a file in `results/` (counts, statuses and the texts of the
