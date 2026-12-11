@@ -162,6 +162,10 @@ class AgentStack(Stack):
                 max_lifetime=Duration.seconds(periods.runtime_max_lifetime_seconds),
             ),
         )
+        # AgentCore creates the agent's log group and lets X-Ray deliver spans into it
+        # (UNIFIED_TRACES_DESTINATION_ENABLED) while it creates the Runtime, with these
+        # permissions; created before them, it skips both and spans go to aws/spans.
+        self.runtime.node.add_dependency(self.agent_policy)
         # Only requests relayed by the entry gateway; the construct has no parameter for it.
         self.runtime.node.default_child.add_property_override(
             "AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration",
@@ -272,6 +276,7 @@ class AgentStack(Stack):
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[assets]),
         ]  # fmt: skip
         policy = iam.Policy(self, "AgentPolicy", roles=[role], statements=statements)
+        self.agent_policy = policy
         at_run_time = ("AgentCore names these after the Runtime id, known only after the Runtime "
                        "is created; the prefix matches only this Runtime.")  # fmt: skip
         for arn in (groups, streams, identities):

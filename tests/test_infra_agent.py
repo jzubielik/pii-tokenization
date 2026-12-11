@@ -48,6 +48,14 @@ def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
     assert props["EnvironmentVariables"]["UNIFIED_TRACES_DESTINATION_ENABLED"] == "true"
 
 
+def test_runtime_is_created_after_its_role_policy(t):
+    """AgentCore sets up the agent's log group and the X-Ray delivery of spans into it while it
+    creates the Runtime; without the policy then, it skips them and spans go to aws/spans
+    (measured 2026-12-11)."""
+    [policy] = [k for k in t.find_resources("AWS::IAM::Policy") if k.startswith("AgentPolicy")]
+    assert policy in one(t, "AWS::BedrockAgentCore::Runtime")["DependsOn"]
+
+
 def test_agent_target_exchanges_the_token(t):
     target = one(t, "AWS::BedrockAgentCore::GatewayTarget")
     [credential] = target["Properties"]["CredentialProviderConfigurations"]
