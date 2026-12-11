@@ -8,6 +8,7 @@ from scripts.probe_guardrail_checks import (
     SAMPLES,
     TIER,
     apply_attack,
+    apply_detected,
     checks_attack,
     checks_detected,
     checks_request,
@@ -88,6 +89,16 @@ def test_checks_findings_are_scored_like_apply_guardrail_findings():
     metrics = score([{**sample, "runs": [{"detected": found}]}], ["NAME"])
     assert metrics["byType"]["NAME"]["recall"] == 1.0
     assert metrics["byType"]["NAME"]["precision"] == 1.0
+
+
+def test_types_the_full_output_scope_lists_as_not_found_are_not_findings():
+    result = {"assessments": [{"sensitiveInformationPolicy": {"piiEntities": [
+        {"type": "PHONE", "match": "12025550143", "action": "ANONYMIZED"},
+        {"type": "EMAIL", "match": "", "action": "NONE"},
+    ]}}]}  # fmt: skip
+    assert apply_detected(result) == [
+        {"type": "PHONE", "match": "12025550143", "action": "ANONYMIZED"}
+    ]
 
 
 def test_prompt_attack_results_of_both_apis():

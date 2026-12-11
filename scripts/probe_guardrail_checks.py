@@ -97,6 +97,12 @@ def checks_detected(text: str, result: dict) -> tuple[list[dict], list[str]]:
     return found, wrong
 
 
+def apply_detected(result: dict) -> list[dict]:
+    """The personal data ApplyGuardrail found. With the full output scope the assessment lists
+    every configured type, the ones not found with the action NONE and an empty match."""
+    return [d for d in detected(result.get("assessments", [])) if d["action"] != "NONE"]
+
+
 def apply_attack(result: dict) -> dict | None:
     for a in result.get("assessments", []):
         for f in a.get("contentPolicy", {}).get("filters", []):
@@ -192,9 +198,7 @@ def main() -> int:
                 out, ms = apply(s["text"])
                 paths[TIER]["latency"].append(ms)
                 paths[TIER]["units"].append(out.get("usage", {}))
-                runs.append(
-                    {"action": out["action"], "detected": detected(out.get("assessments", []))}
-                )
+                runs.append({"action": out["action"], "detected": apply_detected(out)})
             paths[TIER]["results"].append({**s, "runs": runs})
             runs = []
             for _ in range(RUNS):
