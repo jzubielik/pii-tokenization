@@ -17,7 +17,7 @@ from scripts.probe_guardrail_checks import (
     load_samples,
     units,
 )
-from scripts.verify_free_text import score
+from scripts.probe_recall import score
 
 
 def test_the_guardrail_copies_the_masking_stacks_types_and_prompt_attack_filter():

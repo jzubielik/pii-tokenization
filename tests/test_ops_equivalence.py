@@ -134,7 +134,6 @@ SCENARIOS: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
     "login": ("login", {**DEV, "USER": "adjuster"}, ()),
     "login-print": ("login", {**DEV, "USER": "adjuster", "PRINT": "1"}, ()),
     "smoke-interceptor": ("smoke-interceptor", DEV, ()),
-    "verify-free-text": ("verify-free-text", DEV, ()),
     "verify-regex-engines": ("verify-regex-engines", DEV, ()),
     "destroy": ("destroy", {**DEV, "PURGE": "1", "CONFIRM": "x"}, ()),
     "import-plan": ("import-plan", DEV, ()),

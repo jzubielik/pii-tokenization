@@ -49,7 +49,6 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "run",
     "run-direct",
     "mcp",
-    "verify-free-text",
     "verify-regex-engines",
     "verify-gateway-logs",
     "verify-client-id",
@@ -385,7 +384,6 @@ AWS = {
     "users": Aws("env", tuple(_module("users")), writable=("state",)),
     "erase": Aws("env", tuple(_module("erase")), tty=True),
     "smoke-interceptor": Aws("env", tuple(_module("smoke_interceptor"))),
-    "verify-free-text": Aws("env", tuple(_module("verify_free_text")), writable=("results",)),
     "verify-regex-engines": Aws(
         "env", tuple(_module("verify_regex_engines")), writable=("results",)
     ),

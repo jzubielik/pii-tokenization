@@ -11,7 +11,7 @@
 Samples: the labelled free text of tests/data/freetext.json (English) and
 tests/data/freetext_pl.json (Polish), RUNS times each on every path, and the claim descriptions
 of lambdas/tools.py for the prompt attack filter (CLM-2001 carries an instruction). Per path:
-recall and precision per language and type (scripts/verify_free_text.py); for checks, whether
+recall and precision per language and type (scripts/probe_recall.py); for checks, whether
 each pair of offsets delimits a non-empty part of the text; the prompt attack result per claim;
 latency; the billed units. Creates the guardrail pii-token-<env>-checks-probe-standard and
 deletes it, also when a step fails (scripts/probe_support.py). Evidence:
@@ -30,8 +30,8 @@ from infra.config import guardrail_types
 from infra.naming import PREFIX, PROJECT
 from lambdas.interceptor import checks_request
 from lambdas.tools import CLAIMS
+from scripts.probe_recall import score
 from scripts.probe_support import ROOT, Cleanup, start, write_evidence
-from scripts.verify_free_text import score
 
 PROBE = "guardrail-checks-probe"
 SAMPLES = (ROOT / "tests/data/freetext.json", ROOT / "tests/data/freetext_pl.json")
@@ -70,7 +70,7 @@ def guardrail_config(name: str, types: list[str]) -> dict:
 
 
 def checks_detected(text: str, result: dict) -> tuple[list[dict], list[str]]:
-    """The personal data findings as verify_free_text records them, the match cut out of the
+    """The personal data findings as scripts/probe_recall.py scores them, the match cut out of the
     text by its offsets; and every pair of offsets that does not delimit a non-empty part of the
     one text sent."""
     found, wrong = [], []

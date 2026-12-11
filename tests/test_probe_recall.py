@@ -1,63 +1,10 @@
-import pytest
+from scripts.probe_recall import score
 
-from piitoken.tokenizer import Finding, PromptAttack
-from scripts.verify_free_text import (
-    load_dataset,
-    problems,
-    recall_failures,
-    run_sample,
-    score,
-)
-
-TOKEN = "NAME_b28b0bc7-85dc0143-e6f2a7d9"
 TYPES = ["NAME", "PHONE"]
 
 
-def test_run_sample_records_findings_and_the_text_masked_as_the_tokenizer_masks_it():
-    text = "Jane Doe called."
-    runs = run_sample(lambda t: [Finding("NAME", 0, 8, 0.9)], {"text": text}, TYPES)
-    assert len(runs) == 3
-    assert runs[0] == {
-        "detected": [{"type": "NAME", "match": "Jane Doe", "confidenceScore": 0.9,
-                      "beginOffset": 0, "endOffset": 8}],
-        "output": "{NAME} called.",
-    }  # fmt: skip
-
-
-def test_run_sample_keeps_the_input_when_nothing_is_found():
-    runs = run_sample(lambda t: [], {"text": "x"}, TYPES)
-    assert all(r == {"detected": [], "output": "x"} for r in runs)
-
-
-@pytest.mark.parametrize(
-    ("error", "reason"), [(PromptAttack("x"), "prompt attack"), (ValueError("x"), "ValueError")]
-)
-def test_a_text_the_tokenizer_would_refuse_is_recorded_as_refused(error, reason):
-    def find(text):
-        raise error
-
-    runs = run_sample(find, {"text": "x"}, TYPES)
-    assert all(r["refused"] == reason for r in runs)
-
-
-def test_findings_that_cannot_be_placed_are_refused():
-    runs = run_sample(lambda t: [Finding("NAME", 0, 99)], {"text": "x"}, TYPES)
-    assert all(r["refused"] == "ValueError" for r in runs)
-
-
-def test_problems_flags_changed_tokens_findings_in_clean_samples_and_refusals():
-    ok = {"id": "tokens_only", "text": TOKEN, "runs": [{"detected": [], "output": TOKEN}]}
-    bad = {"id": "tokens_only", "text": TOKEN,
-           "runs": [{"detected": [{"type": "NAME"}], "output": "{NAME}"}]}  # fmt: skip
-    refused_run = {"detected": [], "output": "x", "refused": "ValueError"}
-    refused = {"id": "s", "text": "x", "runs": [refused_run]}
-    assert problems([ok]) == []
-    assert len(problems([bad])) == 2
-    assert problems([refused]) == ["s run 1: refused (ValueError)"]
-
-
 def run(*found: tuple[str, str]) -> dict:
-    """One run in the shape run_sample records."""
+    """One run in the shape the probe records."""
     return {"detected": [{"type": t, "match": m} for t, m in found]}
 
 
@@ -143,26 +90,3 @@ def test_metrics_are_split_by_language():
 def test_no_runs_detect_nothing():
     m = score([sample(TEXT, LABELS, [])], TYPES)
     assert m["byType"]["NAME"]["detected"] == 0
-
-
-def test_recall_below_the_minimum_in_any_language_fails():
-    metrics = {"byLanguage": {
-        "en": {"NAME": {"recall": 1.0}, "PHONE": {"recall": 0.95}},
-        "pl": {"NAME": {"recall": 0.5}, "PHONE": {"recall": 0.9}},
-    }}  # fmt: skip
-    assert recall_failures(metrics, {"NAME": 0.8, "PHONE": 0.9}) == [
-        "recall of NAME in pl is 0.50, below 0.80"
-    ]
-
-
-def test_type_without_labeled_entities_in_a_language_fails():
-    metrics = {"byLanguage": {"en": {"NAME": {"recall": None}}}}
-    assert recall_failures(metrics, {"NAME": 0.8}) == ["no labeled NAME entity in en"]
-
-
-def test_dataset_holds_english_and_polish_samples_and_thresholds():
-    data = load_dataset()
-    assert set(data["minRecall"]) == {"NAME", "ADDRESS", "EMAIL", "PHONE"}
-    assert data["minRecallStatus"].startswith("target")
-    assert {"no_pii", "tokens_only"} <= {s["id"] for s in data["samples"]}
-    assert {s["lang"] for s in data["samples"]} == {"en", "pl"}

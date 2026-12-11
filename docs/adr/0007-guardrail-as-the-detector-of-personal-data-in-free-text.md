@@ -3,7 +3,8 @@
 **Status:** accepted, 2026-12-10; amended by ADR 0010, 2026-12-11. The detector remains the
 sensitive information filter of Amazon Bedrock Guardrails, called through
 `InvokeGuardrailChecks`, which returns offsets; the consequence "No positions" no longer applies,
-and recall is measured for English and Polish.
+and recall is measured for English and Polish. `make verify-free-text`, named below, is replaced
+by `make eval-detector` (docs/evaluation.md).
 
 ## Context
 

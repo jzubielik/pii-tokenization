@@ -92,11 +92,11 @@ name written in lower case, and a Polish name in the genitive.
   call; it returns to the user only in the answer. Spellings are treated as in ADR 0001: two
   places are one token only when they are equal after the vault's normalization.
 - **Detection can differ between calls.** The probe sent each sample three times; `make
-  verify-free-text` counts a value as detected only when every run found it (runbook, section
-  8.2).
+  eval-detector` sends 50 texts a second time and lists every answer that changed
+  (docs/evaluation.md, section 7).
 - **The tokenizer no longer depends on the agent's guardrail.** A change of the guardrail's
   configuration or version reaches the agent's model calls only; the tokenizer's checks are set
-  in its code and measured by `make verify-free-text`.
+  in its code and measured by `make eval-detector` (docs/evaluation.md).
 - **Cost and latency.** Each question and each free-text field costs 0.18 USD per 1,000 text
   units instead of 0.25 USD, and the median call took 82 ms less in the probe. The agent's model
   calls are no longer billed for a prompt attack filter.

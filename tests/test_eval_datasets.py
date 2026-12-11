@@ -1,3 +1,4 @@
+import json
 import re
 from collections import Counter
 
@@ -5,6 +6,7 @@ import pytest
 
 from evals.datasets import (
     CHANNELS,
+    FREE_TEXT,
     LANGS,
     SPLITS,
     load_free_text,
@@ -12,6 +14,7 @@ from evals.datasets import (
     source_kind,
     splits,
 )
+from evals.detector import UNCHANGED
 from piitoken.identifiers import Identifiers
 
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+\.)*([\w-]+\.[a-z]+)", re.IGNORECASE)
@@ -73,6 +76,14 @@ def test_free_text_has_forty_values_per_type_and_language():
     counts = Counter((s["lang"], e["type"]) for s in load_free_text() for e in s["entities"])
     assert {k for k in counts} <= {(lang, t) for lang in LANGS for t in types}
     assert all(counts[(lang, t)] >= 40 for lang in LANGS for t in types), counts
+
+
+def test_free_text_has_unique_ids_a_minimum_per_type_and_the_unchanged_samples():
+    samples = load_free_text()
+    assert len({s["id"] for s in samples}) == len(samples)
+    data = json.loads(FREE_TEXT[0].read_text("utf-8"))
+    assert set(data["minRecall"]) == set(Identifiers.load().guardrail_types)
+    assert set(UNCHANGED) <= {s["id"] for s in samples}
 
 
 def test_free_text_labels_follow_the_labeling_rules():

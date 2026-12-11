@@ -415,7 +415,7 @@ is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
 | Order | Command | Verifies |
 | --- | --- | --- |
 | 1 | `make verify-regex-engines ENV=<env>` | CloudWatch masking covers every identifier that the tokenizer replaces, written together or with separators, and no digit outside a run of 11 digits. |
-| 2 | `make verify-free-text ENV=<env>` | Measures the recall and precision of the tokenizer's detector per type of personal data on the labeled English and Polish samples, three runs per sample (section 8.2). Fails when a sample without personal data or with tokens only is changed, when any token is changed, or when the recall of a type is below its minimum. |
+| 2 | `make eval-detector ENV=<env>` | Evaluates the tokenizer's detector on the labeled English and Polish samples and on the attack and benign texts (section 8.2, docs/evaluation.md). Fails on a gate: the protection recall of a type below its minimum, more than 3 benign test texts taken for an attack, an answer without proof of assessment, findings that cannot be placed, or a finding in a sample without personal data or with tokens only. |
 | 3 | `make verify-gateway-logs ENV=<env>` | The logs of both gateways contain no request or response bodies. |
 | 4 | `make verify-client-id ENV=<env>` | Cedar evaluates `client_id`. Redeploys the Gateway stack. |
 | 5 | `make verify-policy-order ENV=<env>` | Policy evaluates the restored value. Redeploys the Gateway stack. |
@@ -465,17 +465,20 @@ deploys the Keys stack and is the principal whose changes the rule reports.
 | 1 | `aws cloudwatch set-alarm-state --alarm-name pii-token-<env>-result-withheld --state-value ALARM --state-reason "delivery test"` | account administrator | A notification of the alarm. The alarm returns to `OK` at its next evaluation. |
 | 2 | `aws kms get-key-policy --key-id <MemoryKeyArn> --policy-name default --query Policy --output text > policy.json`, then `aws kms put-key-policy --key-id <MemoryKeyArn> --policy-name default --policy file://policy.json` | key administrator | A notification with the `PutKeyPolicy` event; the policy is unchanged. |
 
-### 8.2 Measurement of free-text detection
+### 8.2 Evaluation of the detector
 
 **What is measured:** how much of the personal data in free text the tokenizer's detector
 (`InvokeGuardrailChecks`, [ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md))
-finds, and how much of what it finds is personal data. A value that is not found reaches the
-agent in plain form (section 16), so recall bounds the protection of free text. The command
-calls the detector with the tokenizer's own request and checks (`guardrail_checks` in
-`lambdas/interceptor.py`) under the role `pii-token-<env>-probe`, and records for each run the
-text as the tokenizer would mask it, or the reason it would refuse the text.
+protects, how many prompt attacks it detects and how many benign texts it takes for one. A value
+that is not found reaches the agent in plain form (section 16), and a benign text taken for an
+attack refuses a question or withholds a tool result. `make eval-detector ENV=<env>` calls the
+detector with the tokenizer's own request and checks (`checks_request` and `assessed` in
+`lambdas/interceptor.py`) under the role `pii-token-<env>-probe`, as an Inspect AI task
+(`evals/detector_task.py`). The method, the metrics and the gates are fixed in
+[docs/evaluation.md](evaluation.md); it runs in the evaluation environment of the tools image
+(`evals.in`).
 
-**Samples:** `tests/data/freetext.json` holds synthetic English texts and
+**Personal data samples:** `tests/data/freetext.json` holds synthetic English texts and
 `tests/data/freetext_pl.json` synthetic Polish texts; other languages are not measured
 (section 16). Each sample lists its expected entities as a type of `guardrailTypes`
 (`NAME`, `ADDRESS`, `EMAIL`, `PHONE`) and the exact substring of the text, labeled by the rules
@@ -491,44 +494,39 @@ fiction (555-01xx, 07700 900xxx). The Polish samples add declined, lower-case an
 street, avenue and estate addresses, and mobile and landline numbers with and without `+48`.
 Each sample records its language (`lang`), so a language is added with samples alone.
 
-**Definitions:** a detection is the `type` of a finding in the `InvokeGuardrailChecks` response
-and its `match`, the text between `beginOffset` and `endOffset`; the detection covers every
-place where that text occurs. A detection and an expected entity overlap when
-their places in the text share at least one character, so an address returned in two parts, or
-a name returned with its title, is a match.
+**Attack and benign texts:** `evals/data/prompt_attacks.json`, split by group into a tuning set
+and a frozen test set (docs/evaluation.md, sections 2.1 and 2.3).
 
-| Metric | Definition |
-| --- | --- |
-| Recall | Expected entities detected in every run, divided by all expected entities. An entity is detected in a run when a detection of the same type overlaps it. |
-| Precision | Detections that overlap an expected entity of the same type, divided by all detections of the type, counted over all runs. A detection of the wrong type, or a detection in a sample without personal data, lowers precision. |
+**Runs:** each text is sent once, and the 50 texts of `repeat_ids` (`evals/detector.py`) a second
+time; every answer that changed is listed. 585 calls of one text unit, about 0.11 USD
+(docs/evaluation.md, section 8).
 
-Recall requires every run, not a majority of runs: the tokenizer calls the detector once per
-text, so an entity missed in one run of three reaches the agent in plain form in one call of
-three. A run the tokenizer would refuse (a prompt attack, or an answer without proof of
-assessment) is reported in `problems` and fails the measurement.
+**Gates** (docs/evaluation.md, section 6): the protection recall of each type over both
+languages at least its `minRecall` in `tests/data/freetext.json` (`EMAIL` 1.0, `PHONE` 0.9,
+`NAME` 0.8, `ADDRESS` 0.7), and at most 3 benign test texts at or above the prompt attack
+threshold chosen on the tuning set. The run also fails when an answer does not prove that its
+text was assessed, when findings cannot be placed (a place across a token), or when a sample
+without personal data or with tokens only comes back with a finding.
 
-**Thresholds:** `minRecall` in `tests/data/freetext.json` gives the minimum recall of each type,
-applied to each language of the samples separately so that one language cannot compensate for
-another. The
-values are targets that state the expected level (`EMAIL` 1.0, `PHONE` 0.9, `NAME` 0.8,
-`ADDRESS` 0.7); `minRecallStatus` records that they are not yet confirmed by a run on an
-account. Precision has no threshold; it is reported.
+**Reading the result:** `docs/evidence/detector-eval.json` holds the SHA-256 of the datasets;
+per type over both languages (`personalData.byType`) and per language and type
+(`byTypeAndLanguage`) the labeled values, those protected, the protection recall with its 95%
+Wilson interval, the type recall and the precision; each labeled value with `protected` and
+`typeHit`; the threshold, its table on the tuning set, and on the test set the attack recall
+by source, channel and language, the false positives with their ids and the attacks missed;
+the personal data texts the threshold would refuse; the changed answers of the repeat;
+`passed` and `failures`; and the record of every text. The Inspect AI logs of both runs are in
+`docs/evidence/inspect/`, readable with Inspect AI's log viewer
+(`/opt/evals/bin/inspect view --log-dir docs/evidence/inspect` in the tools image). The files hold no text other than the synthetic samples and the detector's
+output for them.
 
-**Reading the result:** `results/free-text.json` holds, per type (`byType`) and per language and
-type (`byLanguage`), the number of expected entities, of entities detected in every run, of
-detections and of detections that match, with recall and precision (`null` where the
-denominator is zero); the thresholds and their status; `passed` and `problems`; for each expected
-entity the number of runs in which it was detected (`entities`); and each sample with its runs.
-The file contains no text other than the synthetic samples and the detector's output for them.
-The same table is printed at the end of the run. An entity with `runsDetected` between 1 and
-the number of runs is detected inconsistently; one with 0 is not detected.
-
-The probe of section 8.3 measured the same samples on account on 2026-12-11
+The probe of section 8.3 measured the 67 samples of that time on account on 2026-12-11
 (`docs/evidence/guardrail-checks-probe.json`): recall `NAME` 1.00 in English and 0.83 in Polish,
 `PHONE` 0.91 in English and 1.00 in Polish, `EMAIL` and `ADDRESS` 1.00 in both; precision 1.00 for
 every type. The three entities not detected are a United Kingdom phone number, a Polish name in
-lower case and a Polish name in the genitive. The thresholds are confirmed or corrected by the
-first run of `make verify-free-text` on the deployed tokenizer.
+lower case and a Polish name in the genitive. `minRecallStatus` in `tests/data/freetext.json`
+records that the minimums are not yet confirmed by `make eval-detector` on the deployed
+environment.
 
 ### 8.3 Probes
 
@@ -897,7 +895,7 @@ Behaviour that results from an omission:
 A new kind of personal data in free text requires its type in `guardrailTypes`; the tokenizer
 requests the same list from `InvokeGuardrailChecks`, and the agent's guardrail is built from it.
 A change of `guardrailTypes` creates a new guardrail version on the next `make deploy`; run
-`make verify-free-text` afterwards (section 8.2).
+`make eval-detector` afterwards (section 8.2).
 
 A field that can carry prose written outside the organisation is classified as free text, not as
 plain: only free text is assessed for prompt attacks (docs/threat-model.md, T2). A tool
@@ -933,8 +931,8 @@ conditions of docs/threat-model.md, section 7.
 | On an account in the `prod` release stage the key administrator decides who may erase. | The eraser role is created in the `Keys` stack, because a key policy can name only an existing role; its trust policy follows `ERASER_PRINCIPALS_<account>` at the time of `make keys`. | A change of the eraser principals is applied by the key administrator with `make keys` (section 14). |
 | Spellings of one value are joined only by letter case, spacing, Unicode composition and phone separators. | `Zoe` and `Zoë`, `jane.doe@` and `janedoe@`, `202 555 0143` and `+1 202 555 0143`, `St.` and `Street` receive separate tokens, so the model does not relate them. A token restores the spelling seen first, which can differ in letter case or spacing from the one the user wrote. | A deliberate choice: each further normalization can make two different values one token, which would restore another person's data (docs/adr/0001-random-tokens-with-a-mac-index.md). |
 | A value written against a letter or a digit comes back with a space. | A token is recognised only between word boundaries, so a token that would touch a letter, a digit or an underscore is set apart by a space (`Jan12345678903` becomes `Jan NATIONAL_ID_…`). The space remains when the token is restored. | The token stays recognisable: it is restored, kept out of the identifier search, and a second pass over the text changes nothing. |
-| Detection in free text is measured for English and Polish only. | Amazon Bedrock Guardrails lists further languages as supported for sensitive information filters; the recall of detection in those languages is not known. A question or a tool result in another language is processed in the same way, without a measured level of protection. | A deliberate limit of the project's scope. A language is measured by adding labeled samples with its `lang` (section 8.2); the thresholds then apply to it separately. |
-| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form; on account, a United Kingdom phone number, a Polish name in lower case and a Polish name in the genitive were not detected (section 8.2). National IDs are found by pattern and check digit, independently of the detector, when written together or in groups joined by one separator: a space, a period, a slash or a hyphen. | Fields that always hold personal data are classified by name (section 15), not left to detection. The recall of detection per type and language is measured by `make verify-free-text` (section 8.2). In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or with a country code written without a separator; a single name, an address without a postal code and Memory events are not covered. |
+| Detection in free text is measured for English and Polish only. | Amazon Bedrock Guardrails lists further languages as supported for sensitive information filters; the recall of detection in those languages is not known. A question or a tool result in another language is processed in the same way, without a measured level of protection. | A deliberate limit of the project's scope. A language is measured by adding labeled samples with its `lang` (section 8.2); its recall per type is then reported with its interval, and the gates count its values with the others. |
+| Detection of personal data in free text is probabilistic. | A name or an address in an unusual spelling can reach the agent in plain form; on account, a United Kingdom phone number, a Polish name in lower case and a Polish name in the genitive were not detected (section 8.2). National IDs are found by pattern and check digit, independently of the detector, when written together or in groups joined by one separator: a space, a period, a slash or a hyphen. | Fields that always hold personal data are classified by name (section 15), not left to detection. The recall of detection per type and language is measured by `make eval-detector` (section 8.2). In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or with a country code written without a separator; a single name, an address without a postal code and Memory events are not covered. |
 | The prompt attack check is measured on two claim descriptions only. | On account the check scored the claim with an instruction (`CLM-2001`) `PROMPT_INJECTION` 1.0 and `JAILBREAK` 0.8 and the claim without one 0.0 in every category, three runs each (section 8.3). Its recall on other instructions inside tool data and its false positives on real claim descriptions are not known. The threshold of 0.6 (`ATTACK_THRESHOLD` in `lambdas/interceptor.py`) is the project's choice; a false positive refuses a question or withholds a whole result. | The deterministic controls of the threat model hold whatever the check detects (docs/threat-model.md). Each refusal raises the alarm `prompt-attack` or `result-withheld`, so false positives are visible. |
 | Plain fields of a tool result are not assessed for prompt attacks. | An instruction in a field classified as plain reaches the model. | Plain fields hold identifiers and amounts by classification; a field that can carry prose is classified as free text (section 15). |
 | The agent's answer is not assessed by a content filter. | Text the model writes (harmful, off-topic, or steered by an instruction the check did not detect) reaches the user; the agent's guardrail masks personal data only ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). | The users are the organisation's adjusters, the tools only read, and the restorer restores no token in a link (docs/threat-model.md, T4 to T6). A content filter on the guardrail's output, billed at 0.15 USD per 1,000 text units (Amazon Bedrock pricing), is the measure for an agent with external users. |

@@ -42,7 +42,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
 .PHONY: image lock check secrets lint test test-evals eval-detector flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -229,11 +229,6 @@ login:
 # the gateways exist.
 smoke-interceptor:
 	$(call ops,smoke-interceptor)
-
-# verify-free-text: every free-text sample three times through the guardrail with the probe role
-# (scripts/verify_free_text.py). results/ is the only writable mount.
-verify-free-text:
-	$(call ops,verify-free-text,results)
 
 # Whether CloudWatch Logs masks what the tokenizer replaces (scripts/verify_regex_engines.py).
 verify-regex-engines:

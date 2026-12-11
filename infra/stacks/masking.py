@@ -24,7 +24,7 @@ from infra.stacks.nag import CHECKS_HAS_NO_RESOURCE, acknowledge
 
 PII_TYPES = guardrail_types()
 # Set explicitly for both directions: with only Action set, the deployed guardrail returned no
-# assessment for source INPUT, not even for the regex (verify-free-text, 2026-12-05).
+# assessment for source INPUT, not even for the regex (measured on account, 2026-12-05).
 # inputEnabled and inputAction are separate fields (GuardrailPiiEntityConfig, GuardrailRegexConfig).
 DIRECTIONS = {
     "action": "ANONYMIZE",
@@ -101,7 +101,7 @@ class MaskingStack(Stack):
             assumed_by=iam.AccountRootPrincipal(),
             description="Test scripts: the tokenizer's detector and the regex probe log group",
         )
-        # make verify-free-text calls the detector as the tokenizer does; the action has no
+        # make eval-detector calls the detector as the tokenizer does; the action has no
         # resource (ADR 0010).
         self.probe_role.add_to_policy(
             iam.PolicyStatement(actions=["bedrock:InvokeGuardrailChecks"], resources=["*"])
