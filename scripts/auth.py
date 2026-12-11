@@ -10,8 +10,9 @@ typed only into Cognito's page; this script never sees it. The login asks for an
 bound to the external audience https://pii-token-<env>.invalid/agent (infra/naming.py); the
 token carries it as the aud claim, which the gateway requires.
 
-Standard library only, so it runs on the host without the project's dependencies: the
-listener and the browser must be on the same machine.
+make login runs it in the tools container with --print-url and --listen-host 0.0.0.0, the
+container's port 8976 published on the host's 127.0.0.1 only: the browser on the host reaches
+the listener at the redirect address, nothing else does.
 """
 
 from __future__ import annotations
@@ -107,8 +108,9 @@ def code_from_callback(path: str, expected_state: str) -> str:
     return code
 
 
-def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT) -> str:
-    """Listen on 127.0.0.1 only, until the callback arrives or the time is up."""
+def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT, host: str = "127.0.0.1") -> str:
+    """Listen on ``host`` (127.0.0.1 unless the caller is in a container whose port is published
+    on the loopback address), until the callback arrives or the time is up."""
     result: dict[str, object] = {}
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -131,7 +133,7 @@ def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT) -> str:
             pass
 
     deadline = time.monotonic() + timeout
-    with http.server.HTTPServer(("127.0.0.1", PORT), Handler) as server:
+    with http.server.HTTPServer((host, PORT), Handler) as server:
         while not result:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -193,7 +195,14 @@ def _login_hint(env: str, user: str) -> str:
     return f"run: make login ENV={env} USER={user}"
 
 
-def login(ep: Endpoints, env: str, user: str, audience: str, open_browser=webbrowser.open) -> dict:
+def login(
+    ep: Endpoints,
+    env: str,
+    user: str,
+    audience: str,
+    open_browser=webbrowser.open,
+    listen_host: str = "127.0.0.1",
+) -> dict:
     """Log ``user`` in through the browser and cache the tokens. Returns the access token's
     claims that the gateway checks (never the token itself)."""
     path = _cache_path(env, user)
@@ -201,8 +210,8 @@ def login(ep: Endpoints, env: str, user: str, audience: str, open_browser=webbro
     state = secrets.token_urlsafe(24)
     url = authorize_url(ep, challenge, state, audience)
     if not open_browser(url):
-        print(f"Open this address in a browser on this machine:\n{url}")
-    code = wait_for_code(state)
+        print(f"Open this address in a browser on this machine:\n{url}", flush=True)
+    code = wait_for_code(state, host=listen_host)
     try:
         tokens = _post_form(
             f"{ep.login_domain}/oauth2/token",
@@ -293,6 +302,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the login address instead of opening the browser (for a private window)",
     )
+    parser.add_argument(
+        "--listen-host",
+        default="127.0.0.1",
+        help="address of the redirect listener (0.0.0.0 in a container, published on loopback)",
+    )
     args = parser.parse_args(argv)
     if args.refresh:
         try:
@@ -305,12 +319,22 @@ def main(argv: list[str] | None = None) -> int:
     open_browser = (lambda url: False) if args.print_url else webbrowser.open
     try:
         endpoints = Endpoints(args.login_domain, args.client_id)
-        shown = login(endpoints, args.env, args.user, args.audience, open_browser=open_browser)
+        shown = login(
+            endpoints,
+            args.env,
+            args.user,
+            args.audience,
+            open_browser=open_browser,
+            listen_host=args.listen_host,
+        )
     except (LoginError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     except OSError as error:
-        print(f"error: could not listen on 127.0.0.1:{PORT}: {error.strerror}", file=sys.stderr)
+        print(
+            f"error: could not listen on {args.listen_host}:{PORT}: {error.strerror}",
+            file=sys.stderr,
+        )
         return 1
     until = time.strftime("%H:%M", time.localtime(shown.pop("expires_at")))
     print(f"logged in as {args.user}, token valid until {until}")
