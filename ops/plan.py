@@ -62,6 +62,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "probe-patterns",
     "probe-mcp-protocol",
     "probe-guardrail-checks",
+    "eval-detector",
     "observability",
     "whoami",
     "model-route",
@@ -160,6 +161,14 @@ def _module(name: str, *args: str) -> list[str]:
     return ["python", "-m", f"scripts.{name}", *args]
 
 
+# The evaluation tasks run in their own environment of the tools image (evals.in, Dockerfile).
+EVALS_PYTHON = "/opt/evals/bin/python"
+
+
+def _eval_module(name: str) -> list[str]:
+    return [EVALS_PYTHON, "-m", f"scripts.{name}"]
+
+
 # ---- Local targets: no account, no settings ----------------------------------------------------
 
 # `make synth` checks the templates without an account or a Region: placeholder values that
@@ -233,6 +242,12 @@ LOCAL = {
     ),
     "lint": (True, (), [["sh", "-c", "ruff check . && ruff format --check ."]]),
     "test": (True, (), [["pytest", "-p", "no:cacheprovider", "-q"]]),
+    # The tests of the evaluation tasks, outside testpaths: they need the evals environment.
+    "test-evals": (
+        True,
+        (),
+        [[EVALS_PYTHON, "-m", "pytest", "-p", "no:cacheprovider", "-q", "evals/tests"]],
+    ),
     "flow": (False, (), [_module("flow")]),
     "injection": (True, (), [_module("injection")]),
     # cdk.out is the only writable mount. cdk-nag (AwsSolutions, infra/app.py) fails the synth
@@ -414,6 +429,7 @@ AWS = {
     "probe-guardrail-checks": Aws(
         "env", tuple(_module("probe_guardrail_checks")), writable=("docs/evidence",)
     ),
+    "eval-detector": Aws("env", tuple(_eval_module("eval_detector")), writable=("docs/evidence",)),
     "verify-client-id": Aws(
         "env",
         tuple(_module("verify_client_id")),

@@ -1,0 +1,8 @@
+# The evaluation tasks (docs/evaluation.md) in their own virtual environment of the tools image:
+# inspect-ai needs aiobotocore, whose releases accept botocore 1.43 only, while bedrock-agentcore
+# needs 1.44. botocore 1.43.117 already has InvokeGuardrailChecks. make lock compiles this into
+# evals.txt.
+inspect-ai==0.3.297
+boto3==1.43.117
+strands-agents==1.69.0
+pytest==9.2.0

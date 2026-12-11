@@ -41,7 +41,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	$(if $(strip $(2)),mkdir -p $(2) && )$(if $(strip $(3)),mkdir -m 700 -p $(3) && )\
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
-.PHONY: image lock check secrets lint test flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
+.PHONY: image lock check secrets lint test test-evals eval-detector flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
@@ -58,17 +58,18 @@ COMPILE := /tmp/.local/bin/pip-compile --quiet --generate-hashes --allow-unsafe 
 	--no-emit-index-url
 lock:
 	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR):/work -w /work \
-		$(PYTHON_IMAGE) sh -c 'rm -f requirements-dev.txt agent/requirements.txt checkov.txt && \
+		$(PYTHON_IMAGE) sh -c 'rm -f requirements-dev.txt agent/requirements.txt checkov.txt evals.txt && \
 		pip install --quiet --user $(PIP_TOOLS) && \
 		$(COMPILE) --output-file requirements-dev.txt requirements-dev.in && \
 		$(COMPILE) --output-file agent/requirements.txt agent/requirements.in && \
-		$(COMPILE) --output-file checkov.txt checkov.in'
+		$(COMPILE) --output-file checkov.txt checkov.in && \
+		$(COMPILE) --output-file evals.txt evals.in'
 	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR)/cdk-cli:/work \
 		-w /work $(NODE_IMAGE) npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
 # Every check CI runs, in this order; each also runs alone. The checks have no network, no AWS
 # credentials and the repository read-only (ops/plan.py).
-check: secrets lint test synth checkov
+check: secrets lint test test-evals synth checkov
 
 # Keys and secrets in the history and in the working tree, files not committed yet included.
 secrets:
@@ -81,6 +82,10 @@ lint:
 # The infrastructure tests synthesize the agent stack, which needs the agent package.
 test: build/agent/main.py
 	$(call ops,test)
+
+# The evaluation tasks on a fake detector, in the evals environment of the image (evals.in).
+test-evals:
+	$(call ops,test-evals)
 
 flow:
 	$(call ops,flow)
@@ -333,6 +338,11 @@ probe-mcp-protocol:
 # English and Polish samples, three runs each (scripts/probe_guardrail_checks.py).
 probe-guardrail-checks:
 	$(call ops,probe-guardrail-checks,docs/evidence)
+
+# The detector evaluation (docs/evaluation.md) with the probe role: Inspect AI logs in
+# docs/evidence/inspect/, the result and the gates in docs/evidence/detector-eval.json.
+eval-detector:
+	$(call ops,eval-detector,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).

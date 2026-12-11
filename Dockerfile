@@ -25,12 +25,16 @@ COPY cdk-cli/package.json cdk-cli/package-lock.json /opt/cdk-cli/
 RUN cd /opt/cdk-cli && npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force \
     && ln -s /opt/cdk-cli/node_modules/.bin/cdk /usr/local/bin/cdk
 
-COPY requirements-dev.txt checkov.txt /tmp/
+COPY requirements-dev.txt checkov.txt evals.txt /tmp/
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements-dev.txt
 # checkov pins packaging<24 and pytest needs packaging>=24, so checkov gets its own venv.
 RUN python -m venv /opt/checkov \
     && /opt/checkov/bin/pip install --no-cache-dir --require-hashes -r /tmp/checkov.txt \
     && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
+# inspect-ai needs botocore 1.43 and bedrock-agentcore 1.44 (evals.in), so the evaluation tasks
+# get their own venv too.
+RUN python -m venv /opt/evals \
+    && /opt/evals/bin/pip install --no-cache-dir --require-hashes -r /tmp/evals.txt
 COPY --from=fetch /usr/local/bin/gitleaks /usr/local/bin/gitleaks
 
 # Tests that need a file of the image fail here instead of being skipped.

@@ -23,7 +23,7 @@ from types import TracebackType
 
 import boto3
 
-from infra.naming import validate_env
+from infra.naming import PREFIX, validate_env
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / "docs" / "evidence"
@@ -39,6 +39,20 @@ def start() -> tuple[str, boto3.Session, str]:
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in the account of {env}; nothing done")
     return env, session, account
+
+
+def probe_session(session: boto3.Session, account: str, env: str, name: str) -> boto3.Session:
+    """A session of the role pii-token-<env>-probe, the role of the measurements on the
+    deployed environment."""
+    role = f"arn:aws:iam::{account}:role/{PREFIX}/{PREFIX}-{env}-probe"
+    creds = session.client("sts").assume_role(RoleArn=role, RoleSessionName=name)
+    c = creds["Credentials"]
+    return boto3.Session(
+        aws_access_key_id=c["AccessKeyId"],
+        aws_secret_access_key=c["SecretAccessKey"],
+        aws_session_token=c["SessionToken"],
+        region_name=session.region_name,
+    )
 
 
 class Cleanup:

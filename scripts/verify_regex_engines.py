@@ -36,7 +36,7 @@ import boto3
 from infra.config import PROBE_STREAM
 from infra.naming import PREFIX, validate_env
 from piitoken.identifiers import SEPARATORS, Identifiers
-from scripts.verify_free_text import probe_session
+from scripts.probe_support import probe_session
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "tests/data/regex_samples.json"
@@ -128,7 +128,8 @@ def main() -> int:
     samples = json.loads(SAMPLES.read_text())
 
     nonce = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
-    start = write_probe(probe_session(session, account, env).client("logs"), group, nonce, samples)
+    writer = probe_session(session, account, env, MARK).client("logs")
+    start = write_probe(writer, group, nonce, samples)
     masked = read_probe(session.client("logs"), group, nonce, start, {s["id"] for s in samples})
 
     results, failures = [], []

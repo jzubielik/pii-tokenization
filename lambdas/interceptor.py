@@ -345,13 +345,23 @@ def checks_request(text: str, types: list[str]) -> dict:
 
 
 def checked_findings(result: dict, types: list[str], text: str) -> list[Finding]:
-    """The personal data findings of an InvokeGuardrailChecks answer for text (ADR 0010).
+    """The personal data findings of an InvokeGuardrailChecks answer for text (ADR 0010). A score
+    of ATTACK_THRESHOLD or more in any category raises PromptAttack: the API only detects, so the
+    decision is the caller's."""
+    findings, scores = assessed(result, types, text)
+    if any(score >= ATTACK_THRESHOLD for score in scores.values()):
+        raise PromptAttack("the detector found a prompt attack")
+    return findings
+
+
+def assessed(result: dict, types: list[str], text: str) -> tuple[list[Finding], dict[str, float]]:
+    """The findings and the score of each prompt attack category of an InvokeGuardrailChecks
+    answer for text, without a decision.
 
     The answer must prove the text was assessed: both checks billed at least one text unit per
     started TEXT_UNIT characters, a score for every prompt attack category, and a list of
     findings that was not cut short. Without that proof, and for a finding of another type or
-    another content block, the call stops (ValueError). A score of ATTACK_THRESHOLD or more in
-    any category raises PromptAttack: the API only detects, so the decision is the caller's."""
+    another content block, the call stops (ValueError)."""
     units = -(-len(text) // TEXT_UNIT)
     usage = result.get("usage", {})
     if any(usage.get(check, {}).get("textUnits", 0) < units for check in CHECKS):
@@ -363,14 +373,12 @@ def checked_findings(result: dict, types: list[str], text: str) -> list[Finding]
     found = results["sensitiveInformation"]
     if found.get("truncated") is not False:
         raise ValueError("the personal data findings are not complete")
-    if any(scores[c] >= ATTACK_THRESHOLD for c in ATTACK_CATEGORIES):
-        raise PromptAttack("the detector found a prompt attack")
     findings = []
     for e in found["results"]:
         if e["type"] not in types or (e["messageIndex"], e["contentIndex"]) != (0, 0):
             raise ValueError("a finding outside the text or of a type not asked for")
         findings.append(Finding(e["type"], e["beginOffset"], e["endOffset"], e["confidenceScore"]))
-    return findings
+    return findings, {c: scores[c] for c in ATTACK_CATEGORIES}
 
 
 def guardrail_checks(client, types: list[str]) -> Callable[[str], list[Finding]]:
