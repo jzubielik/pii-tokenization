@@ -56,12 +56,15 @@ NODE_IMAGE := node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e
 PIP_TOOLS := pip-tools==7.7.0
 COMPILE := /tmp/.local/bin/pip-compile --quiet --generate-hashes --allow-unsafe --strip-extras \
 	--no-emit-index-url
+# A file of the functions' package (make package), the target that rebuilds it.
+LAMBDA_PACKAGE := build/lambda/lambdas/interceptor.py
 lock:
 	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR):/work -w /work \
-		$(PYTHON_IMAGE) sh -c 'rm -f requirements-dev.txt agent/requirements.txt checkov.txt evals.txt && \
+		$(PYTHON_IMAGE) sh -c 'rm -f requirements-dev.txt agent/requirements.txt lambdas/requirements.txt checkov.txt evals.txt && \
 		pip install --quiet --user $(PIP_TOOLS) && \
 		$(COMPILE) --output-file requirements-dev.txt requirements-dev.in && \
 		$(COMPILE) --output-file agent/requirements.txt agent/requirements.in && \
+		$(COMPILE) --output-file lambdas/requirements.txt lambdas/requirements.in && \
 		$(COMPILE) --output-file checkov.txt checkov.in && \
 		$(COMPILE) --output-file evals.txt evals.in'
 	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR)/cdk-cli:/work \
@@ -80,7 +83,7 @@ lint:
 	$(call ops,lint)
 
 # The infrastructure tests synthesize the agent stack, which needs the agent package.
-test: build/agent/main.py
+test: build/agent/main.py $(LAMBDA_PACKAGE)
 	$(call ops,test)
 
 # The evaluation tasks on a fake detector, in the evals environment of the image (evals.in).
@@ -97,7 +100,7 @@ injection:
 
 # Both release stages, then cfn-lint; cdk.out is the only writable mount. cdk-nag (AwsSolutions,
 # infra/app.py) fails the synth on a finding not acknowledged on its resource.
-synth: build/agent/main.py
+synth: build/agent/main.py $(LAMBDA_PACKAGE)
 	$(call ops,synth,cdk.out)
 
 # checkov on the templates of both release stages and on the bootstrap templates; a finding is
@@ -105,12 +108,18 @@ synth: build/agent/main.py
 checkov: synth
 	$(call ops,checkov)
 
-# The Runtime package for arm64 Linux (ops/plan.py); build/ is the only writable mount.
-package: build/agent/main.py
+# The Runtime package and the functions' package for arm64 Linux (ops/plan.py); build/ is the
+# only writable mount.
+package: build/agent/main.py $(LAMBDA_PACKAGE)
 
 # Rebuilt only when the agent code or its pinned dependencies change.
 build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent/scripted_model.py agent/entry.py
 	$(call ops,package,build)
+
+# The interceptor and tools functions with their pinned SDK; rebuilt when a file of piitoken or
+# lambdas changes.
+$(LAMBDA_PACKAGE): $(shell find piitoken lambdas -type f -not -path '*/__pycache__/*' 2>/dev/null)
+	$(call ops,package-lambda,build)
 
 # tests/data is mounted read-write for this target only.
 regex-ref:
@@ -167,7 +176,7 @@ unbootstrap:
 # STACK=<Keys|Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
 # asks before IAM changes; APPROVE=never deploys without asking. Builds the Runtime package
 # first when the agent code changed.
-deploy: build/agent/main.py
+deploy: build/agent/main.py $(LAMBDA_PACKAGE)
 	$(call ops,deploy)
 
 # The Keys stack of a prod release stage environment, as the key administrator

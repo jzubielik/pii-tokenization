@@ -27,16 +27,16 @@ CONCURRENCY = 10
 ROOT = Path(__file__).resolve().parents[2]
 
 LAMBDA_PACKAGES = {"piitoken", "lambdas"}
+# The two packages the functions import with the SDK of lambdas/requirements.txt (make package):
+# the Lambda runtime's own boto3 may lack InvokeGuardrailChecks.
+LAMBDA_PACKAGE = ROOT / "build/lambda"
 
 
 def lambda_code() -> lambda_.Code:
-    """Only the two packages the functions import. A Code instance belongs to one stack, so
-    each stack gets its own."""
-    return lambda_.Code.from_asset(
-        str(ROOT),
-        exclude=[p.name for p in ROOT.iterdir() if p.name not in LAMBDA_PACKAGES]
-        + ["**/__pycache__", "*.pyc"],
-    )
+    """A Code instance belongs to one stack, so each stack gets its own."""
+    if not (LAMBDA_PACKAGE / "lambdas/interceptor.py").exists():
+        raise FileNotFoundError("build/lambda is missing: run make package first")
+    return lambda_.Code.from_asset(str(LAMBDA_PACKAGE))
 
 
 class VaultStack(Stack):

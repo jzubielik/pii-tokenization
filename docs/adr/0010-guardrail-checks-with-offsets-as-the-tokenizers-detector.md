@@ -104,6 +104,11 @@ name written in lower case, and a Polish name in the genitive.
   us-east-2 among them (Amazon Bedrock User Guide, "Use the InvokeGuardrailChecks API in your
   application", "Supported Regions"). The documentation
   does not state whether the checks process the text outside the Region of the call.
+- **The functions carry their own SDK.** The boto3 of the Lambda `python3.13` runtime lacked
+  `invoke_guardrail_checks` on 2026-12-11: every question ended with HTTP 503 and
+  `AttributeError` in the tokenizer's log. The functions' package holds boto3 and botocore
+  pinned in `lambdas/requirements.txt`, the version of the agent's package and of the tests, and
+  its build fails when that SDK lacks the operation (runbook, section 6).
 - **Not covered.** The answer of the agent is not assessed by a content filter (runbook, section
   16). The known misses of the probe (a United Kingdom phone number, Polish names in lower case
   or inflected) reach the model in plain form until the detector evaluation addresses them.

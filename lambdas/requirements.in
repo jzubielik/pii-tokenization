@@ -1,0 +1,3 @@
+# The SDK of the interceptor and tools functions, packaged with them (make package): the Lambda
+# runtime's own boto3 may lack InvokeGuardrailChecks. The same version as agent/requirements.in.
+boto3==1.44.23

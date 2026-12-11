@@ -226,6 +226,23 @@ PACKAGE_SCRIPT = (
     "test $size -lt 250"
 )
 
+# The interceptor and tools functions: piitoken and lambdas with the SDK of
+# lambdas/requirements.txt, which must know the tokenizer's detector call.
+LAMBDA_PACKAGE_SCRIPT = (
+    "set -e; rm -rf build/lambda; "
+    "pip install --quiet --no-cache-dir --no-compile --target build/lambda "
+    "--platform manylinux2014_aarch64 --implementation cp --python-version 3.13 "
+    "--only-binary=:all: --require-hashes -r lambdas/requirements.txt; "
+    "cp -r lambdas piitoken build/lambda/; "
+    "python -I -c "
+    "\"import sys; sys.path.insert(0, 'build/lambda'); import botocore.session; "
+    "ops = botocore.session.get_session().get_service_model('bedrock-runtime').operation_names; "
+    "assert 'InvokeGuardrailChecks' in ops, 'the packaged botocore lacks InvokeGuardrailChecks'\"; "
+    'find build/lambda \\( -name __pycache__ -o -name "*.pyc" \\) -prune -exec rm -rf {} +; '
+    'size=$(du -sm build/lambda | cut -f1); echo "functions package: ${size} MB"; '
+    "test $size -lt 250"
+)
+
 # The checks: no network, no AWS credentials, the repository read-only.
 LOCAL = {
     "secrets": (
@@ -291,6 +308,7 @@ LOCAL = {
         ],
     ),
     "package": (False, ("build",), [["sh", "-c", PACKAGE_SCRIPT]]),
+    "package-lambda": (False, ("build",), [["sh", "-c", LAMBDA_PACKAGE_SCRIPT]]),
     "regex-ref": (False, ("tests/data",), [_module("regex_ref")]),
 }
 

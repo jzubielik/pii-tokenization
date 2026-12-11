@@ -150,6 +150,23 @@ def test_eval_agent_passes_pilot_only_from_the_command_line_and_as_a_positive_nu
             _plan("eval-agent", {"ENV": "dev", "PILOT": value})
 
 
+def test_the_functions_package_holds_their_packages_and_the_pinned_sdk_of_the_agent():
+    from infra.stacks.vault import LAMBDA_PACKAGES
+    from ops.plan import LAMBDA_PACKAGE_SCRIPT
+
+    assert f"cp -r {' '.join(sorted(LAMBDA_PACKAGES))} build/lambda/" in LAMBDA_PACKAGE_SCRIPT
+    assert "--require-hashes -r lambdas/requirements.txt" in LAMBDA_PACKAGE_SCRIPT
+    assert "'InvokeGuardrailChecks' in ops" in LAMBDA_PACKAGE_SCRIPT
+
+    def pins(path):
+        lines = Path(path).read_text().splitlines()
+        return {line.split("==")[0]: line.split("==")[1].split()[0] for line in lines
+                if "==" in line and not line.startswith(("#", " "))}  # fmt: skip
+
+    functions, agent = pins("lambdas/requirements.txt"), pins("agent/requirements.txt")
+    assert functions["boto3"] == agent["boto3"] and functions["botocore"] == agent["botocore"]
+
+
 def test_an_unknown_target_is_refused():
     with pytest.raises(ConfigError, match="unknown target 'nope'"):
         _plan("nope", {})
