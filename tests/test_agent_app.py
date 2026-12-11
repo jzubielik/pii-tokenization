@@ -4,7 +4,15 @@ import logging
 
 import pytest
 
-from agent.app import SYSTEM_PROMPT, bearer, create_app, handle, make_model, without_reasoning
+from agent.app import (
+    SYSTEM_PROMPT,
+    bearer,
+    create_app,
+    handle,
+    make_model,
+    model_config,
+    without_reasoning,
+)
 from agent.scripted_model import ScriptedModel
 from piitoken.vault import MemoryStore, Vault, local_mac
 from scripts.flow import Hops, LocalGateway, gateway_tools, interceptors
@@ -161,6 +169,8 @@ def test_the_model_is_called_without_the_guardrail_trace(monkeypatch):
     assert seen["guardrail_trace"] == "disabled"
     # The evaluation compares answers pair by pair (docs/evaluation.md, section 4.2).
     assert seen["temperature"] == 0
+    assert seen == model_config("x", "x", "x")
+    assert "guardrail_id" not in model_config("x", None, None)
 
 
 def test_a_failure_is_passed_on_without_its_message(caplog):
