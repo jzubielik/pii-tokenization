@@ -67,19 +67,53 @@ def protect_agent_logs(session, env: str) -> None:
     require_span_delivery(logs, group)
 
 
+SPAN_SERVICE = "xray.amazonaws.com"
+SPAN_ACTIONS = {"logs:PutLogEvents", "logs:*", "*"}
+
+
+def _as_list(value) -> list:
+    return value if isinstance(value, list) else [value]
+
+
+def _xray_puts(statement: dict, group_arn: str) -> bool:
+    """Whether a statement is about X-Ray writing log events into this group."""
+    principal = statement.get("Principal")
+    services = _as_list(principal.get("Service", [])) if isinstance(principal, dict) else []
+    resources = set(_as_list(statement.get("Resource", [])))
+    return (
+        SPAN_SERVICE in services
+        and bool(SPAN_ACTIONS & set(_as_list(statement.get("Action", []))))
+        and bool(resources & {group_arn, f"{group_arn}:*", "*"})
+    )
+
+
+def delivers_spans(documents: list[dict], group_arn: str) -> bool:
+    """An Allow for X-Ray to put log events into the group, and no Deny of it. Measured
+    2026-12-11 on a new Runtime: one statement, Principal Service xray.amazonaws.com, Action
+    logs:PutLogEvents, Resource <group ARN>:*, conditions on the source account and X-Ray."""
+    statements = [s for d in documents for s in _as_list(d.get("Statement", []))]
+    matching = [s for s in statements if _xray_puts(s, group_arn)]
+    return any(s.get("Effect") == "Allow" for s in matching) and not any(
+        s.get("Effect") == "Deny" for s in matching
+    )
+
+
 def require_span_delivery(logs, group: str) -> None:
     # AgentCore grants X-Ray delivery into the agent's group with a resource policy on it, set
-    # once, when the Runtime is created. Without that policy the spans go to aws/spans, outside
-    # the group's key, retention and data protection.
+    # once, when the Runtime is created. Without that grant the spans go to aws/spans, outside
+    # the group's key, retention and data protection: any other policy on the group does not
+    # count.
     found = logs.describe_log_groups(logGroupNamePrefix=group)["logGroups"]
     [arn] = [g["logGroupArn"] for g in found if g["logGroupName"] == group]
     policies = logs.describe_resource_policies(policyScope="RESOURCE", resourceArn=arn)
-    if not policies["resourcePolicies"]:
+    documents = [json.loads(p["policyDocument"]) for p in policies["resourcePolicies"]]
+    if not delivers_spans(documents, arn):
         raise SystemExit(
-            f"{group}: no resource policy, so the agent's spans go to aws/spans; "
-            "the Runtime must be created again (docs/runbook.md section 17)"
+            f"{group}: no resource policy lets X-Ray put log events into it, so the agent's "
+            "spans go to aws/spans; the Runtime must be created again (docs/runbook.md "
+            "section 17)"
         )
-    print(f"{group}: resource policy present; spans are delivered into this group")
+    print(f"{group}: X-Ray may put log events into it; spans are delivered into this group")
 
 
 def main() -> int:
