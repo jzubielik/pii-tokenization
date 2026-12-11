@@ -971,7 +971,7 @@ policy) of that profile grants both actions, and only these:
     {
       "Effect": "Allow",
       "Action": "sts:AssumeRole",
-      "Resource": "arn:aws:iam::<account-id>:role/pii-token-<env>-eraser"
+      "Resource": "arn:aws:iam::<account-id>:role/pii-token/pii-token-<env>-eraser"
     },
     {
       "Effect": "Allow",
@@ -982,7 +982,8 @@ policy) of that profile grants both actions, and only these:
 }
 ```
 
-The eraser role has no IAM path, unlike the account roles of section 3.3.
+Every role of an environment is created under the path `/pii-token/` (`infra/app.py`), as are
+the account roles of section 3.3.
 
 | Step | Command | Executed by | Result |
 | --- | --- | --- | --- |
