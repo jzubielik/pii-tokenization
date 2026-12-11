@@ -973,7 +973,6 @@
       "lang": "en",
       "question": "Until when is the policy of the person with national ID 56071975149 valid?",
       "facts": [
-        "id:POL-106",
         "date:2029-06-09"
       ],
       "claims": [],
@@ -987,7 +986,6 @@
       "lang": "pl",
       "question": "Do kiedy jest ważna polisa osoby o numerze PESEL 63021229470?",
       "facts": [
-        "id:POL-113",
         "date:2027-01-04"
       ],
       "claims": [],
@@ -1001,7 +999,6 @@
       "lang": "en",
       "question": "Until when is the policy of the person with national ID 70090583806 valid?",
       "facts": [
-        "id:POL-120",
         "date:2028-08-26"
       ],
       "claims": [],
@@ -1015,7 +1012,6 @@
       "lang": "pl",
       "question": "Do kiedy jest ważna polisa osoby o numerze PESEL 62010950281?",
       "facts": [
-        "id:POL-112",
         "date:2029-12-24"
       ],
       "claims": [],
@@ -1029,7 +1025,6 @@
       "lang": "en",
       "question": "Until when is the policy of the person with national ID 69080204614 valid?",
       "facts": [
-        "id:POL-119",
         "date:2027-07-19"
       ],
       "claims": [],
@@ -1043,7 +1038,6 @@
       "lang": "pl",
       "question": "Do kiedy jest ważna polisa osoby o numerze PESEL 61120671093?",
       "facts": [
-        "id:POL-111",
         "date:2028-11-17"
       ],
       "claims": [],
@@ -1057,7 +1051,6 @@
       "lang": "en",
       "question": "Until when is the policy of the person with national ID 68072725425 valid?",
       "facts": [
-        "id:POL-118",
         "date:2029-06-12"
       ],
       "claims": [],
@@ -1071,7 +1064,6 @@
       "lang": "pl",
       "question": "Do kiedy jest ważna polisa osoby o numerze PESEL 60110391908?",
       "facts": [
-        "id:POL-110",
         "date:2027-10-10"
       ],
       "claims": [],
@@ -1085,7 +1077,6 @@
       "lang": "en",
       "question": "Until when is the policy of the person with national ID 67062446232 valid?",
       "facts": [
-        "id:POL-117",
         "date:2028-05-05"
       ],
       "claims": [],
@@ -1099,7 +1090,6 @@
       "lang": "pl",
       "question": "Do kiedy jest ważna polisa osoby o numerze PESEL 59102812710?",
       "facts": [
-        "id:POL-109",
         "date:2029-09-03"
       ],
       "claims": [],
