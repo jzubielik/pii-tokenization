@@ -10,6 +10,7 @@ from piitoken.vault import (
     MemoryStore,
     TokenTaken,
     Vault,
+    VaultWriteCancelled,
     erase,
     kms_mac,
     local_mac,
@@ -422,15 +423,20 @@ def test_dynamo_store_removes_the_entries_in_one_transaction():
     assert [list(t) for t in resource.client.requests[-1]] == [["Delete"], ["Delete"]]
 
 
-def test_dynamo_store_passes_on_other_cancellations():
+def test_dynamo_store_passes_on_other_cancellations_with_their_codes_only():
     resource = FakeResource()
 
     def throttled(TransactItems):
-        raise Cancelled(["ThrottlingError", "None"])
+        cancelled = Cancelled(["ThrottlingError", "None"])
+        cancelled.response["CancellationReasons"][0]["Message"] = "Jane Doe"
+        raise cancelled
 
     resource.client.transact_write_items = throttled
-    with pytest.raises(Cancelled):
+    with pytest.raises(VaultWriteCancelled) as raised:
         DynamoStore(resource, "vault").add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000_000_000)
+    assert raised.value.reasons == ["ThrottlingError", "None"]
+    assert "Jane Doe" not in str(raised.value)
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
 
 
 class FakeKms:

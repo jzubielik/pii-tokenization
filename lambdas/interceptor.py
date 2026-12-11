@@ -134,8 +134,9 @@ def _agent_request(tokenizer: Tokenizer, body: str | None, request_id: str | Non
     except Exception as exc:
         # The question must not reach the agent with personal data left in it.
         return _agent_reply(
-            request_id, 503, {"error": "tokenization unavailable"}, type(exc).__name__
-        )
+            request_id, 503, {"error": "tokenization unavailable"}, type(exc).__name__,
+            reasons=getattr(exc, "reasons", None),
+        )  # fmt: skip
     _log(request_id, "agent-request", count)
     return _output("http", "transformedGatewayRequest", {"body": _encode(request)})
 
@@ -164,10 +165,13 @@ def _agent_response(tokenizer: Tokenizer, response: dict, request_id: str | None
     )
 
 
-def _agent_reply(request_id: str | None, status: int, body: dict, error: str | None = None) -> dict:
+def _agent_reply(
+    request_id: str | None, status: int, body: dict, error: str | None = None,
+    reasons: list[str] | None = None,
+) -> dict:  # fmt: skip
     """Answers the caller at once; from the request interceptor this skips Policy and the
     target."""
-    _log(request_id, "agent-reply", 0, error=error, status=status)
+    _log(request_id, "agent-reply", 0, error=error, status=status, reasons=reasons)
     return _output(
         "http",
         "transformedGatewayResponse",
@@ -217,7 +221,7 @@ def _tool_event(
                 # The outcome is a fixed category: the metric filter of infra/stacks/alerts.py
                 # counts it by equality.
                 _log(request_id, "tool-response", 0, error=type(exc).__name__,
-                     outcome=RESULT_WITHHELD)  # fmt: skip
+                     outcome=RESULT_WITHHELD, reasons=getattr(exc, "reasons", None))  # fmt: skip
             else:
                 _log(request_id, "tool-response", count)
         return _output(
@@ -303,6 +307,7 @@ def _log(
     status: int | None = None,
     keys: list[str] | None = None,
     outcome: str | None = None,
+    reasons: list[str] | None = None,
 ) -> None:
     record: dict[str, Any] = {
         "requestId": request_id,
@@ -317,6 +322,8 @@ def _log(
         record["error"] = error
     if outcome:
         record["outcome"] = outcome
+    if reasons:
+        record["reasons"] = reasons
     logger.info(json.dumps(record))
 
 

@@ -12,7 +12,7 @@ from lambdas.interceptor import RESTORE, TOKENIZE, served_by, without_mac
 from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import PromptAttack, Tokenizer
-from piitoken.vault import TOKEN, MemoryStore, Vault, local_mac
+from piitoken.vault import TOKEN, MemoryStore, Vault, VaultWriteCancelled, local_mac
 from scripts.caller import bearer, headers
 
 
@@ -251,6 +251,23 @@ def test_tokenization_failure_is_503_and_question_is_not_forwarded(caplog):
     assert (status, error) == (503, {"error": "tokenization unavailable"})
     assert "12345678903" not in caplog.text
     assert json.loads(caplog.records[0].getMessage())["error"] == "ConnectionError"
+
+
+class CancellingStore(MemoryStore):
+    def add(self, index, token, kind, value, expires_at, replacing=None, previous=None):
+        raise VaultWriteCancelled(["None", "ValidationError"])
+
+
+def test_a_cancelled_vault_write_logs_its_reason_codes_only(caplog):
+    vault = Vault(local_mac(b"k" * 32), CancellingStore())
+    handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
+    with caplog.at_level(logging.INFO):
+        out = handler(request_event(encode({"prompt": QUESTION})), CONTEXT)
+    assert reply(out) == (503, {"error": "tokenization unavailable"})
+    logged = json.loads(caplog.records[0].getMessage())
+    assert logged["error"] == "VaultWriteCancelled"
+    assert logged["reasons"] == ["None", "ValidationError"]
+    assert "12345678903" not in caplog.text
 
 
 def test_a_question_with_a_prompt_attack_is_400_and_is_not_forwarded(caplog):

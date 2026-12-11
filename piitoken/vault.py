@@ -67,6 +67,15 @@ class TokenTaken(Exception):
     """The drawn token is already issued for another value."""
 
 
+class VaultWriteCancelled(Exception):
+    """DynamoDB cancelled the write for a reason other than a taken token or a bound value.
+    Carries the reason codes only: a reason's message may quote an item."""
+
+    def __init__(self, reasons: list[str]):
+        super().__init__(f"transaction cancelled: {', '.join(reasons)}")
+        self.reasons = reasons
+
+
 class Entry(NamedTuple):
     """An index entry: the token bound to it, its expiry (0 when it has none) and the earlier
     tokens of the value that have not expired yet, each with its expiry."""
@@ -181,7 +190,7 @@ class DynamoStore:
                 return False
             if codes[:1] == ["ConditionalCheckFailed"]:
                 raise TokenTaken(token) from None
-            raise
+            raise VaultWriteCancelled([str(c) for c in codes]) from None
         return True
 
     def get_many(self, tokens: set[str], now: int) -> dict[str, str]:
