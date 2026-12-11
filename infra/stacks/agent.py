@@ -93,6 +93,7 @@ class AgentStack(Stack):
         guardrail_id: str,
         guardrail_version: str,
         model_route: dict,
+        probe_role: iam.IRole,
         reader_principals: dict[str, list[str]],
         key: kms.IKey,
         memory_key_arn: str,
@@ -198,10 +199,25 @@ class AgentStack(Stack):
         self._alarm(agent_log_group)
         self._readers(agent_log_group, gateway_log_group_names, reader_principals)
 
+        # The local variants of the agent evaluation call the agent's model, and its guardrail,
+        # with the probe role (docs/evaluation.md, section 4.3); nothing that holds data.
+        iam.Policy(
+            self,
+            "ProbeModelPolicy",
+            roles=[probe_role],
+            statements=[
+                *model_statements(model_route),
+                iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn]),
+                guardrail_key(self, key.key_arn, guardrail_id),
+            ],
+        )
+
         for name, value in {
             "RuntimeArn": self.runtime.agent_runtime_arn,
             "AgentLogGroup": agent_log_group,
             "MemoryId": self.memory_id,
+            "ModelId": model_route["modelId"],
+            "GuardrailVersion": guardrail_version,
         }.items():
             CfnOutput(self, name, value=value)
 

@@ -171,6 +171,7 @@ def build(context: dict | None = None) -> App:
         guardrail_id=masking.guardrail.attr_guardrail_id,
         guardrail_version=guardrail_version,
         model_route=model_route(app),
+        probe_role=masking.probe_role,
         reader_principals=principals,
         key=masking.key,
         memory_key_arn=keys.memory_key.key_arn,

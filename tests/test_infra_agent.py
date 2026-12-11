@@ -56,6 +56,22 @@ def test_runtime_is_created_after_its_role_policy(t):
     assert policy in one(t, "AWS::BedrockAgentCore::Runtime")["DependsOn"]
 
 
+def test_the_probe_role_may_call_only_the_agents_model_and_guardrail(t):
+    [policy] = [
+        r for k, r in t.find_resources("AWS::IAM::Policy").items() if k.startswith("ProbeModel")
+    ]
+    props = policy["Properties"]
+    assert "ProbeRole" in json.dumps(props["Roles"])
+    actions = [s["Action"] for s in props["PolicyDocument"]["Statement"]]
+    invoke = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    # The geographic profile, and the model in each destination Region only through it.
+    assert actions == [invoke, invoke, "bedrock:ApplyGuardrail", "kms:Decrypt"]
+    resources = json.dumps([s["Resource"] for s in props["PolicyDocument"]["Statement"]])
+    assert '"*"' not in resources
+    key = props["PolicyDocument"]["Statement"][-1]["Condition"]["StringEquals"]
+    assert "kms:EncryptionContext:aws:bedrock:guardrail-id" in key
+
+
 def test_agent_target_exchanges_the_token(t):
     target = one(t, "AWS::BedrockAgentCore::GatewayTarget")
     [credential] = target["Properties"]["CredentialProviderConfigurations"]
@@ -196,10 +212,12 @@ def test_alarm(t):
     assert "Alerts" in json.dumps(alarm["AlarmActions"])
 
 
-def test_model_access_follows_the_route(t):
+@pytest.mark.parametrize("name", ["AgentPolicy", "ProbeModelPolicy"])
+def test_model_access_follows_the_route(t, name):
     statements = [
         s
-        for p in t.find_resources("AWS::IAM::Policy").values()
+        for k, p in t.find_resources("AWS::IAM::Policy").items()
+        if k.startswith(name)
         for s in p["Properties"]["PolicyDocument"]["Statement"]
         if "bedrock:InvokeModel" in json.dumps(s["Action"])
     ]
@@ -247,9 +265,10 @@ def test_runtime_and_developer_keys_follow_the_measured_context(t):
     for s in by_sid["MemoryKey"]:
         assert s["Action"] == "kms:Decrypt"
         assert "kms:EncryptionContext:branchKeyId" in s["Condition"]["StringEquals"]
-    [guardrail] = by_sid["GuardrailKey"]
-    context = guardrail["Condition"]["StringEquals"]
-    assert "kms:EncryptionContext:aws:bedrock:guardrail-id" in context
+    assert len(by_sid["GuardrailKey"]) == 2  # Runtime, probe
+    for guardrail in by_sid["GuardrailKey"]:
+        context = guardrail["Condition"]["StringEquals"]
+        assert "kms:EncryptionContext:aws:bedrock:guardrail-id" in context
     [own] = by_sid["OwnLogGroupKey"]
     assert "/aws/bedrock-agentcore/runtimes/pii_token_test_agent-*" in json.dumps(
         own["Condition"]["ArnLike"]

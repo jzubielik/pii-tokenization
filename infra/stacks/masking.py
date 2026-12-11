@@ -99,7 +99,7 @@ class MaskingStack(Stack):
             "ProbeRole",
             role_name=n.resource("probe"),
             assumed_by=iam.AccountRootPrincipal(),
-            description="Test scripts: the tokenizer's detector and the regex probe log group",
+            description="Tests and evaluations: the detector, the regex probe log group, the model",
         )
         # make eval-detector calls the detector as the tokenizer does; the action has no
         # resource (ADR 0010).
