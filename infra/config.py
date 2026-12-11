@@ -5,6 +5,8 @@ import json
 from piitoken.identifiers import DEFAULT_CONFIG
 
 REQUIRED_GROUP = "adjusters"
+# The only MCP version the tools gateway accepts (docs/adr/0009).
+MCP_PROTOCOL_VERSION = "2026-07-28"
 # The model the agent uses; how it is reached depends on the Region
 # (scripts/model_route.py).
 MODEL = "amazon.nova-micro-v1:0"

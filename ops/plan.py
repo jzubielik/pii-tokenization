@@ -60,6 +60,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "verify-kms-deny",
     "verify-span-values",
     "probe-patterns",
+    "probe-mcp-protocol",
     "observability",
     "whoami",
     "model-route",
@@ -387,6 +388,7 @@ AWS = {
     ),
     "refresh-login": Aws("env", refresh=("USER",)),
     "probe-patterns": Aws("env", tuple(_module("probe_patterns")), writable=("results",)),
+    "probe-mcp-protocol": Aws("env", tuple(_module("probe_mcp_protocol")), writable=("results",)),
     "verify-client-id": Aws(
         "env",
         tuple(_module("verify_client_id")),

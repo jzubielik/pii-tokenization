@@ -479,6 +479,21 @@ def test_an_envelope_with_a_part_that_is_not_expected_is_withheld(handler, resul
     assert returned_result(handler(result_response(result), CONTEXT)) == WITHHELD_RESULT
 
 
+def test_a_final_result_of_mcp_2026_07_28_is_tokenized_and_keeps_its_type(handler):
+    # The tools gateway's answer to tools/call on 2026-07-28, measured: no _meta.
+    result = {"isError": False, **text_result(json.dumps(CLAIM)), "resultType": "complete"}
+    out = returned_result(handler(result_response(result), CONTEXT))
+    assert out["resultType"] == "complete"
+    assert json.loads(out["content"][0]["text"])["claimantName"].startswith("NAME_")
+    assert not [v for v in PLAIN if v in json.dumps(out)]
+
+
+@pytest.mark.parametrize("result_type", ["input_required", "task", None, 1])
+def test_a_result_that_is_not_final_is_withheld(handler, result_type):
+    result = {**text_result(json.dumps(CLAIM)), "resultType": result_type}
+    assert returned_result(handler(result_response(result), CONTEXT)) == WITHHELD_RESULT
+
+
 def test_structured_content_is_tokenized_like_the_text(handler):
     result = {**text_result(json.dumps(CLAIM)), "structuredContent": CLAIM, "isError": False}
     out = returned_result(handler(result_response(result), CONTEXT))

@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -108,3 +109,10 @@ def test_every_argument_that_accepts_tokens_is_an_argument_of_a_tool():
     kinds = set(ids.fields.values()) | set(ids.guardrail_types) | {p.name for p in ids.patterns}
     assert set(ids.argument_kinds) <= arguments
     assert {kind for accepted in ids.argument_kinds.values() for kind in accepted} <= kinds
+
+
+def test_no_tool_argument_is_copied_into_a_request_header():
+    """On MCP 2026-07-28 a client copies an argument annotated with x-mcp-header into an HTTP
+    header of the tools/call; the request interceptor restores tokens in the body only, and
+    receives the headers as they are."""
+    assert "x-mcp-header" not in json.dumps(TOOL_SCHEMAS)

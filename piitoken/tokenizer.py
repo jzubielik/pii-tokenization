@@ -9,7 +9,10 @@ from piitoken.vault import TOKEN, Vault, normalize, set_apart, token_kind
 
 # The parts of an MCP tools/call answer (measured on the gateway): anything else stops the answer.
 ANSWER = {"jsonrpc", "id", "result", "error"}
-RESULT = {"content", "isError", "structuredContent"}
+RESULT = {"content", "isError", "structuredContent", "resultType"}
+# MCP 2026-07-28 types every result; a final one is the only kind a Lambda target answers with
+# (input_required and task come from MCP server targets).
+FINAL = "complete"
 BLOCK = {"type", "text"}
 ERROR = {"code", "message"}
 # The gateway's messages for arguments that do not fit a tool's input schema (measured). An
@@ -152,6 +155,8 @@ class Tokenizer:
     def _result(self, result: Any, fields: set[str], call: _Call) -> dict:
         if not isinstance(result, dict) or not set(result) <= RESULT:
             raise ValueError("unexpected result")
+        if result.get("resultType", FINAL) != FINAL:
+            raise ValueError("result not final")
         failed = result.get("isError") is True
         blocks = result.get("content", [])
         if not isinstance(blocks, list):

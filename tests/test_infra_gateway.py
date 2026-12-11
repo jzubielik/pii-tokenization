@@ -41,11 +41,25 @@ def logical(t: Template, kind: str, name: str) -> str:
     return found
 
 
-def test_two_gateways_without_protocol_type_on_one_policy_engine(t):
+def test_the_entry_gateway_has_no_protocol_type(t):
+    """A gateway with a Runtime target must have no protocol type."""
+    props = gateways(t)["Entry"]["Properties"]
+    assert "ProtocolType" not in props
+    assert "ProtocolConfiguration" not in props
+
+
+def test_the_tools_gateway_accepts_only_mcp_2026_07_28(t):
+    """Without a protocol configuration the gateway speaks only the handshake versions, and
+    the agent's client probes server/discover first: HTTP 400 on every connection."""
+    props = gateways(t)["Tools"]["Properties"]
+    assert props["ProtocolType"] == "MCP"
+    assert props["ProtocolConfiguration"] == {"Mcp": {"SupportedVersions": ["2026-07-28"]}}
+
+
+def test_two_gateways_on_one_policy_engine(t):
     (engine,) = resources(t, "AWS::BedrockAgentCore::PolicyEngine")
     for gateway in gateways(t).values():
         props = gateway["Properties"]
-        assert "ProtocolType" not in props
         assert props["AuthorizerType"] == "CUSTOM_JWT"
         assert props["PolicyEngineConfiguration"] == {
             "Arn": {"Fn::GetAtt": [engine, "PolicyEngineArn"]},

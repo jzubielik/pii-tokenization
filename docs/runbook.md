@@ -54,7 +54,7 @@ on the command line overrides the selection.
 | `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy` |
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
 | `RESTORE_PROFILE_<account>` | `restore` |
-| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `verify-role-separation`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `whoami`, `model-route` |
+| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `verify-role-separation`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `probe-mcp-protocol`, `whoami`, `model-route` |
 | `PROFILE=<profile>` of the person who erases | `erase`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS_<account>` names it |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
@@ -423,6 +423,13 @@ is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
 | 8 | `make verify-key ENV=<env>` | Only the tokenizer, and the eraser for `make erase`, perform `GenerateMac` with the HMAC key. |
 | 9 | `make verify-kms-deny ENV=<env>` | The Runtime role cannot use the project key or the Memory key outside the services it calls through (IAM policy simulator). |
 | 10 | `make verify-span-values ENV=<env>` | Spans are masked. Performs up to three paid model invocations; execute last. |
+
+`make probe-mcp-protocol ENV=<env>` records the answers of a gateway on the project's MCP version
+(2026-07-28) without interceptors: the parts of a `tools/call` result are the ones the tokenizer
+passes on ([ADR 0009](adr/0009-mcp-2026-07-28-on-the-tools-gateway.md)). It creates a temporary
+role, gateway and target named `pii-token-<env>-mcp-probe` and deletes them, also when a step
+fails; answers in `results/mcp-protocol-probe.json`. Execute it again after a change of the MCP
+version or of the `mcp` client.
 
 Checks 4 and 5 deploy rule variants of the Gateway stack and restore the production variant on
 completion. Each check writes a file in `results/` (counts, statuses and the texts of the

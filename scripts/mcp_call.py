@@ -8,7 +8,7 @@
   TOOL   <target>___<tool>; ARGS (JSON) are its arguments, required except for
          Claims___get_claim and Policies___find_by_national_id, which have sample arguments
 
-MCP over HTTP: initialize, then tools/call with the session id. Prints the HTTP status, the
+MCP 2026-07-28 over HTTP: one tools/call, no initialize. Prints the HTTP status, the
 claims of the token sent (never the token) and the answer. A refusal or a 401 is a result,
 not an error: the exit code is 0 whenever the gateway answered.
 """
@@ -24,6 +24,7 @@ from pathlib import Path
 
 import boto3
 
+from infra.config import MCP_PROTOCOL_VERSION
 from infra.naming import validate_env
 from scripts.exchange import claims, exchanged_token, https_only
 
@@ -70,14 +71,18 @@ def parse(text: str):
 
 
 def call_tool(url: str, token: str | None, tool: str, arguments: dict) -> dict:
-    init = post(url, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": "2025-03-26", "capabilities": {},
-        "clientInfo": {"name": "pii-token-mcp", "version": "0"}}})  # fmt: skip
-    if init["status"] != 200:
-        return {"step": "initialize", **init}
-    headers = {"Mcp-Session-Id": init["session"]} if init["session"] else {}
-    body = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": tool, "arguments": arguments}}  # fmt: skip
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+        "io.modelcontextprotocol/clientInfo": {"name": "pii-token-mcp", "version": "0"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    headers = {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Mcp-Method": "tools/call",
+        "Mcp-Name": tool,
+    }
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments, "_meta": meta}}  # fmt: skip
     return {"step": "tools/call", **post(url, token, body, headers)}
 
 

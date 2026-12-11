@@ -8,7 +8,7 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from constructs import Construct
 
-from infra.config import REQUIRED_GROUP
+from infra.config import MCP_PROTOCOL_VERSION, REQUIRED_GROUP
 from infra.naming import Names
 from infra.retention import DEFAULTS, Retention
 from infra.stacks.encryption import kms_via
@@ -65,7 +65,8 @@ class Gateway:
 
 
 class GatewayStack(Stack):
-    """The two gateways, without a protocol type, and the policy engine that decides for both.
+    """The two gateways and the policy engine that decides for both. The entry gateway has no
+    protocol type (Runtime target); the tools gateway accepts MCP 2026-07-28 only.
 
     - Entry gateway: the user's only way in, in front of the Agent target and its rule
       (PiiTokenAgent). It accepts the user's token only.
@@ -123,6 +124,7 @@ class GatewayStack(Stack):
             request=restorer,
             response=tokenizer,
             invokes=[tokenizer, restorer, tools],
+            mcp_versions=[MCP_PROTOCOL_VERSION],
         )
         tools_gateway = self.tools.resource
 
@@ -197,9 +199,11 @@ class GatewayStack(Stack):
         request: lambda_.IFunction,
         response: lambda_.IFunction,
         invokes: list[lambda_.IFunction],
+        mcp_versions: list[str] | None = None,
     ) -> Gateway:
         """A gateway with its own role, authorizer and interceptor functions; kind is Entry or
-        Tools."""
+        Tools. mcp_versions: the MCP protocol versions it accepts; None for a gateway with a
+        Runtime target, which must have no protocol type."""
         arns = self.format_arn(
             service="bedrock-agentcore",
             resource=f"gateway/{name}-*",
@@ -256,6 +260,16 @@ class GatewayStack(Stack):
 
         # L1: the Gateway construct always sets the MCP protocol with semantic search, and a
         # gateway with a Runtime target must have no protocol type.
+        protocol = (
+            {
+                "protocol_type": "MCP",
+                "protocol_configuration": G.GatewayProtocolConfigurationProperty(
+                    mcp=G.MCPGatewayConfigurationProperty(supported_versions=mcp_versions)
+                ),
+            }
+            if mcp_versions
+            else {}
+        )
         gateway = G(
             self,
             f"{kind}Gateway",
@@ -289,6 +303,7 @@ class GatewayStack(Stack):
             policy_engine_configuration=G.GatewayPolicyEngineConfigurationProperty(
                 arn=self.engine.attr_policy_engine_arn, mode="ENFORCE"
             ),
+            **protocol,
         )
         gateway.apply_removal_policy(RemovalPolicy.DESTROY)
         gateway.node.add_dependency(engine_access)
