@@ -1,0 +1,215 @@
+{
+  "probe": "mcp-protocol-probe",
+  "time": "2026-12-11T15:36:15+00:00",
+  "region": "us-east-2",
+  "version": "2026-07-28",
+  "calls": [
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "server/discover",
+        "params": {
+          "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+              "name": "pii-token-mcp-probe",
+              "version": "0"
+            },
+            "io.modelcontextprotocol/clientCapabilities": {}
+          }
+        }
+      },
+      "requestHeaders": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "server/discover"
+      },
+      "status": 200,
+      "responseBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":{\"tools\":{\"listChanged\":false},\"prompts\":{\"listChanged\":false},\"resources\":{\"listChanged\":false},\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}},\"serverInfo\":{\"version\":\"1.0.0\",\"name\":\"pii-token-prod-mcp-probe\"},\"ttlMs\":0,\"cacheScope\":\"private\",\"resultType\":\"complete\"}}"
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": {
+          "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+              "name": "pii-token-mcp-probe",
+              "version": "0"
+            },
+            "io.modelcontextprotocol/clientCapabilities": {}
+          }
+        }
+      },
+      "requestHeaders": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "tools/list"
+      },
+      "status": 200,
+      "responseBody": "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"inputSchema\":{\"type\":\"object\",\"properties\":{\"claimId\":{\"description\":\"e.g. CLM-1001\",\"type\":\"string\"}},\"required\":[\"claimId\"]},\"name\":\"Claims___get_claim\",\"description\":\"Get an insurance claim file by its identifier.\"}],\"resultType\":\"complete\",\"ttlMs\":0,\"cacheScope\":\"private\"}}"
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "Claims___get_claim",
+          "arguments": {
+            "claimId": "CLM-1001"
+          },
+          "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+              "name": "pii-token-mcp-probe",
+              "version": "0"
+            },
+            "io.modelcontextprotocol/clientCapabilities": {}
+          }
+        }
+      },
+      "requestHeaders": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "tools/call",
+        "Mcp-Name": "Claims___get_claim"
+      },
+      "status": 200,
+      "responseBody": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":\"{\\\"claimId\\\":\\\"CLM-1001\\\",\\\"policyId\\\":\\\"POL-77\\\",\\\"claimantName\\\":\\\"Jane Doe\\\",\\\"claimantAddress\\\":\\\"12 Example Street, Springfield\\\",\\\"description\\\":\\\"Warehouse flooding. Claimant gave ID 12345678903 and phone 12025550143.\\\",\\\"deductible\\\":500}\"}],\"resultType\":\"complete\"}}"
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": {
+          "name": "Claims___get_claim",
+          "arguments": {
+            "claimId": "CLM-0000"
+          },
+          "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {
+              "name": "pii-token-mcp-probe",
+              "version": "0"
+            },
+            "io.modelcontextprotocol/clientCapabilities": {}
+          }
+        }
+      },
+      "requestHeaders": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "tools/call",
+        "Mcp-Name": "Claims___get_claim"
+      },
+      "status": 200,
+      "responseBody": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":\"{\\\"error\\\":\\\"claim not found\\\"}\"}],\"resultType\":\"complete\"}}"
+    },
+    {
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-03-26",
+          "capabilities": {},
+          "clientInfo": {
+            "name": "pii-token-mcp-probe",
+            "version": "0"
+          }
+        }
+      },
+      "requestHeaders": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26"
+      },
+      "status": 200,
+      "responseBody": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"protocolVersion\":\"2026-07-28\",\"capabilities\":{\"tools\":{\"listChanged\":false},\"prompts\":{\"listChanged\":false},\"resources\":{\"listChanged\":false},\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}},\"serverInfo\":{\"version\":\"1.0.0\",\"name\":\"pii-token-prod-mcp-probe\"}}}"
+    }
+  ],
+  "gateway": "READY",
+  "protocolConfiguration": {
+    "mcp": {
+      "supportedVersions": [
+        "2026-07-28"
+      ]
+    }
+  },
+  "target": "READY",
+  "summary": [
+    {
+      "method": "server/discover",
+      "status": 200,
+      "resultParts": [
+        "cacheScope",
+        "capabilities",
+        "resultType",
+        "serverInfo",
+        "supportedVersions",
+        "ttlMs"
+      ],
+      "resultType": "complete",
+      "protocolVersion": null,
+      "error": null
+    },
+    {
+      "method": "tools/list",
+      "status": 200,
+      "resultParts": [
+        "cacheScope",
+        "resultType",
+        "tools",
+        "ttlMs"
+      ],
+      "resultType": "complete",
+      "protocolVersion": null,
+      "error": null
+    },
+    {
+      "method": "tools/call",
+      "status": 200,
+      "resultParts": [
+        "content",
+        "isError",
+        "resultType"
+      ],
+      "resultType": "complete",
+      "protocolVersion": null,
+      "error": null
+    },
+    {
+      "method": "tools/call",
+      "status": 200,
+      "resultParts": [
+        "content",
+        "isError",
+        "resultType"
+      ],
+      "resultType": "complete",
+      "protocolVersion": null,
+      "error": null
+    },
+    {
+      "method": "initialize",
+      "status": 200,
+      "resultParts": [
+        "capabilities",
+        "protocolVersion",
+        "serverInfo"
+      ],
+      "resultType": null,
+      "protocolVersion": "2026-07-28",
+      "error": null
+    }
+  ]
+}

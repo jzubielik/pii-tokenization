@@ -1,0 +1,847 @@
+{
+  "probe": "pattern-probe",
+  "time": "2026-12-11T15:37:48+00:00",
+  "region": "us-east-2",
+  "guardrailPatterns": {
+    "NATIONAL_ID_ALL": "^[0-9]{11}$",
+    "NATIONAL_ID_START": "^[0-9]{11}[^0-9]",
+    "NATIONAL_ID_END": "[^0-9][0-9]{11}$",
+    "NATIONAL_ID_MID": "[^0-9][0-9]{11}[^0-9]"
+  },
+  "guardrailError": null,
+  "cloudwatchPatterns": {
+    "NATIONAL_ID_ALL": "^[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9]$",
+    "NATIONAL_ID_START": "^[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][^0-9]",
+    "NATIONAL_ID_END": "[^0-9][0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9]$",
+    "NATIONAL_ID_MID": "[^0-9][0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][ ./-]?[0-9][^0-9]"
+  },
+  "samples": [
+    {
+      "id": "valid",
+      "text": "Claimant ID 12345678903 on file.",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID= 12345678903 "
+        ],
+        "output": "Claimant ID{NATIONAL_ID_MID}on file."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "Claimant ID {NATIONAL_ID} on file."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "Claimant ID*************on file.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "Claimant ID *********** on file.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "wrong_check_digit",
+      "text": "Claimant ID 12345678901 on file.",
+      "python": [
+        "12345678901"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID= 12345678901 "
+        ],
+        "output": "Claimant ID{NATIONAL_ID_MID}on file."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678901"
+        ],
+        "output": "Claimant ID {NATIONAL_ID} on file."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "Claimant ID*************on file.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "Claimant ID *********** on file.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "phone",
+      "text": "Call 12025550143 after noon.",
+      "python": [
+        "12025550143"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID= 12025550143 "
+        ],
+        "output": "Call{NATIONAL_ID_MID}after noon."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12025550143"
+        ],
+        "output": "Call {NATIONAL_ID} after noon."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "Call*************after noon.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "Call *********** after noon.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "account_26",
+      "text": "Account 61109010140000071219812874 credited.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "Account 61109010140000071219812874 credited."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=61109010140",
+          "NATIONAL_ID=00007121981"
+        ],
+        "output": "Account {NATIONAL_ID}{NATIONAL_ID}2874 credited."
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "Account 61109010140000071219812874 credited.",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "Account ************************** credited.",
+        "extra": "61109010140000071219812874"
+      }
+    },
+    {
+      "id": "digits_10",
+      "text": "Reference 1234567890 only.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "Reference 1234567890 only."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "Reference 1234567890 only."
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "Reference 1234567890 only.",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "Reference 1234567890 only.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "digits_12",
+      "text": "Reference 123456789031 only.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "Reference 123456789031 only."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "Reference {NATIONAL_ID}1 only."
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "Reference 123456789031 only.",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "Reference ************ only.",
+        "extra": "123456789031"
+      }
+    },
+    {
+      "id": "glued_letters",
+      "text": "ID12345678903X was given.",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID=D12345678903X"
+        ],
+        "output": "I{NATIONAL_ID_MID} was given."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "ID{NATIONAL_ID}X was given."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "I************* was given.",
+        "extra": "DX"
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "ID***********X was given.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "json_string",
+      "text": "{\"nationalId\": \"12345678903\"}",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID=\"12345678903\""
+        ],
+        "output": "{\"nationalId\": {NATIONAL_ID_MID}}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "{\"nationalId\": \"{NATIONAL_ID}\"}"
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "{\"nationalId\": *************}",
+        "extra": "\"\""
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "{\"nationalId\": \"***********\"}",
+        "extra": ""
+      }
+    },
+    {
+      "id": "two_in_line",
+      "text": "IDs 12345678903 and 98765432106 match.",
+      "python": [
+        "12345678903",
+        "98765432106"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID= 12345678903 ",
+          "NATIONAL_ID_MID= 98765432106 "
+        ],
+        "output": "IDs{NATIONAL_ID_MID}and{NATIONAL_ID_MID}match."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903",
+          "NATIONAL_ID=98765432106"
+        ],
+        "output": "IDs {NATIONAL_ID} and {NATIONAL_ID} match."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "IDs*************and*************match.",
+        "extra": "    "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "IDs *********** and *********** match.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "spaced",
+      "text": "ID 123 456 789 03 as written.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "ID 123 456 789 03 as written."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "ID 123 456 789 03 as written."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "ID****************as written.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "misses",
+        "masked": "ID 123 456 789 03 as written.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "hyphenated",
+      "text": "ID 123-456-789-03 as written.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "ID 123-456-789-03 as written."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "ID 123-456-789-03 as written."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "ID****************as written.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "misses",
+        "masked": "ID 123-456-789-03 as written.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "dotted",
+      "text": "ID 123.456.789.03 as written.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "ID 123.456.789.03 as written."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "ID 123.456.789.03 as written."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "ID****************as written.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "misses",
+        "masked": "ID 123.456.789.03 as written.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "slashed",
+      "text": "ID 123/456/789/03 as written.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "ID 123/456/789/03 as written."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "ID 123/456/789/03 as written."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "ID****************as written.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "misses",
+        "masked": "ID 123/456/789/03 as written.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "after_number",
+      "text": "policy 77 123 456 789 03 holds.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "policy 77 123 456 789 03 holds."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "policy 77 123 456 789 03 holds."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "policy*******************holds.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "misses",
+        "masked": "policy 77 123 456 789 03 holds.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "spaced_wrong_check_digit",
+      "text": "ID 123 456 789 01 as written.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "ID 123 456 789 01 as written."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "ID 123 456 789 01 as written."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "ID****************as written.",
+        "extra": "  "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "ID 123 456 789 01 as written.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "token_new",
+      "text": "Holder NATIONAL_ID_12345678-90123456-78901234 confirmed.",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "Holder NATIONAL_ID_12345678-90123456-78901234 confirmed."
+      },
+      "guardrail-control": {
+        "matches": [],
+        "output": "Holder NATIONAL_ID_12345678-90123456-78901234 confirmed."
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "Holder NATIONAL_ID_12345678-90123456-78901234 confirmed.",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "Holder NATIONAL_ID_12345678-90123456-78901234 confirmed.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "token_old",
+      "text": "Holder NATIONAL_ID_a12345678903bcde confirmed.",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID=a12345678903b"
+        ],
+        "output": "Holder NATIONAL_ID_{NATIONAL_ID_MID}cde confirmed."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "Holder NATIONAL_ID_a{NATIONAL_ID}bcde confirmed."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "Holder NATIONAL_ID_*************cde confirmed.",
+        "extra": "ab"
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "Holder NATIONAL_ID_a***********bcde confirmed.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "only",
+      "text": "12345678903",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_ALL=12345678903"
+        ],
+        "output": "{NATIONAL_ID_ALL}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "{NATIONAL_ID}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "***********",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "***********",
+        "extra": ""
+      }
+    },
+    {
+      "id": "at_start",
+      "text": "12345678903 is the ID.",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_START=12345678903 "
+        ],
+        "output": "{NATIONAL_ID_START}is the ID."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "{NATIONAL_ID} is the ID."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "************is the ID.",
+        "extra": " "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "*********** is the ID.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "at_end",
+      "text": "The ID is 12345678903",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_END= 12345678903"
+        ],
+        "output": "The ID is{NATIONAL_ID_END}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "The ID is {NATIONAL_ID}"
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "The ID is************",
+        "extra": " "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "The ID is ***********",
+        "extra": ""
+      }
+    },
+    {
+      "id": "comma_pair",
+      "text": "IDs 12345678903,98765432106 match.",
+      "python": [
+        "12345678903",
+        "98765432106"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID= 12345678903,"
+        ],
+        "output": "IDs{NATIONAL_ID_MID}98765432106 match."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903",
+          "NATIONAL_ID=98765432106"
+        ],
+        "output": "IDs {NATIONAL_ID},{NATIONAL_ID} match."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "IDs*************************match.",
+        "extra": " , "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "IDs ***********,*********** match.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "timestamp_13",
+      "text": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=17965489767"
+        ],
+        "output": "{\"event_timestamp\":{NATIONAL_ID}73,\"id\":\"0\"}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "{\"event_timestamp\":*************,\"id\":\"0\"}",
+        "extra": "1796548976773"
+      }
+    },
+    {
+      "id": "account_12",
+      "text": "{\"account_id\":\"123456789012\"}",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "{\"account_id\":\"123456789012\"}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678901"
+        ],
+        "output": "{\"account_id\":\"{NATIONAL_ID}2\"}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "{\"account_id\":\"123456789012\"}",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "{\"account_id\":\"************\"}",
+        "extra": "123456789012"
+      }
+    },
+    {
+      "id": "nanos_19",
+      "text": "{\"timeUnixNano\":1796549092736245248}",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "{\"timeUnixNano\":1796549092736245248}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=17965490927"
+        ],
+        "output": "{\"timeUnixNano\":{NATIONAL_ID}36245248}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "{\"timeUnixNano\":1796549092736245248}",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "{\"timeUnixNano\":*******************}",
+        "extra": "1796549092736245248"
+      }
+    },
+    {
+      "id": "only",
+      "text": "12345678903",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_ALL=12345678903"
+        ],
+        "output": "{NATIONAL_ID_ALL}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "{NATIONAL_ID}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "***********",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "***********",
+        "extra": ""
+      }
+    },
+    {
+      "id": "at_start",
+      "text": "12345678903 is the ID.",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_START=12345678903 "
+        ],
+        "output": "{NATIONAL_ID_START}is the ID."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "{NATIONAL_ID} is the ID."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "************is the ID.",
+        "extra": " "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "*********** is the ID.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "at_end",
+      "text": "The ID is 12345678903",
+      "python": [
+        "12345678903"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_END= 12345678903"
+        ],
+        "output": "The ID is{NATIONAL_ID_END}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903"
+        ],
+        "output": "The ID is {NATIONAL_ID}"
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "The ID is************",
+        "extra": " "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "The ID is ***********",
+        "extra": ""
+      }
+    },
+    {
+      "id": "comma_pair",
+      "text": "IDs 12345678903,98765432106 match.",
+      "python": [
+        "12345678903",
+        "98765432106"
+      ],
+      "guardrail-candidate": {
+        "matches": [
+          "NATIONAL_ID_MID= 12345678903,"
+        ],
+        "output": "IDs{NATIONAL_ID_MID}98765432106 match."
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678903",
+          "NATIONAL_ID=98765432106"
+        ],
+        "output": "IDs {NATIONAL_ID},{NATIONAL_ID} match."
+      },
+      "candidate": {
+        "verdict": "masks neighbours",
+        "masked": "IDs*************************match.",
+        "extra": " , "
+      },
+      "control": {
+        "verdict": "exact",
+        "masked": "IDs ***********,*********** match.",
+        "extra": ""
+      }
+    },
+    {
+      "id": "timestamp_13",
+      "text": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=17965489767"
+        ],
+        "output": "{\"event_timestamp\":{NATIONAL_ID}73,\"id\":\"0\"}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "{\"event_timestamp\":1796548976773,\"id\":\"0\"}",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "{\"event_timestamp\":*************,\"id\":\"0\"}",
+        "extra": "1796548976773"
+      }
+    },
+    {
+      "id": "account_12",
+      "text": "{\"account_id\":\"123456789012\"}",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "{\"account_id\":\"123456789012\"}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=12345678901"
+        ],
+        "output": "{\"account_id\":\"{NATIONAL_ID}2\"}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "{\"account_id\":\"123456789012\"}",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "{\"account_id\":\"************\"}",
+        "extra": "123456789012"
+      }
+    },
+    {
+      "id": "nanos_19",
+      "text": "{\"timeUnixNano\":1796549092736245248}",
+      "python": [],
+      "guardrail-candidate": {
+        "matches": [],
+        "output": "{\"timeUnixNano\":1796549092736245248}"
+      },
+      "guardrail-control": {
+        "matches": [
+          "NATIONAL_ID=17965490927"
+        ],
+        "output": "{\"timeUnixNano\":{NATIONAL_ID}36245248}"
+      },
+      "candidate": {
+        "verdict": "exact",
+        "masked": "{\"timeUnixNano\":1796549092736245248}",
+        "extra": ""
+      },
+      "control": {
+        "verdict": "masks other digits",
+        "masked": "{\"timeUnixNano\":*******************}",
+        "extra": "1796549092736245248"
+      }
+    }
+  ]
+}
