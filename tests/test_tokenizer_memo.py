@@ -1,9 +1,10 @@
 """A value repeated within one question or one tool result is tokenized once (ADR 0008)."""
 
 import json
+import re
 
 from piitoken.identifiers import Identifiers
-from piitoken.tokenizer import Tokenizer
+from piitoken.tokenizer import Finding, Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
 
 
@@ -17,8 +18,8 @@ class CountingVault(Vault):
         return super().tokenize(kind, value)
 
 
-def tokenizer(vault: Vault, find_pii=lambda text: (text, [])) -> Tokenizer:
-    return Tokenizer(Identifiers.load(), vault, lambda text: text, find_pii)
+def tokenizer(vault: Vault, find_pii=lambda text: []) -> Tokenizer:
+    return Tokenizer(Identifiers.load(), vault, find_pii)
 
 
 def test_a_value_repeated_in_one_result_is_tokenized_once():
@@ -44,7 +45,10 @@ def test_a_value_repeated_in_one_tool_result_is_tokenized_once():
 def test_a_value_repeated_in_one_question_is_tokenized_once():
     vault = CountingVault()
     question = "Is Jane Doe the holder? Ask Jane Doe."
-    find = lambda text: (text.replace("Jane Doe", "{NAME}"), [("NAME", "Jane Doe")] * 2)  # noqa: E731
+
+    def find(text):
+        return [Finding("NAME", m.start(), m.end()) for m in re.finditer("Jane Doe", text)]
+
     text, replacements = tokenizer(vault, find).tokenize_question(question)
     assert vault.calls == [("NAME", "Jane Doe")]
     assert "Jane Doe" not in text

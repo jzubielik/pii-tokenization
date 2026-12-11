@@ -1,7 +1,7 @@
-import functools
 import json
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from piitoken.identifiers import Identifiers
@@ -87,8 +87,19 @@ class ArgumentsRefused(ValueError):
 
 
 class PromptAttack(ValueError):
-    """The guardrail's prompt attack filter detected an instruction in a text: a question is
-    refused, a tool result is withheld whole (docs/threat-model.md)."""
+    """The detector found an instruction in a text: a question is refused, a tool result is
+    withheld whole (ADR 0005, docs/threat-model.md)."""
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One personal data value the detector found: its kind, its place in the text it was
+    given (begin inclusive, end exclusive, in characters), and the detector's confidence."""
+
+    kind: str
+    begin: int
+    end: int
+    score: float = 0.0
 
 
 class _Call:
@@ -108,22 +119,24 @@ class Tokenizer:
 
     A tool's data is JSON. Every field in it is on one of three lists (identifiers.json): a
     field with a kind becomes a token of that kind, with everything below it; a free-text field
-    goes through the guardrail, with everything below it that has no kind of its own; a plain
+    goes through the detector, with everything below it that has no kind of its own; a plain
     field passes. A field on no list stops the result, and so does a text or a number that is
     under no field at all: neither is known to hold no personal data. Strings that hold JSON
     are parsed and walked by the same rules.
+
+    find_pii is the detector: the personal data findings of a text, with their places. It
+    raises PromptAttack for an instruction, and any other exception when the text cannot be
+    shown to be assessed.
     """
 
     def __init__(
         self,
         identifiers: Identifiers,
         vault: Vault,
-        mask_free_text: Callable[[str], str],
-        find_pii: Callable[[str], tuple[str, list[tuple[str, str]]]] = lambda text: (text, []),
+        find_pii: Callable[[str], list[Finding]] = lambda text: [],
     ) -> None:
         self.identifiers = identifiers
         self.vault = vault
-        self.mask_free_text = mask_free_text
         self.find_pii = find_pii
 
     def tokenize(self, node: Any) -> tuple[Any, int]:
@@ -184,17 +197,13 @@ class Tokenizer:
         return {"type": "text", "text": self._dump(data, None, call)}
 
     def tokenize_question(self, text: str) -> tuple[str, int]:
-        """A user's question: valid identifiers, then every place the guardrail masked, become
-        tokens, so the answer can carry the values back. find_pii gives the masked text and the
-        detections (kind, text); the places come from the masked text laid over the question,
-        because a detection is a text and the same letters can stand elsewhere. What reaches the
-        agent is the masked text with tokens for its markers. A masked text that cannot be laid
-        over the question stops it."""
+        """A user's question: valid identifiers, then every place of personal data the detector
+        found, become tokens, so the answer can carry the values back. The places come from the
+        findings' offsets (_places); findings that cannot be placed stop the question."""
         call = _Call()
         substitute = self._substitute(call)
         source = self.identifiers.replace(text, substitute, mask_invalid=False)
-        masked, found = self.find_pii(source)
-        spans = _masked_spans(source, masked, found)
+        spans = self._places(source)
         text, done = "", 0
         for i, (start, end, kind) in enumerate(spans):
             text += source[done:start]
@@ -301,7 +310,7 @@ class Tokenizer:
         """A number is its digits: below a tokenized field a token of them, elsewhere what the
         identifier patterns make of a whole number, a token or the marker of a failed check
         digit (12345678903.0 is the whole number 12345678903). Other numbers, and every number
-        with a fraction, pass as numbers. The guardrail is not asked about a number in free
+        with a fraction, pass as numbers. The detector is not asked about a number in free
         text: it judges text by its context, and a number has none."""
         digits = json.dumps(number)
         if rule not in ("plain", "free"):
@@ -317,12 +326,21 @@ class Tokenizer:
         return json.dumps(self._data(data, rule, call), ensure_ascii=False)
 
     def _free(self, text: str, call: _Call) -> str:
-        # Valid identifiers become tokens before the guardrail sees the text; the guardrail then
-        # masks the rest (a phone number keeps its {PHONE} marker), and the second pass masks
-        # any identifier-shaped run the guardrail left.
+        # Valid identifiers become tokens before the detector sees the text; each place it finds
+        # becomes the marker of its kind ({PHONE}), not a token: free text of a tool carries no
+        # value the agent passes back. The second pass masks any identifier-shaped run left.
         substitute = self._substitute(call)
         text = self.identifiers.replace(text, substitute, mask_invalid=False)
-        return self.identifiers.replace(self.mask_free_text(text), substitute)
+        masked, done = "", 0
+        for start, end, kind in self._places(text):
+            masked += text[done:start] + f"{{{kind}}}"
+            done = end
+        return self.identifiers.replace(masked + text[done:], substitute)
+
+    def _places(self, text: str) -> list[tuple[int, int, str]]:
+        if not text.strip():
+            return []
+        return _places(text, self.find_pii(text), self.identifiers.guardrail_types)
 
     def _detokenize_text(self, text: str, count: list[int]) -> str:
         count[0] += len(TOKEN.findall(text))
@@ -341,115 +359,37 @@ class Tokenizer:
         return node
 
 
-def _masked_spans(
-    source: str, masked: str, found: list[tuple[str, str]]
-) -> list[tuple[int, int, str]]:
-    """The places in source the guardrail masked, as (start, end, kind) in order. masked is
-    source with each masked place replaced by {KIND}; the text between markers must be source's
-    own, character for character, or ValueError. Only the kinds detected count as markers, so a
-    marker the user typed stays text. A place holds a detection of its kind or more (the guardrail
-    can mask overlapping detections as one place); adjacent markers are split only where each part
-    is a detection of its kind. The text between two markers can also stand inside a place (a
-    space between two names), so every way of laying the masked text over source is tried, and
-    exactly one must fit. A place inside a token is left to the token, a place across a token's
-    edge is ValueError: a token is never rewritten."""
-    matches: dict[str, set[str]] = {}
-    for kind, match in found:
-        if not match.strip():
-            raise ValueError("a detection has no text")
-        matches.setdefault(kind, set()).add(match.strip())
-    if not matches:
-        if masked != source:
-            raise ValueError("the masked text is not the question")
-        return []
-    marker = re.compile("\\{(" + "|".join(map(re.escape, sorted(matches))) + ")\\}")
-    pieces = marker.split(masked)
-    texts, kinds = pieces[0::2], pieces[1::2]
-    if not source.startswith(texts[0]):
-        raise ValueError("the masked text is not the question")
-    # Adjacent markers form one group, followed by the text up to the next marker.
-    groups: list[tuple[list[str], str]] = []
-    run: list[str] = []
-    for i, kind in enumerate(kinds):
-        run.append(kind)
-        if texts[i + 1] or i + 1 == len(kinds):
-            groups.append((run, texts[i + 1]))
-            run = []
+def _places(text: str, findings: list[Finding], kinds: list[str]) -> list[tuple[int, int, str]]:
+    """The places of personal data in text, as (start, end, kind) in order (ADR 0010).
 
-    @functools.cache
-    def align(g: int, done: int) -> tuple[tuple[tuple[int, int, str], ...], ...]:
-        """The ways, up to two, of laying groups g onward over source[done:]."""
-        if g == len(groups):
-            return ((),) if done == len(source) else ()
-        group, after = groups[g]
-        if g + 1 == len(groups):
-            ends = [len(source) - len(after)] if source.endswith(after) else []
+    Findings that share a character are one place, transitively: one token covers them, so no
+    part of either is left in the clear and the vault holds the text the place covers. The
+    place's kind is that of its longest finding, then of the higher score, then the first in
+    kinds; the same findings always give the same place. A finding of a kind not in kinds, or
+    whose offsets delimit no part of text, is ValueError. A place inside a token is left to the
+    token; a place across a token's edge, or around a token, is ValueError: a token is never
+    rewritten."""
+    rank = {kind: i for i, kind in enumerate(kinds)}
+    for f in findings:
+        if f.kind not in rank or not 0 <= f.begin < f.end <= len(text):
+            raise ValueError("a finding delimits no part of the text")
+    groups: list[list[Finding]] = []
+    for f in sorted(findings, key=lambda f: (f.begin, f.end)):
+        if groups and f.begin < max(g.end for g in groups[-1]):
+            groups[-1].append(f)
         else:
-            ends, at = [], source.find(after, done + 1)
-            while at != -1:
-                ends.append(at)
-                at = source.find(after, at + 1)
-        ways: list[tuple[tuple[int, int, str], ...]] = []
-        for end in ends:
-            if end <= done:
-                continue
-            try:
-                here = tuple(_split_run(source, done, end, group, matches))
-            except ValueError:
-                continue
-            ways += [here + rest for rest in align(g + 1, end + len(after))]
-            if len(ways) > 1:
-                break
-        return tuple(ways[:2])
-
-    ways = align(0, len(texts[0]))
-    if len(ways) != 1:
-        raise ValueError("the masked text cannot be laid over the question in one way")
-    spans = ways[0]
-    places = [source[start:end] for start, end, _ in spans]
-    if any(not any(m in place for place in places) for ms in matches.values() for m in ms):
-        raise ValueError("a detection outside every masked place")
-    tokens = [m.span() for m in TOKEN.finditer(source)]
-    kept = []
-    for start, end, kind in spans:
+            groups.append([f])
+    tokens = [m.span() for m in TOKEN.finditer(text)]
+    places = []
+    for group in groups:
+        start, end = group[0].begin, max(f.end for f in group)
         if any(t_start <= start and end <= t_end for t_start, t_end in tokens):
             continue
         if any(start < t_end and t_start < end for t_start, t_end in tokens):
-            raise ValueError("a masked place crosses a token")
-        kept.append((start, end, kind))
-    return kept
-
-
-def _split_run(
-    source: str, start: int, end: int, run: list[str], matches: dict[str, set[str]]
-) -> list[tuple[int, int, str]]:
-    """The place source[start:end] under the adjacent markers run, as one span per marker."""
-
-    def stripped(a: int, b: int) -> tuple[int, int]:
-        text = source[a:b]
-        return a + len(text) - len(text.lstrip()), b - len(text) + len(text.rstrip())
-
-    if len(run) == 1:
-        a, b = stripped(start, end)
-        value = source[a:b]
-        if not any(m == value or m in value for m in matches[run[0]]):
-            raise ValueError("a masked place holds no detection of its kind")
-        return [(a, b, run[0])]
-
-    def splits(a: int, kinds: list[str]) -> list[list[tuple[int, int, str]]]:
-        if not kinds:
-            return [[]] if a == end else []
-        found = []
-        for b in range(a + 1, end + 1):
-            s, e = stripped(a, b)
-            if source[s:e] in matches[kinds[0]]:
-                found += [[(s, e, kinds[0]), *rest] for rest in splits(b, kinds[1:])]
-        return found
-
-    found = splits(start, run)
-    if len(found) != 1:
-        raise ValueError("adjacent masked places cannot be told apart")
-    return found[0]
+            raise ValueError("a place crosses a token")
+        lead = max(group, key=lambda f: (f.end - f.begin, f.score, -rank[f.kind]))
+        places.append((start, end, lead.kind))
+    return places
 
 
 def _parse_json(text: str) -> Any:

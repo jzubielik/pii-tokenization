@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
+from scripts.flow import local_guardrail
 from scripts.smoke_interceptor import (
     CLAIM,
     INVALID_PAIR,
@@ -26,9 +27,8 @@ def test_a_tool_result_goes_to_the_tokenizer_and_a_tool_call_to_the_restorer():
 
 def test_events_round_trip_through_the_local_handler():
     """The smoke events are the ones the local interceptor accepts."""
-    mask = lambda text: text.replace("12025550143", "{PHONE}")  # noqa: E731
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
-    handler = make_handler(Tokenizer(Identifiers.load(), vault, mask))
+    handler = make_handler(Tokenizer(Identifiers.load(), vault, local_guardrail))
     ctx = SimpleNamespace(aws_request_id="r")
     body = call(1, "Claims___get_claim", {"claimId": "CLM-1001"})
     result = {"content": [{"type": "text", "text": json.dumps(CLAIM)}]}
@@ -39,9 +39,9 @@ def test_events_round_trip_through_the_local_handler():
 
 
 def test_invalid_pair_both_masked_by_the_local_handler():
-    """Guardrail stand-in that masks nothing: the interceptor alone must mask both IDs."""
+    """A detector that finds nothing: the interceptor alone must mask both IDs."""
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
-    handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: text))
+    handler = make_handler(Tokenizer(Identifiers.load(), vault))
     body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})
     text = json.dumps({"description": f"IDs {INVALID_PAIR} on file."})
     result = {"content": [{"type": "text", "text": text}]}

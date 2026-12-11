@@ -23,7 +23,7 @@ from agent.scripted_model import ScriptedModel
 from infra.config import REQUIRED_GROUP
 from lambdas import interceptor, tools
 from piitoken.identifiers import Identifiers
-from piitoken.tokenizer import Tokenizer
+from piitoken.tokenizer import Finding, Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
 from scripts.caller import headers
 
@@ -170,8 +170,12 @@ def gateway_tools(gateway: LocalGateway) -> list[PythonAgentTool]:
     ]
 
 
-def local_guardrail(text: str) -> str:
-    return re.sub(r"(?<![0-9])[0-9]{11}(?![0-9])", "{PHONE}", text)
+def local_guardrail(text: str) -> list[Finding]:
+    """Stands in for InvokeGuardrailChecks: every run of eleven digits is a phone number."""
+    return [
+        Finding("PHONE", m.start(), m.end())
+        for m in re.finditer(r"(?<![0-9])[0-9]{11}(?![0-9])", text)
+    ]
 
 
 def _encode(document: dict) -> str:
@@ -186,21 +190,17 @@ def _reply(response: dict) -> tuple[int, dict]:
     return response["statusCode"], _decode(response["body"])
 
 
-def interceptors(
-    vault: Vault,
-    mask: Any = local_guardrail,
-    find: Any = lambda text: (text, []),
-) -> dict[str, Any]:
-    """The two functions on one vault: the restorer's without the MAC, as its role is. mask and
-    find stand in for the guardrail on a tool's free text and on the question."""
+def interceptors(vault: Vault, find: Any = local_guardrail) -> dict[str, Any]:
+    """The two functions on one vault: the restorer's without the MAC, as its role is. find
+    stands in for the detector on the question and on a tool's free text."""
     ids = Identifiers.load()
     restoring = Vault(interceptor.without_mac, vault.store)
     return {
         interceptor.TOKENIZE: interceptor.make_handler(
-            Tokenizer(ids, vault, mask, find), REQUIRED_GROUP, interceptor.TOKENIZE
+            Tokenizer(ids, vault, find), REQUIRED_GROUP, interceptor.TOKENIZE
         ),
         interceptor.RESTORE: interceptor.make_handler(
-            Tokenizer(ids, restoring, mask), REQUIRED_GROUP, interceptor.RESTORE
+            Tokenizer(ids, restoring), REQUIRED_GROUP, interceptor.RESTORE
         ),
     }
 

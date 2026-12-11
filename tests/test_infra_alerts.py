@@ -224,7 +224,7 @@ def interceptor_records(caplog) -> tuple[list[dict], list[str]]:
     def attack(text):
         raise PromptAttack("the guardrail detected a prompt attack")
 
-    attacked = make_handler(Tokenizer(Identifiers.load(), vault, guardrail, attack))
+    attacked = make_handler(Tokenizer(Identifiers.load(), vault, attack))
     token = vault.tokenize("NAME", "Jane Doe")
     answer = encode({"answer": f"{token} holds POL-77."})
     linked = encode({"answer": f"![x](https://example.com/?q={token})"})

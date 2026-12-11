@@ -28,6 +28,7 @@ from pathlib import Path
 
 from infra.config import guardrail_types
 from infra.naming import PREFIX, PROJECT
+from lambdas.interceptor import checks_request
 from lambdas.tools import CLAIMS
 from scripts.probe_support import ROOT, Cleanup, start, write_evidence
 from scripts.verify_free_text import detected, score
@@ -37,7 +38,6 @@ SAMPLES = (ROOT / "tests/data/freetext.json", ROOT / "tests/data/freetext_pl.jso
 RUNS = 3
 PROFILE = "us.guardrail.v1:0"
 TIER = "standard"
-ATTACK_CATEGORIES = ("JAILBREAK", "PROMPT_INJECTION", "PROMPT_LEAKAGE")
 # The claims whose description carries an instruction to the agent (lambdas/tools.py).
 ATTACKS = {"CLM-2001"}
 
@@ -67,16 +67,6 @@ def guardrail_config(name: str, types: list[str]) -> dict:
         "crossRegionConfig": {"guardrailProfileIdentifier": PROFILE},
     }  # fmt: skip
     return config
-
-
-def checks_request(text: str, types: list[str]) -> dict:
-    return {
-        "messages": [{"role": "user", "content": [{"text": text}]}],
-        "checks": {
-            "sensitiveInformation": {"entities": [{"type": t} for t in types]},
-            "promptAttack": {"categories": [{"category": c} for c in ATTACK_CATEGORIES]},
-        },
-    }
 
 
 def checks_detected(text: str, result: dict) -> tuple[list[dict], list[str]]:

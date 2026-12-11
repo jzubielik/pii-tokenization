@@ -9,15 +9,15 @@ Agent target: the question's identifiers become tokens before the agent sees it;
 the answer become values again.
 
 The gateway runs the request interceptor before Policy, so a caller outside the group that
-may ask would have its question tokenized (guardrail, KMS, a write to the vault) and its tool
+may ask would have its question tokenized (detector, KMS, a write to the vault) and its tool
 arguments restored before Cedar refuses it. The interceptor therefore reads the groups of the
 caller's token and refuses such a call first. It does not check the token's signature: the
 gateway's authorizer has done that, and the groups are used only to refuse, never to admit.
 Cedar remains the decision to admit.
 
-Tool targets: tool results get tokens in place of sensitive values and free-text fields are
-masked by ApplyGuardrail; tokens in tool arguments are replaced by their values. Only
-tools/call is transformed.
+Tool targets: tool results get tokens in place of sensitive values and the personal data
+InvokeGuardrailChecks finds in free-text fields is masked; tokens in tool arguments are replaced
+by their values. Only tools/call is transformed.
 """
 
 import base64
@@ -28,7 +28,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from piitoken.tokenizer import ArgumentsRefused, PromptAttack, Tokenizer
+from piitoken.tokenizer import ArgumentsRefused, Finding, PromptAttack, Tokenizer
 from piitoken.vault import TOKEN as _TOKEN
 
 logger = logging.getLogger()
@@ -42,8 +42,13 @@ WITHHELD = json.dumps({"error": RESULT_WITHHELD})
 REJECTED = json.dumps({"error": "tool_failed"})
 FORBIDDEN = json.dumps({"error": "forbidden"})
 TOKENS_IN_LINKS = "tokens_in_links"
-# The guardrail's content filter for instructions written into a text (infra/stacks/masking.py).
-PROMPT_ATTACK = "PROMPT_ATTACK"
+# InvokeGuardrailChecks (ADR 0010): the checks whose text units prove a text was assessed, the
+# prompt attack categories, the score from which a text is an attack, and the characters of one
+# billed text unit (Amazon Bedrock pricing).
+CHECKS = ("sensitiveInformation", "promptAttack")
+ATTACK_CATEGORIES = ("JAILBREAK", "PROMPT_INJECTION", "PROMPT_LEAKAGE")
+ATTACK_THRESHOLD = 0.6
+TEXT_UNIT = 1000
 MODES = {"model", "scripted"}
 
 
@@ -327,85 +332,53 @@ def _log(
     logger.info(json.dumps(record))
 
 
-def _assess(client, guardrail_id: str, version: str, types: list[str], text: str) -> dict:
-    """ApplyGuardrail on a text, with proof that the text was assessed. A guardrail that does
-    not assess its input answers NONE, the same as "nothing found"; with the full output scope
-    the answer lists every configured type and filter, detected or not, and the coverage counts
-    the characters assessed. Without both the text counts as not assessed and the call stops.
-    A detected prompt attack raises PromptAttack: the filter only detects (inputAction NONE), so
-    the decision is the caller's."""
-    result = client.apply_guardrail(
-        guardrailIdentifier=guardrail_id,
-        guardrailVersion=version,
-        source="INPUT",
-        outputScope="FULL",
-        content=[{"text": {"text": text}}],
-    )
-    covered = result.get("guardrailCoverage", {}).get("textCharacters", {})
-    assessed = {entity["type"] for entity in _entities(result)}
-    attacks = [f for f in _filters(result) if f.get("type") == PROMPT_ATTACK]
-    if (
-        not covered.get("total")
-        or covered.get("guarded") != covered["total"]
-        or not set(types) <= assessed
-        or not attacks
-    ):
-        raise ValueError("the guardrail did not evaluate the text")
-    if any(f.get("detected") for f in attacks):
-        raise PromptAttack("the guardrail detected a prompt attack")
-    return result
+def checks_request(text: str, types: list[str]) -> dict:
+    """InvokeGuardrailChecks arguments: the text as the one content block of one user message,
+    the personal data types and every prompt attack category."""
+    return {
+        "messages": [{"role": "user", "content": [{"text": text}]}],
+        "checks": {
+            "sensitiveInformation": {"entities": [{"type": t} for t in types]},
+            "promptAttack": {"categories": [{"category": c} for c in ATTACK_CATEGORIES]},
+        },
+    }
 
 
-def _filters(result: dict) -> list[dict]:
-    return [
-        found
-        for assessment in result.get("assessments", [])
-        for found in assessment.get("contentPolicy", {}).get("filters", [])
-    ]
+def checked_findings(result: dict, types: list[str], text: str) -> list[Finding]:
+    """The personal data findings of an InvokeGuardrailChecks answer for text (ADR 0010).
+
+    The answer must prove the text was assessed: both checks billed at least one text unit per
+    started TEXT_UNIT characters, a score for every prompt attack category, and a list of
+    findings that was not cut short. Without that proof, and for a finding of another type or
+    another content block, the call stops (ValueError). A score of ATTACK_THRESHOLD or more in
+    any category raises PromptAttack: the API only detects, so the decision is the caller's."""
+    units = -(-len(text) // TEXT_UNIT)
+    usage = result.get("usage", {})
+    if any(usage.get(check, {}).get("textUnits", 0) < units for check in CHECKS):
+        raise ValueError("the checks did not evaluate the text")
+    results = result["results"]
+    scores = {r["category"]: r["severityScore"] for r in results["promptAttack"]["results"]}
+    if not set(ATTACK_CATEGORIES) <= set(scores):
+        raise ValueError("the prompt attack check did not score every category")
+    found = results["sensitiveInformation"]
+    if found.get("truncated") is not False:
+        raise ValueError("the personal data findings are not complete")
+    if any(scores[c] >= ATTACK_THRESHOLD for c in ATTACK_CATEGORIES):
+        raise PromptAttack("the detector found a prompt attack")
+    findings = []
+    for e in found["results"]:
+        if e["type"] not in types or (e["messageIndex"], e["contentIndex"]) != (0, 0):
+            raise ValueError("a finding outside the text or of a type not asked for")
+        findings.append(Finding(e["type"], e["beginOffset"], e["endOffset"], e["confidenceScore"]))
+    return findings
 
 
-def _entities(result: dict) -> list[dict]:
-    return [
-        entity
-        for assessment in result.get("assessments", [])
-        for entity in assessment.get("sensitiveInformationPolicy", {}).get("piiEntities", [])
-    ]
+def guardrail_checks(client, types: list[str]) -> Callable[[str], list[Finding]]:
+    """The tokenizer's detector: InvokeGuardrailChecks on one text."""
 
-
-def guardrail_masker(
-    client, guardrail_id: str, version: str, types: list[str]
-) -> Callable[[str], str]:
-    def mask(text: str) -> str:
-        if not text.strip():
-            return text
-        result = _assess(client, guardrail_id, version, types, text)
-        if result["action"] == "NONE":
-            return text
-        return result["outputs"][0]["text"]
-
-    return mask
-
-
-def guardrail_detector(
-    client, guardrail_id: str, version: str, types: list[str]
-) -> Callable[[str], tuple[str, list[tuple[str, str]]]]:
-    """The guardrail's masked text and its detections as (type, detected text): what a
-    question's tokens are made from. The detections give no place in the text, the masked text
-    does. An intervention that names no detection, or gives no masked text, stops."""
-
-    def find(text: str) -> tuple[str, list[tuple[str, str]]]:
-        if not text.strip():
-            return text, []
-        result = _assess(client, guardrail_id, version, types, text)
-        # The full scope lists every type; the ones not detected carry no text.
-        found = [(e["type"], e["match"]) for e in _entities(result) if e.get("detected")]
-        if result["action"] == "NONE":
-            return text, found
-        if not found:
-            raise ValueError("the guardrail intervened without a detection")
-        if not result.get("outputs"):
-            raise ValueError("the guardrail intervened without a masked text")
-        return result["outputs"][0]["text"], found
+    def find(text: str) -> list[Finding]:
+        result = client.invoke_guardrail_checks(**checks_request(text, types))
+        return checked_findings(result, types, text)
 
     return find
 
@@ -426,7 +399,7 @@ def _build(serves: str) -> Callable[[dict, Any], dict]:
     store = DynamoStore(boto3.resource("dynamodb"), os.environ["VAULT_TABLE"])
     identifiers = Identifiers.load()
     if serves == RESTORE:
-        tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_guardrail, _no_guardrail)
+        tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_guardrail)
     else:
         vault = Vault(
             kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]),
@@ -434,15 +407,8 @@ def _build(serves: str) -> Callable[[dict, Any], dict]:
             retention=int(os.environ["VAULT_RETENTION_SECONDS"]),
             reissue_window=int(os.environ["REISSUE_WINDOW_SECONDS"]),
         )
-        guardrail = (
-            boto3.client("bedrock-runtime"),
-            os.environ["GUARDRAIL_ID"],
-            os.environ["GUARDRAIL_VERSION"],
-            identifiers.guardrail_types,
-        )
-        tokenizer = Tokenizer(
-            identifiers, vault, guardrail_masker(*guardrail), guardrail_detector(*guardrail)
-        )
+        detector = guardrail_checks(boto3.client("bedrock-runtime"), identifiers.guardrail_types)
+        tokenizer = Tokenizer(identifiers, vault, detector)
     return make_handler(tokenizer, os.environ["REQUIRED_GROUP"], serves)
 
 
