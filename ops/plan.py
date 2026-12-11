@@ -186,6 +186,17 @@ def cdk_context(stage: str) -> list[str]:
     return [arg for key, value in pairs for arg in ("-c", f"{key}={value}")]
 
 
+# The CDK CLI's report on the synthesized prod assembly; the flags of cdk.json are the same for
+# both stages. On a flag left unset or set off its recommended value the report is printed and
+# the synth fails.
+FLAGS_RECOMMENDED = "All feature flags are already set to their recommended values."
+FLAGS_CHECK = (
+    "report=$(cdk flags --unstable=flags --app cdk.out/prod 2>&1); "
+    f"printf '%s\\n' \"$report\" | grep -qF '{FLAGS_RECOMMENDED}' "
+    "|| { printf '%s\\n' \"$report\"; exit 1; }"
+)
+
+
 # The Runtime package: dependencies for arm64 Linux, the agent package and main.py at the root.
 # Runtime refuses Python cache files, and a direct code deployment may not exceed 250 MB.
 PACKAGE_SCRIPT = (
@@ -220,7 +231,8 @@ LOCAL = {
     "flow": (False, (), [_module("flow")]),
     "injection": (True, (), [_module("injection")]),
     # cdk.out is the only writable mount. cdk-nag (AwsSolutions, infra/app.py) fails the synth
-    # on a finding not acknowledged on its resource.
+    # on a finding not acknowledged on its resource; a feature flag of the pinned CDK not at its
+    # recommended value in cdk.json fails it too.
     "synth": (
         True,
         ("cdk.out",),
@@ -241,6 +253,7 @@ LOCAL = {
                 "cfn-lint cdk.out/*.template.json cdk.out/prod/*.template.json "
                 "infra/bootstrap/*.yaml",
             ],
+            ["sh", "-c", FLAGS_CHECK],
         ],
     ),
     # A finding is skipped only on its resource, with a reason, never in a config file.

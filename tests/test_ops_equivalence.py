@@ -9,7 +9,8 @@ from these intended differences:
 - the host's ``aws sts get-caller-identity`` becomes ``ops exec --session`` in the container;
 - the host's login refresh (scripts/auth.py --refresh, make refresh-login) becomes
   ``ops exec --refresh <user>``, with ~/.config/pii-tokenization mounted read-write;
-- synth runs its three commands in one container, the first one's;
+- synth runs its three commands in one container, the first one's, then checks the CDK feature
+  flags of cdk.json;
 - run passes PROMPT with the command line's value (the Makefile's bare ``-e PROMPT`` let the
   shell's PROMPT through); users mounts state/ for its passwords file;
 - login and refresh-login, which ran on the host, run in a container.
@@ -26,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from ops.config import ConfigError, Request
-from ops.plan import THEN, Host, plan
+from ops.plan import FLAGS_CHECK, THEN, Host, plan
 
 BASELINE = json.loads((Path(__file__).parent / "data" / "makefile_commands.json").read_text())
 IMAGE = "pii-tokenization-tools"
@@ -462,13 +463,14 @@ def test_host_steps_move_into_the_container(name):
     assert (TOKENS_RW[1] in options) == bool(refreshed)
 
 
-def test_synth_runs_its_three_commands_in_the_first_ones_container():
+def test_synth_runs_its_three_commands_in_the_first_ones_container_then_the_flags_check():
     options, exec_options, steps = split_plan(_plan("synth", {}))
     recorded = docker_runs("synth")[-3:]
     first = recorded[0]
     at = first.index(IMAGE)
     assert without(options, LOGS) == first[:at]
-    assert steps == [run[run.index(IMAGE) + 1 :] for run in recorded]
+    assert steps[:3] == [run[run.index(IMAGE) + 1 :] for run in recorded]
+    assert steps[3:] == [["sh", "-c", FLAGS_CHECK]]
     assert exec_options == []
 
 

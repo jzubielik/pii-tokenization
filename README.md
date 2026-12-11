@@ -368,7 +368,7 @@ make injection  # prompt injection scenarios with a model that obeys, and the ba
 | `make secrets` | gitleaks, history and working tree | a key or a secret; exceptions only for synthetic test values, with the reason in `.gitleaks.toml` |
 | `make lint` | ruff, with the security rules (`S`) | style, imports, insecure calls; an exception only on its line, with the reason |
 | `make test` | pytest | the unit tests and the template assertions |
-| `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions), then cfn-lint | a finding not acknowledged on its resource with a reason (`infra/stacks/nag.py`) |
+| `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions), then cfn-lint and the CDK CLI's feature flag report | a finding not acknowledged on its resource with a reason (`infra/stacks/nag.py`); a feature flag of the pinned CDK not at its recommended value in `cdk.json` |
 | `make checkov` | checkov on the templates and the bootstrap templates | a finding not skipped on its resource with a reason; a checkov configuration file |
 
 Every dependency of the tools image and of the agent package is pinned by version and by the
@@ -377,6 +377,11 @@ them into `requirements-dev.txt`, `agent/requirements.txt`, `checkov.txt` and
 `cdk-cli/package-lock.json`, and the image and the agent package install only from those files
 (`pip --require-hashes`, `npm ci`). The base images are pinned by digest and gitleaks by the
 SHA-256 of its archive.
+
+Every feature flag of the pinned `aws-cdk-lib` is set in `cdk.json` to its recommended value;
+an unset flag keeps the behaviour of the CDK release that introduced it. `infra/app.py` reads
+the same flags into the app the tests build, so the template assertions run on the templates
+that are deployed. A CDK upgrade that adds a flag fails `make synth` until the flag is set.
 
 cdk-nag and checkov have no rules for AgentCore resources; for those, the template assertions
 in `tests/` are the check. Changes to the key stack, the account bootstrap and the CI

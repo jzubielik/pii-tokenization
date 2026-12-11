@@ -4,6 +4,7 @@ and the model route found in that Region as context (-c env=... -c account=... -
 (-c readerPrincipals=<json>)."""
 
 import json
+from pathlib import Path
 
 import jsii
 from aws_cdk import (
@@ -93,8 +94,17 @@ class RoleRules:
             node.permissions_boundary = self.boundary_arn
 
 
+CDK_JSON = Path(__file__).resolve().parents[1] / "cdk.json"
+
+
+def feature_flags() -> dict:
+    """The feature flags of cdk.json. The CDK CLI passes them to the app it runs; build() adds
+    them itself, so a test builds the templates the CLI synthesizes."""
+    return json.loads(CDK_JSON.read_text())["context"]
+
+
 def build(context: dict | None = None) -> App:
-    app = App(context=context)
+    app = App(context={**feature_flags(), **(context or {})})
     n = environment(app)
     periods = from_context(app.node.try_get_context)
 

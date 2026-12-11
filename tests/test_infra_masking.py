@@ -4,7 +4,7 @@ import pytest
 from aws_cdk import App
 from aws_cdk.assertions import Match, Template
 
-from infra.app import build
+from infra.app import build, feature_flags
 from infra.config import cloudwatch_identifiers, cloudwatch_managed_identifiers
 from infra.naming import names
 from infra.stacks.masking import MaskingStack
@@ -16,7 +16,8 @@ def template() -> Template:
     c = TEST_CONTEXT
     n = names(c["env"], c["account"], c["region"], c["loginSuffix"], c["releaseStage"])
     keys = [f"arn:aws:kms:us-east-2:123456789012:key/{i}" for i in ("vault", "hmac", "memory")]
-    return Template.from_stack(MaskingStack(App(), n.stack("Masking"), n=n, watched_keys=keys))
+    app = App(context=feature_flags())
+    return Template.from_stack(MaskingStack(app, n.stack("Masking"), n=n, watched_keys=keys))
 
 
 BOTH = {
