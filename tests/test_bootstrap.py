@@ -338,6 +338,14 @@ def test_pipeline_invokes_only_pull_request_interceptors():
     ]
 
 
+def test_pipeline_reads_resource_policies_only_on_their_one_authorizable_resource():
+    doc = policies_of(account_resources())[PIPELINE_POLICY]
+    found = [st for st in doc["Statement"] if "logs:DescribeResourcePolicies" in actions_of([st])]
+    assert [(st["Action"], st["Resource"]) for st in found] == [
+        ("logs:DescribeResourcePolicies", "*")
+    ]
+
+
 def test_pipeline_policy_creates_no_iam_and_administers_no_key():
     doc = policies_of(account_resources())[PIPELINE_POLICY]
     actions = actions_of(doc["Statement"])

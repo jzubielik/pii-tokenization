@@ -64,6 +64,22 @@ def protect_agent_logs(session, env: str) -> None:
     identifiers = [i.rsplit("/", 1)[-1] for i in audit["DataIdentifier"]]
     print(f"{group}: retention {days} days; data protection {identifiers}")
     print("account settings: invocation log and trace segments point at this project")
+    require_span_delivery(logs, group)
+
+
+def require_span_delivery(logs, group: str) -> None:
+    # AgentCore grants X-Ray delivery into the agent's group with a resource policy on it, set
+    # once, when the Runtime is created. Without that policy the spans go to aws/spans, outside
+    # the group's key, retention and data protection.
+    found = logs.describe_log_groups(logGroupNamePrefix=group)["logGroups"]
+    [arn] = [g["logGroupArn"] for g in found if g["logGroupName"] == group]
+    policies = logs.describe_resource_policies(policyScope="RESOURCE", resourceArn=arn)
+    if not policies["resourcePolicies"]:
+        raise SystemExit(
+            f"{group}: no resource policy, so the agent's spans go to aws/spans; "
+            "the Runtime must be created again (docs/runbook.md section 17)"
+        )
+    print(f"{group}: resource policy present; spans are delivered into this group")
 
 
 def main() -> int:

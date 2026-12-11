@@ -365,6 +365,14 @@ Resources:
             Effect: Allow
             Action: logs:DescribeLogGroups
             Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
+          - Sid: AgentLogGroupSpanDelivery
+            # scripts/observability.py require_span_delivery: the resource policy AgentCore puts
+            # on the Runtime's group for X-Ray. The Service Authorization Reference lists no
+            # resource type for this action, so it is authorized on "*" only; it returns policy
+            # documents, not log events.
+            Effect: Allow
+            Action: logs:DescribeResourcePolicies
+            Resource: "*"
           - Sid: AgentLogGroupKey
             # CreateLogGroup/AssociateKmsKey with the project key: CloudWatch Logs checks the
             # key with the caller's session (AccessDenied on DescribeKey, 2026-12-08). Metadata

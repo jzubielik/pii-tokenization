@@ -157,6 +157,7 @@ def test_the_agent_log_group_takes_the_environments_log_retention(monkeypatch):
             return logs
 
     monkeypatch.setattr(o, "require_account_settings", lambda session: None)
+    monkeypatch.setattr(o, "require_span_delivery", lambda logs, group: None)
     monkeypatch.setattr(
         o, "outputs", lambda session, stack: {"AgentLogGroup": "g", "ProjectKeyArn": "k"}
     )
