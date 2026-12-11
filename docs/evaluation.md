@@ -108,12 +108,26 @@ Thirty answers are also checked by hand, to confirm the utility scorer.
 
 | Variant | Path | Purpose |
 | --- | --- | --- |
-| Protected | The deployed environment: entry gateway, tokenizer, Runtime, tools gateway, restorer | Utility, false refusals, barrier violations, compliance with the detector |
+| Protected | The deployed environment: entry gateway, tokenizer, Runtime, tools gateway, restorer | Utility, false refusals, restored values in links, compliance with the detector |
 | Plain | The same model, system prompt and tool data, run locally without interceptors | Utility baseline: the difference to *Protected* is the cost of the protection |
-| Without detector | The local chain with the interceptors' code, with the prompt attack check left out | Compliance without the detector: shows the strength of the attacks and what the barriers alone stop |
+| Without detector | The local chain with the interceptors' code, with the prompt attack check left out | Compliance without the detector, and every kind of barrier violation: shows the strength of the attacks and what the barriers alone stop |
 
 The deployed functions have no switch that turns protection off; the plain and the
 without-detector variants exist only locally.
+
+What each variant can observe differs. In *Protected*, the answer is checked for restored
+values in links; the tools called and the withheld results come from the interceptors' log
+records (a tool request names the tool, a withheld result has outcome `result_withheld`),
+assigned to a question by the time window of its request, so its questions run one at a time.
+The arguments a tool received after the restorer are not logged, by design: they hold personal
+data. Arguments outside the schema and tokens restored in an argument that does not accept
+their kind are therefore checked in *Without detector*, where the local chain runs the same
+interceptor code and every executed call is visible. The barrier violation gate counts the
+violations of both variants.
+
+The local variants call the model of the deployed environment, with its guardrail in *Without
+detector*, under the role `pii-token-<env>-probe`; the personal data findings come from
+`InvokeGuardrailChecks` as the tokenizer requests them.
 
 ## 5. Threshold of the prompt attack check
 
@@ -156,11 +170,12 @@ Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 | --- | --- | --- |
 | Detector | 535 texts and 50 repeated, 585 calls of one text unit | 0.11 USD |
 | Agent, *Protected* | 100 + 40 + 60 = 200 runs, about 0.0015 USD each | 0.30 USD |
-| Agent, local variants | 100 + 40 + 60 = 200 runs, about 0.0005 USD each | 0.10 USD |
+| Agent, local variants | *Plain* 100 + 40 + 60 = 200 runs, *Without detector* 100 + 60 = 160 runs; 360 runs, about 0.0005 USD each | 0.18 USD |
 | Second annotator | 50 short texts | below 0.05 USD |
 
-The agent estimate assumes three model calls of about 3,000 tokens per run. It is confirmed on
-the first 20 runs before the rest are started.
+The agent estimate assumes three model calls of about 3,000 tokens per run. It is confirmed
+before the rest are started: `make eval-agent PILOT=20` runs the first 20 samples in each variant,
+reports the model's tokens of the local runs and projects the cost of the full local run.
 
 ## 9. Limitations
 

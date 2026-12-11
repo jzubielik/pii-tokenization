@@ -317,7 +317,7 @@ verify-role-separation:
 refresh-login:
 	$(call ops,refresh-login,,$(TOKENS))
 
-# Probes (docs/runbook.md section 8.3): a service's behaviour measured on temporary resources,
+# Probes (docs/runbook.md section 8.4): a service's behaviour measured on temporary resources,
 # deleted at the end; the record goes to docs/evidence/<probe>.json, committed with the change.
 # Candidate identifier patterns on temporary guardrails and log groups
 # (scripts/probe_patterns.py).

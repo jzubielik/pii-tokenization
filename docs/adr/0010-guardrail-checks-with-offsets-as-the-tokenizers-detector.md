@@ -17,7 +17,7 @@ information it returns each finding with its type, `confidenceScore`, `beginOffs
 `endOffset`, and a `truncated` flag for the list; for prompt attacks a `severityScore` per
 category; and the text units billed per check in `usage`.
 
-The probe `make probe-guardrail-checks` (runbook, section 8.3) sent the 67 samples of the
+The probe `make probe-guardrail-checks` (runbook, section 8.4) sent the 67 samples of the
 free-text dataset, in English and Polish, three times to both paths on account
 (`docs/evidence/guardrail-checks-probe.json`, us-east-2, 2026-12-11):
 

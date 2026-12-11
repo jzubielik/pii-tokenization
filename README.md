@@ -422,6 +422,7 @@ IAM policy simulator; the others call the services. Each check except `verify-de
 | `make verify-kms-deny` | The Runtime role cannot use a key outside the service it calls through. |
 | `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
 | `make eval-detector` | The detector evaluation of docs/evaluation.md as an Inspect AI task: protection recall per type of personal data on labeled English and Polish samples, attack recall and false positives of the prompt attack check, with its gates; and that it changes no token. |
+| `make eval-agent` | The agent evaluation of docs/evaluation.md as Inspect AI tasks: utility of the protected agent against the same agent without protection on English and Polish questions, barrier violations, false refusals, and the model's compliance with instructions in tool data and questions with and without the detector, with its gates. `PILOT=<n>` first confirms the cost. |
 | `make verify-span-values` | A national ID that the model assembles by itself is masked in the traces for a reader without `logs:Unmask`. |
 | `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the interceptor restored them. |
 | `make verify-role-separation` | Each account role admits only the identities of its own list. |
