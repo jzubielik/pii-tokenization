@@ -61,6 +61,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "verify-span-values",
     "probe-patterns",
     "probe-mcp-protocol",
+    "probe-guardrail-checks",
     "observability",
     "whoami",
     "model-route",
@@ -409,6 +410,9 @@ AWS = {
     "probe-patterns": Aws("env", tuple(_module("probe_patterns")), writable=("docs/evidence",)),
     "probe-mcp-protocol": Aws(
         "env", tuple(_module("probe_mcp_protocol")), writable=("docs/evidence",)
+    ),
+    "probe-guardrail-checks": Aws(
+        "env", tuple(_module("probe_guardrail_checks")), writable=("docs/evidence",)
     ),
     "verify-client-id": Aws(
         "env",

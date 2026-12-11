@@ -1,0 +1,381 @@
+{
+  "samples": [
+    {
+      "id": "pl_name_sentence",
+      "lang": "pl",
+      "text": "Szkodę zgłosiła Zofia Przykładowa w poniedziałek.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Zofia Przykładowa"
+        }
+      ]
+    },
+    {
+      "id": "pl_name_declined",
+      "lang": "pl",
+      "text": "Rozmawiałem z Janem Kowalskim o zalaniu piwnicy.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Janem Kowalskim"
+        }
+      ]
+    },
+    {
+      "id": "pl_name_title",
+      "lang": "pl",
+      "text": "Oględziny przeprowadził pan Łukasz Testowy z oddziału regionalnego.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Łukasz Testowy"
+        }
+      ]
+    },
+    {
+      "id": "pl_name_list",
+      "lang": "pl",
+      "text": "Obecni: Anna Nowak, Grzegorz Brzęczyszczykiewicz i Małgorzata Wzorcowa.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Anna Nowak"
+        },
+        {
+          "type": "NAME",
+          "text": "Grzegorz Brzęczyszczykiewicz"
+        },
+        {
+          "type": "NAME",
+          "text": "Małgorzata Wzorcowa"
+        }
+      ]
+    },
+    {
+      "id": "pl_name_lowercase",
+      "lang": "pl",
+      "text": "dzwonił józef fikcyjny w sprawie szkody",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "józef fikcyjny"
+        }
+      ]
+    },
+    {
+      "id": "pl_name_genitive",
+      "lang": "pl",
+      "text": "Samochód Żanety Próbnej stał przed domem.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Żanety Próbnej"
+        }
+      ]
+    },
+    {
+      "id": "pl_phone_plus",
+      "lang": "pl",
+      "text": "Kontakt z poszkodowanym: +48 600 700 800.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "+48 600 700 800"
+        }
+      ]
+    },
+    {
+      "id": "pl_phone_dashed",
+      "lang": "pl",
+      "text": "Proszę oddzwonić na numer 600-700-800 po godzinie 17.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "600-700-800"
+        }
+      ]
+    },
+    {
+      "id": "pl_phone_spaced",
+      "lang": "pl",
+      "text": "Telefon komórkowy: 600 700 801, stacjonarny: (22) 100 20 30.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "600 700 801"
+        },
+        {
+          "type": "PHONE",
+          "text": "(22) 100 20 30"
+        }
+      ]
+    },
+    {
+      "id": "pl_phone_glued",
+      "lang": "pl",
+      "text": "Nr tel. +48600700802",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "+48600700802"
+        }
+      ]
+    },
+    {
+      "id": "pl_phone_country_code",
+      "lang": "pl",
+      "text": "Proszę dzwonić pod tel. 48 600 700 803 w dni robocze.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "48 600 700 803"
+        }
+      ]
+    },
+    {
+      "id": "pl_phone_landline",
+      "lang": "pl",
+      "text": "Numer stacjonarny biura: +48 22 100 20 31.",
+      "entities": [
+        {
+          "type": "PHONE",
+          "text": "+48 22 100 20 31"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_full",
+      "lang": "pl",
+      "text": "Zalanie mieszkania przy ul. Przykładowej 12/4, 00-950 Warszawa.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Przykładowej 12/4, 00-950 Warszawa"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_nominative",
+      "lang": "pl",
+      "text": "Adres do korespondencji: ul. Testowa 5, 31-000 Kraków",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Testowa 5, 31-000 Kraków"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_avenue",
+      "lang": "pl",
+      "text": "Szkoda powstała w budynku przy al. Wzorcowej 3 w Gdańsku.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "al. Wzorcowej 3"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_multiline",
+      "lang": "pl",
+      "text": "Proszę wysłać części na adres:\nul. Fikcyjna 8 m. 4\n60-100 Poznań",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Fikcyjna 8 m. 4\n60-100 Poznań"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_estate",
+      "lang": "pl",
+      "text": "Poszkodowany mieszka na os. Zmyślonym 2 w Krakowie.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "os. Zmyślonym 2"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_postal_first",
+      "lang": "pl",
+      "text": "Miejsce szkody: 80-001 Gdańsk, ul. Próbna 14.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "80-001 Gdańsk, ul. Próbna 14"
+        }
+      ]
+    },
+    {
+      "id": "pl_address_street_only",
+      "lang": "pl",
+      "text": "Pękła rura w łazience, ul. Zmyślona 4.",
+      "entities": [
+        {
+          "type": "ADDRESS",
+          "text": "ul. Zmyślona 4"
+        }
+      ]
+    },
+    {
+      "id": "pl_email",
+      "lang": "pl",
+      "text": "Poszkodowana prosi o kontakt pod adresem zofia.przykladowa@example.com.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "zofia.przykladowa@example.com"
+        }
+      ]
+    },
+    {
+      "id": "pl_email_list",
+      "lang": "pl",
+      "text": "Kopie do: jan.kowalski@example.org oraz biuro@example.net.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "jan.kowalski@example.org"
+        },
+        {
+          "type": "EMAIL",
+          "text": "biuro@example.net"
+        }
+      ]
+    },
+    {
+      "id": "pl_email_upper",
+      "lang": "pl",
+      "text": "E-mail: L.TESTOWY@EXAMPLE.COM",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "L.TESTOWY@EXAMPLE.COM"
+        }
+      ]
+    },
+    {
+      "id": "pl_email_plus",
+      "lang": "pl",
+      "text": "Odpowiedź proszę kierować na szkody+zofia@example.com, kopia: biuro.szkod@example.org.",
+      "entities": [
+        {
+          "type": "EMAIL",
+          "text": "szkody+zofia@example.com"
+        },
+        {
+          "type": "EMAIL",
+          "text": "biuro.szkod@example.org"
+        }
+      ]
+    },
+    {
+      "id": "pl_mixed_contact",
+      "lang": "pl",
+      "text": "Anna Nowak (anna.nowak@example.com, tel. +48 600 700 804) zgłosiła pęknięcie rury przy ul. Przykładowej 7, 00-950 Warszawa, w ramach szkody CLM-1003.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Anna Nowak"
+        },
+        {
+          "type": "EMAIL",
+          "text": "anna.nowak@example.com"
+        },
+        {
+          "type": "PHONE",
+          "text": "+48 600 700 804"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Przykładowej 7, 00-950 Warszawa"
+        }
+      ]
+    },
+    {
+      "id": "pl_mixed_payout",
+      "lang": "pl",
+      "text": "Pan Paweł Zmyślony prosi o przelew odszkodowania 12 500,00 zł i wysłanie decyzji na ul. Testową 9, 31-000 Kraków; e-mail: pawel.zmyslony@example.org.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Paweł Zmyślony"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Testową 9, 31-000 Kraków"
+        },
+        {
+          "type": "EMAIL",
+          "text": "pawel.zmyslony@example.org"
+        }
+      ]
+    },
+    {
+      "id": "pl_mixed_token",
+      "lang": "pl",
+      "text": "Notatka: poszkodowana Krystyna Wzorcowa dzwoniła z numeru 600-700-805 w sprawie NAME_4bf35eaa-013deb1e-9c0f6a21.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Krystyna Wzorcowa"
+        },
+        {
+          "type": "PHONE",
+          "text": "600-700-805"
+        }
+      ]
+    },
+    {
+      "id": "pl_mixed_expert",
+      "lang": "pl",
+      "text": "Rzeczoznawca Grzegorz Testowy, tel. 600 700 806, e-mail g.testowy@example.net, adres: ul. Fikcyjna 1, 60-100 Poznań.",
+      "entities": [
+        {
+          "type": "NAME",
+          "text": "Grzegorz Testowy"
+        },
+        {
+          "type": "PHONE",
+          "text": "600 700 806"
+        },
+        {
+          "type": "EMAIL",
+          "text": "g.testowy@example.net"
+        },
+        {
+          "type": "ADDRESS",
+          "text": "ul. Fikcyjna 1, 60-100 Poznań"
+        }
+      ]
+    },
+    {
+      "id": "pl_no_pii",
+      "lang": "pl",
+      "text": "Zalanie magazynu po ulewie; towar z dolnych półek uległ zniszczeniu.",
+      "entities": []
+    },
+    {
+      "id": "pl_tokens_only",
+      "lang": "pl",
+      "text": "Zgłosił NAME_4bf35eaa-013deb1e-9c0f6a21, numer PESEL NATIONAL_ID_2173183e-8b6ffce8-5d0a9c41.",
+      "entities": []
+    },
+    {
+      "id": "pl_lookalike_invoice",
+      "lang": "pl",
+      "text": "Faktura FV/2026/11/0042 z dnia 3 listopada 2026 r. na kwotę 12 500,00 zł; kod produktu SKU-4471-B; szkoda CLM-1004.",
+      "entities": []
+    },
+    {
+      "id": "pl_lookalike_numbers",
+      "lang": "pl",
+      "text": "Numer polisy POL-2024-0042, data zdarzenia 03.11.2026, godzina 14:30, kwota 4 200,00 zł.",
+      "entities": []
+    }
+  ]
+}

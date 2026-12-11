@@ -42,7 +42,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
 .PHONY: image lock check secrets lint test flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor verify-free-text destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -328,6 +328,11 @@ probe-patterns:
 # temporary gateway on the environment's tools function (scripts/probe_mcp_protocol.py).
 probe-mcp-protocol:
 	$(call ops,probe-mcp-protocol,docs/evidence)
+
+# The guardrail's detection on the Standard tier and through InvokeGuardrailChecks,
+# English and Polish samples, three runs each (scripts/probe_guardrail_checks.py).
+probe-guardrail-checks:
+	$(call ops,probe-guardrail-checks,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).

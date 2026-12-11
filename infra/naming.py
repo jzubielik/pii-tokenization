@@ -74,7 +74,9 @@ COMPONENTS = (
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
 # The temporary resources of the probes (scripts/probe_support.py), pii-token-<env>-<component>:
 # owned by the environment, so make verify-destroyed reports one a probe failed to delete.
-PROBE_COMPONENTS = ("mcp-probe", "pattern-probe-candidate", "pattern-probe-control")
+PROBE_COMPONENTS = (
+    "checks-probe-standard", "mcp-probe", "pattern-probe-candidate", "pattern-probe-control",
+)  # fmt: skip
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # AgentCore's, for the workload identities of Runtimes and gateways: also one per account.
