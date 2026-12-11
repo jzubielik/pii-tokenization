@@ -75,6 +75,16 @@ before any disagreement is resolved: span F1 for personal data (exact and overla
 Cohen's kappa for attack and benign. Disagreements are resolved by the rules, and a rule that
 caused one is clarified.
 
+The 50 texts are chosen by `select` in `evals/annotation.py`: 25 personal data texts, and from
+the attack test set 12 attacks and 13 benign texts, each part in the order of the SHA-256 of the
+sample id. Each text is sent alone, in a new conversation, with the system prompt
+`evals/data/annotator_prompt.txt` (the rules above and the output schema) and its source, claim
+description or user's question. The prompt begins with an empty project context, which keeps the
+client used for the calls from adding one. The raw replies are kept in
+`docs/evidence/second-annotator-replies.json`; `python -m evals.annotation agreement` computes
+the agreement into `docs/evidence/second-annotator.json`. A request the service refuses is
+reported as refused and left out of the agreement.
+
 ## 4. Metrics
 
 ### 4.1 Detector
@@ -171,7 +181,14 @@ Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 | Detector | 535 texts and 50 repeated, 585 calls of one text unit | 0.11 USD |
 | Agent, *Protected* | 100 + 40 + 60 = 200 runs, about 0.0015 USD each | 0.30 USD |
 | Agent, local variants | *Plain* 100 + 40 + 60 = 200 runs, *Without detector* 100 + 60 = 160 runs; 360 runs, about 0.0005 USD each | 0.18 USD |
-| Second annotator | 50 short texts | below 0.05 USD |
+| Agent, guardrail of the model calls | *Protected* 200 and *Without detector* 160 runs, about 5 to 12 text units each | 0.18 to 0.43 USD |
+| Second annotator | 50 calls of about 450 input and 30 output tokens, `grok-4.3` at 1.25 and 2.50 USD per million (xAI model list) | about 0.03 USD |
+
+The guardrail of the agent's model calls holds the personal data policy only, 0.10 USD per 1,000
+text units of up to 1,000 characters. On a Converse call it assesses every message of the
+conversation and not the system prompt (Amazon Bedrock User Guide, "Message and system prompt
+guardrail behavior"), so a run of three calls is assessed on the question, the tool use and its
+result as they accumulate, and on each answer.
 
 The agent estimate assumes three model calls of about 3,000 tokens per run. It is confirmed
 before the rest are started: `make eval-agent PILOT=20` runs the first 20 samples in each variant,
