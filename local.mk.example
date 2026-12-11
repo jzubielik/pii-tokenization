@@ -35,6 +35,7 @@ GW_OPERATOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazona
 AUDITOR_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AuditorPermissionSet>_????????????????
 # Who may assume pii-token-<env>-eraser and delete a person's vault entries (make erase, run with
 # PROFILE= of one of them). Read by make deploy, and by make keys in the prod release stage.
+# The permission set of such a principal: docs/runbook.md section 18.2.
 ERASER_PRINCIPALS_sandbox = arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PrivacyPermissionSet>_????????????????
 # Optional: days the model invocation log keeps entries, one of the periods CloudWatch Logs
 # accepts; default 1. Read by make account-observability; one group serves every environment.

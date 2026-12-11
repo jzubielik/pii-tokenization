@@ -954,8 +954,30 @@ such an event shows the token instead of the value.
 
 **Prerequisites:** the decision of the controller, recorded with the kind and the reference of
 the request; an active session of the person's own profile, whose principal is named in
-`ERASER_PRINCIPALS_<account>` and is permitted to assume `pii-token-<env>-eraser`. The command
-assumes the role itself, so no role profile is configured for it.
+`ERASER_PRINCIPALS_<account>`. The command assumes the role itself, so no role profile is
+configured for it. Before assuming the role, it reads the HMAC key's ARN from the outputs of
+the stack `PiiToken-<env>-Keys` with the person's own profile, so the permission set (or IAM
+policy) of that profile grants both actions, and only these:
+
+```
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": "arn:aws:iam::<account-id>:role/pii-token-<env>-eraser"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": "arn:aws:cloudformation:<region>:<account-id>:stack/PiiToken-<env>-Keys/*"
+    }
+  ]
+}
+```
+
+The eraser role has no IAM path, unlike the account roles of section 3.3.
 
 | Step | Command | Executed by | Result |
 | --- | --- | --- | --- |
