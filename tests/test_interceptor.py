@@ -673,6 +673,17 @@ def test_a_refused_call_restores_nothing_and_logs_no_value(handler, vault, caplo
     assert json.loads(caplog.records[0].getMessage())["error"] == "ArgumentsRefused"
 
 
+def test_a_tool_call_is_logged_with_the_tools_name_only_when_the_package_defines_it(
+    handler, caplog
+):
+    with caplog.at_level(logging.INFO):
+        handler(request_event(call_body(1, "Claims___get_claim", {"claimId": "CLM-1001"})), CONTEXT)
+        refused(handler, "Jane Doe 12345678903", {"x": "y"})
+    tools = [json.loads(r.getMessage())["tool"] for r in caplog.records]
+    assert tools == ["Claims___get_claim", "unknown"]
+    assert "Jane Doe" not in caplog.text
+
+
 def test_a_tool_this_package_does_not_define_gets_no_arguments(handler):
     assert refused(handler, "Other___tool", {"x": "y"}) == {
         "error": "invalid_arguments",

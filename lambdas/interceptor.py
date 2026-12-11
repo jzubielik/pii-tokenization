@@ -246,6 +246,7 @@ def _tool_event(
         )
     params = body.get("params")
     params = params if isinstance(params, dict) else {}
+    tool = logged_tool(params.get("name"))
     try:
         arguments, count = tokenizer.detokenize_arguments(
             params.get("arguments", {}), argument_fields(params.get("name"))
@@ -253,7 +254,7 @@ def _tool_event(
     except ArgumentsRefused as refused:
         # The agent learns which fields the tool takes and where a token is not accepted,
         # and can correct the call; nothing was restored.
-        _log(request_id, "tool-request", 0, error=type(refused).__name__)
+        _log(request_id, "tool-request", 0, error=type(refused).__name__, tool=tool)
         return _output(
             "mcp",
             "transformedGatewayResponse",
@@ -262,15 +263,24 @@ def _tool_event(
     except Exception as exc:
         # A transformedGatewayResponse from the request interceptor answers the call
         # at once; the tool is not invoked with tokens in place of values.
-        _log(request_id, "tool-request", 0, error=type(exc).__name__)
+        _log(request_id, "tool-request", 0, error=type(exc).__name__, tool=tool)
         return _output(
             "mcp",
             "transformedGatewayResponse",
             {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
         )
-    _log(request_id, "tool-request", count)
+    _log(request_id, "tool-request", count, tool=tool)
     new_body = {**body, "params": {**params, "arguments": arguments}}
     return _output("mcp", "transformedGatewayRequest", {"body": new_body})
+
+
+def logged_tool(tool: Any) -> str:
+    """The tool's name for the log: a tool this package defines, otherwise "unknown". The name
+    comes from the model, so any other text is not written."""
+    from lambdas.tools import DELIMITER, TOOL_SCHEMAS
+
+    known = {f"{t}{DELIMITER}{s['name']}" for t, specs in TOOL_SCHEMAS.items() for s in specs}
+    return tool if tool in known else "unknown"
 
 
 def argument_fields(tool: Any) -> set[str]:
@@ -313,12 +323,15 @@ def _log(
     keys: list[str] | None = None,
     outcome: str | None = None,
     reasons: list[str] | None = None,
+    tool: str | None = None,
 ) -> None:
     record: dict[str, Any] = {
         "requestId": request_id,
         "direction": direction,
         "replacements": count,
     }
+    if tool is not None:
+        record["tool"] = tool
     if status is not None:
         record["status"] = status
     if keys is not None:
