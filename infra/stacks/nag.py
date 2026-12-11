@@ -6,6 +6,11 @@ from __future__ import annotations
 from aws_cdk import Acknowledgment, Stack, Validations
 from constructs import IConstruct
 
+CHECKS_HAS_NO_RESOURCE = (
+    "bedrock:InvokeGuardrailChecks has no resource to name (Amazon Bedrock User Guide, "
+    "'Set up permissions' of InvokeGuardrailChecks); the statement holds this action only."
+)
+
 
 def nag_text(scope: IConstruct, value: str) -> str:
     """A value as cdk-nag prints it in a finding ID: a Ref as <LogicalId>, a GetAtt as

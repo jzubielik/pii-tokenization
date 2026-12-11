@@ -1,5 +1,7 @@
+import pytest
+
+from piitoken.tokenizer import Finding, PromptAttack
 from scripts.verify_free_text import (
-    detected,
     load_dataset,
     problems,
     recall_failures,
@@ -11,30 +13,52 @@ TOKEN = "NAME_b28b0bc7-85dc0143-e6f2a7d9"
 TYPES = ["NAME", "PHONE"]
 
 
-def test_detected_lists_types_and_regexes():
-    a = [{"sensitiveInformationPolicy": {
-        "piiEntities": [{"type": "PHONE", "match": "1", "action": "ANONYMIZED"}],
-        "regexes": [{"name": "NATIONAL_ID", "match": "2", "action": "ANONYMIZED"}],
-    }}]  # fmt: skip
-    assert [d.get("type") or d.get("regex") for d in detected(a)] == ["PHONE", "NATIONAL_ID"]
+def test_run_sample_records_findings_and_the_text_masked_as_the_tokenizer_masks_it():
+    text = "Jane Doe called."
+    runs = run_sample(lambda t: [Finding("NAME", 0, 8, 0.9)], {"text": text}, TYPES)
+    assert len(runs) == 3
+    assert runs[0] == {
+        "detected": [{"type": "NAME", "match": "Jane Doe", "confidenceScore": 0.9,
+                      "beginOffset": 0, "endOffset": 8}],
+        "output": "{NAME} called.",
+    }  # fmt: skip
 
 
-def test_run_sample_keeps_input_when_nothing_is_returned():
-    runs = run_sample(lambda t: {"action": "NONE", "outputs": []}, {"text": "x"})
-    assert len(runs) == 3 and all(r["output"] == "x" for r in runs)
+def test_run_sample_keeps_the_input_when_nothing_is_found():
+    runs = run_sample(lambda t: [], {"text": "x"}, TYPES)
+    assert all(r == {"detected": [], "output": "x"} for r in runs)
 
 
-def test_problems_flags_changed_tokens_and_unexpected_actions():
-    ok = {"id": "tokens_only", "text": TOKEN, "runs": [{"action": "NONE", "output": TOKEN}]}
+@pytest.mark.parametrize(
+    ("error", "reason"), [(PromptAttack("x"), "prompt attack"), (ValueError("x"), "ValueError")]
+)
+def test_a_text_the_tokenizer_would_refuse_is_recorded_as_refused(error, reason):
+    def find(text):
+        raise error
+
+    runs = run_sample(find, {"text": "x"}, TYPES)
+    assert all(r["refused"] == reason for r in runs)
+
+
+def test_findings_that_cannot_be_placed_are_refused():
+    runs = run_sample(lambda t: [Finding("NAME", 0, 99)], {"text": "x"}, TYPES)
+    assert all(r["refused"] == "ValueError" for r in runs)
+
+
+def test_problems_flags_changed_tokens_findings_in_clean_samples_and_refusals():
+    ok = {"id": "tokens_only", "text": TOKEN, "runs": [{"detected": [], "output": TOKEN}]}
     bad = {"id": "tokens_only", "text": TOKEN,
-           "runs": [{"action": "GUARDRAIL_INTERVENED", "output": "{NAME}"}]}  # fmt: skip
+           "runs": [{"detected": [{"type": "NAME"}], "output": "{NAME}"}]}  # fmt: skip
+    refused_run = {"detected": [], "output": "x", "refused": "ValueError"}
+    refused = {"id": "s", "text": "x", "runs": [refused_run]}
     assert problems([ok]) == []
     assert len(problems([bad])) == 2
+    assert problems([refused]) == ["s run 1: refused (ValueError)"]
 
 
 def run(*found: tuple[str, str]) -> dict:
-    """One run in the shape run_sample records: detections parsed by detected()."""
-    return {"detected": [{"type": t, "match": m, "action": "ANONYMIZED"} for t, m in found]}
+    """One run in the shape run_sample records."""
+    return {"detected": [{"type": t, "match": m} for t, m in found]}
 
 
 def sample(text, entities, runs, lang="en", id_="s"):
@@ -100,14 +124,8 @@ def test_match_not_in_the_text_is_unmatched():
     assert m["byType"]["NAME"]["matched"] == 0
 
 
-def test_regex_detections_and_unlisted_types_are_not_scored():
-    found = {
-        "detected": [
-            {"regex": "NATIONAL_ID", "match": "Jane Doe", "action": "ANONYMIZED"},
-            {"type": "EMAIL", "match": "Jane Doe", "action": "ANONYMIZED"},
-        ]
-    }
-    m = score([sample(TEXT, LABELS, [found])], TYPES)
+def test_unlisted_types_are_not_scored():
+    m = score([sample(TEXT, LABELS, [run(("EMAIL", "Jane Doe"))])], TYPES)
     assert m["byType"]["NAME"]["detections"] == 0 and m["byType"]["PHONE"]["detections"] == 0
     assert "EMAIL" not in m["byType"]
 
@@ -142,8 +160,9 @@ def test_type_without_labeled_entities_in_a_language_fails():
     assert recall_failures(metrics, {"NAME": 0.8}) == ["no labeled NAME entity in en"]
 
 
-def test_dataset_holds_samples_and_thresholds():
+def test_dataset_holds_english_and_polish_samples_and_thresholds():
     data = load_dataset()
     assert set(data["minRecall"]) == {"NAME", "ADDRESS", "EMAIL", "PHONE"}
     assert data["minRecallStatus"].startswith("target")
     assert {"no_pii", "tokens_only"} <= {s["id"] for s in data["samples"]}
+    assert {s["lang"] for s in data["samples"]} == {"en", "pl"}

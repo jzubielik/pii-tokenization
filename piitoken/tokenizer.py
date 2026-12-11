@@ -199,7 +199,7 @@ class Tokenizer:
     def tokenize_question(self, text: str) -> tuple[str, int]:
         """A user's question: valid identifiers, then every place of personal data the detector
         found, become tokens, so the answer can carry the values back. The places come from the
-        findings' offsets (_places); findings that cannot be placed stop the question."""
+        findings' offsets (places); findings that cannot be placed stop the question."""
         call = _Call()
         substitute = self._substitute(call)
         source = self.identifiers.replace(text, substitute, mask_invalid=False)
@@ -340,7 +340,7 @@ class Tokenizer:
     def _places(self, text: str) -> list[tuple[int, int, str]]:
         if not text.strip():
             return []
-        return _places(text, self.find_pii(text), self.identifiers.guardrail_types)
+        return places(text, self.find_pii(text), self.identifiers.guardrail_types)
 
     def _detokenize_text(self, text: str, count: list[int]) -> str:
         count[0] += len(TOKEN.findall(text))
@@ -359,7 +359,7 @@ class Tokenizer:
         return node
 
 
-def _places(text: str, findings: list[Finding], kinds: list[str]) -> list[tuple[int, int, str]]:
+def places(text: str, findings: list[Finding], kinds: list[str]) -> list[tuple[int, int, str]]:
     """The places of personal data in text, as (start, end, kind) in order (ADR 0010).
 
     Findings that share a character are one place, transitively: one token covers them, so no

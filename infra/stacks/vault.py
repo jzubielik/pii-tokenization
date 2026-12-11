@@ -15,10 +15,10 @@ from infra.config import REQUIRED_GROUP
 from infra.naming import ROLE_PATH, Names
 from infra.retention import DAY, DEFAULTS, Retention
 from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
-from infra.stacks.encryption import guardrail_key, own_log_group_key
+from infra.stacks.encryption import own_log_group_key
 from infra.stacks.keys import retention
 from infra.stacks.masking import data_protection_policy
-from infra.stacks.nag import acknowledge, acknowledge_wildcard
+from infra.stacks.nag import CHECKS_HAS_NO_RESOURCE, acknowledge, acknowledge_wildcard
 from piitoken.vault import EXPIRES_AT, INDEX
 
 # Requests one function serves at the same time (reserved concurrency).
@@ -48,9 +48,6 @@ class VaultStack(Stack):
         construct_id: str,
         *,
         n: Names,
-        guardrail_arn: str,
-        guardrail_id: str,
-        guardrail_version: str,
         project_key: kms.IKey,
         vault_key_arn: str,
         hmac_key_arn: str,
@@ -81,8 +78,6 @@ class VaultStack(Stack):
                 "KEY_ARN": hmac_key_arn,
                 "VAULT_TABLE": table_name,
                 "REQUIRED_GROUP": REQUIRED_GROUP,
-                "GUARDRAIL_ID": guardrail_id,
-                "GUARDRAIL_VERSION": guardrail_version,
                 "VAULT_RETENTION_SECONDS": str(periods.vault_retention_days * DAY),
                 "REISSUE_WINDOW_SECONDS": str(periods.reissue_window_seconds),
             },
@@ -134,10 +129,11 @@ class VaultStack(Stack):
                 conditions={"ForAllValues:StringLike": index, **present},
             )
         )
+        # InvokeGuardrailChecks has no resource to name (ADR 0010): only this role holds it.
         tokenizer.add_to_principal_policy(
-            iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn])
+            iam.PolicyStatement(actions=["bedrock:InvokeGuardrailChecks"], resources=["*"])
         )
-        tokenizer.add_to_principal_policy(guardrail_key(self, project_key.key_arn, guardrail_id))
+        acknowledge(tokenizer, "AwsSolutions-IAM5[Resource::*]", CHECKS_HAS_NO_RESOURCE)
         self.restorer.role.add_to_principal_policy(
             iam.PolicyStatement(
                 actions=["dynamodb:BatchGetItem"],

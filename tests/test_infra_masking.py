@@ -45,21 +45,11 @@ def test_guardrail_has_builtin_types_and_no_regex(template):
     template.resource_count_is("AWS::Bedrock::GuardrailVersion", 1)
 
 
-def test_the_guardrail_detects_prompt_attacks_on_input_without_blocking(template):
-    """Detection only: the interceptor refuses the question or withholds the tool result, and
-    the agent's own model calls are not blocked by the filter."""
+def test_the_agents_guardrail_has_no_content_policy(template):
+    """Prompt attacks are assessed by the tokenizer (ADR 0010); a filter here would only
+    observe the agent's model calls, which do not assess tool results for prompt attacks."""
     [guardrail] = template.find_resources("AWS::Bedrock::Guardrail").values()
-    assert guardrail["Properties"]["ContentPolicyConfig"]["FiltersConfig"] == [
-        {
-            "Type": "PROMPT_ATTACK",
-            "InputStrength": "HIGH",
-            "InputAction": "NONE",
-            "InputEnabled": True,
-            "InputModalities": ["TEXT"],
-            "OutputStrength": "NONE",
-            "OutputEnabled": False,
-        }
-    ]
+    assert "ContentPolicyConfig" not in guardrail["Properties"]
 
 
 def test_probe_group_masks_the_same_patterns(template):
@@ -79,13 +69,13 @@ def test_probe_role_is_narrow(template):
     [policy] = template.find_resources("AWS::IAM::Policy").values()
     statements = policy["Properties"]["PolicyDocument"]["Statement"]
     assert sorted(str(s["Action"]) for s in statements) == [
-        "bedrock:ApplyGuardrail",
-        "kms:Decrypt",
+        "bedrock:InvokeGuardrailChecks",
         "logs:PutLogEvents",
     ]
-    [key] = [s for s in statements if s.get("Sid") == "GuardrailKey"]
-    assert list(key["Condition"]["StringEquals"]) == ["kms:ViaService"]
-    assert all(s["Resource"] != "*" for s in statements)
+    # InvokeGuardrailChecks has no resource (ADR 0010); every other statement names one.
+    assert [s["Action"] for s in statements if s["Resource"] == "*"] == [
+        "bedrock:InvokeGuardrailChecks"
+    ]
     template.has_resource_properties("AWS::IAM::Role", {"RoleName": "pii-token-test-probe"})
     template.has_resource_properties(
         "AWS::Logs::LogStream", {"LogStreamName": Match.exact("probe")}
@@ -99,9 +89,9 @@ def test_guardrail_version_reaches_consumers_through_deploy_not_an_export(test_c
     version_outputs = [o for o in masking.get("Outputs", {}).values()
                        if "Export" in o and "Version" in json.dumps(o["Value"])]  # fmt: skip
     assert not version_outputs
-    for name in ("PiiToken-test-Vault", "PiiToken-test-Agent"):
-        text = json.dumps(stacks[name])
-        assert '"GUARDRAIL_VERSION": "3"' in text
+    # The agent's model calls are the guardrail's only consumer (ADR 0010).
+    assert '"GUARDRAIL_VERSION": "3"' in json.dumps(stacks["PiiToken-test-Agent"])
+    assert "GUARDRAIL" not in json.dumps(stacks["PiiToken-test-Vault"])
 
 
 def test_old_guardrail_versions_stay_when_a_new_one_replaces_them(test_context):

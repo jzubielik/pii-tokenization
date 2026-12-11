@@ -1,24 +1,26 @@
-"""What ApplyGuardrail detects in free text, run by make verify-free-text.
+"""What the tokenizer's detector finds in free text, run by make verify-free-text.
 
-Every sample of tests/data/freetext.json goes RUNS times through the environment's guardrail,
-called as the interceptor calls it (source INPUT, the version the Vault stack uses), with the
-role pii-token-<env>-probe (the role of verify-regex-engines and verify-free-text). Each run
-records the action, the detected PII types and regex names with their action, and the output
-text, into results/free-text.json. Detection is a probabilistic model, so the runs may differ.
+Every sample of tests/data/freetext.json (English) and tests/data/freetext_pl.json (Polish) goes
+RUNS times through InvokeGuardrailChecks, called as the tokenizer calls it: the same request,
+the same proof of assessment and prompt attack threshold (guardrail_checks in
+lambdas/interceptor.py), with the role pii-token-<env>-probe (the role of verify-regex-engines
+and verify-free-text). Each run records the findings with their offsets and scores and the text
+as the tokenizer would mask it, into results/free-text.json. Detection is a probabilistic model,
+so the runs may differ.
 
-Checks: no_pii and tokens_only come back with action NONE, and no token is changed in any
-output; a changed token fails the check.
+Checks: no_pii and tokens_only come back without a finding, no token is changed in any output,
+every answer proves the text was assessed, no sample is taken for a prompt attack, and the
+findings of every run can be placed (piitoken.tokenizer.places); any of these fails the check.
 
 Measurement: each sample carries its expected entities as (type, exact substring of the text).
 For every type of guardrailTypes, per language and over all languages:
 - recall: expected entities detected in every run / expected entities. An entity is detected in
-  a run when a detection of the same type overlaps it; the interceptor calls the guardrail once
-  per text, so an entity missed in any run reaches the agent in plain form in such a call;
-- precision: detections that overlap an expected entity of their type / all detections of the
+  a run when a finding of the same type overlaps it; the tokenizer calls the detector once per
+  text, so an entity missed in any run reaches the agent in plain form in such a call;
+- precision: findings that overlap an expected entity of their type / all findings of the
   type, counted over all runs.
-A detection is located by its match, the literal substring of the text; a match found nowhere
-in the text overlaps nothing. Regex detections are not scored. The check also fails when the
-recall of a type in any language is below minRecall of the dataset.
+A finding is located by its match, the part of the text its offsets delimit. The check also fails
+when the recall of a type in any language is below minRecall of tests/data/freetext.json.
 """
 
 from __future__ import annotations
@@ -32,39 +34,47 @@ from pathlib import Path
 import boto3
 
 from infra.naming import PREFIX, validate_env
+from lambdas.interceptor import guardrail_checks
 from piitoken.identifiers import Identifiers
+from piitoken.tokenizer import Finding, PromptAttack, places
 from piitoken.vault import TOKEN
 
 ROOT = Path(__file__).resolve().parents[1]
-SAMPLES = ROOT / "tests/data/freetext.json"
+SAMPLES = (ROOT / "tests/data/freetext.json", ROOT / "tests/data/freetext_pl.json")
 RUNS = 3
 UNCHANGED = ("no_pii", "tokens_only")
 
 
-def detected(assessments: list[dict]) -> list[dict]:
-    found = []
-    for a in assessments:
-        policy = a.get("sensitiveInformationPolicy", {})
-        for e in policy.get("piiEntities", []):
-            found.append({"type": e["type"], "match": e.get("match"), "action": e.get("action")})
-        for r in policy.get("regexes", []):
-            found.append({"regex": r["name"], "match": r.get("match"), "action": r.get("action")})
-    return found
-
-
-def run_sample(apply, sample: dict) -> list[dict]:
+def run_sample(find, sample: dict, kinds: list[str]) -> list[dict]:
+    """RUNS calls of the detector on one sample. A run records its findings, the text masked as
+    the tokenizer masks free text, or the reason the tokenizer would refuse the text."""
     runs = []
+    text = sample["text"]
     for _ in range(RUNS):
-        out = apply(sample["text"])
-        text = out["outputs"][0]["text"] if out["outputs"] else sample["text"]
-        runs.append(
-            {
-                "action": out["action"],
-                "detected": detected(out.get("assessments", [])),
-                "output": text,
-            }
-        )
+        run: dict = {"detected": [], "output": text}
+        try:
+            findings = find(text)
+            run["detected"] = [_record(text, f) for f in findings]
+            run["output"] = _masked(text, places(text, findings, kinds))
+        except PromptAttack:
+            run["refused"] = "prompt attack"
+        except (ValueError, KeyError) as exc:
+            run["refused"] = type(exc).__name__
+        runs.append(run)
     return runs
+
+
+def _record(text: str, f: Finding) -> dict:
+    return {"type": f.kind, "match": text[f.begin : f.end], "confidenceScore": f.score,
+            "beginOffset": f.begin, "endOffset": f.end}  # fmt: skip
+
+
+def _masked(text: str, spans: list[tuple[int, int, str]]) -> str:
+    out, done = "", 0
+    for start, end, kind in spans:
+        out += text[done:start] + f"{{{kind}}}"
+        done = end
+    return out + text[done:]
 
 
 def problems(results: list[dict]) -> list[str]:
@@ -72,15 +82,20 @@ def problems(results: list[dict]) -> list[str]:
     for r in results:
         tokens = set(TOKEN.findall(r["text"]))
         for i, run in enumerate(r["runs"], 1):
-            if r["id"] in UNCHANGED and run["action"] != "NONE":
-                found.append(f"{r['id']} run {i}: action {run['action']}, expected NONE")
+            if "refused" in run:
+                found.append(f"{r['id']} run {i}: refused ({run['refused']})")
+                continue
+            if r["id"] in UNCHANGED and run["detected"]:
+                found.append(f"{r['id']} run {i}: {len(run['detected'])} findings, expected none")
             if tokens - set(TOKEN.findall(run["output"])):
                 found.append(f"{r['id']} run {i}: a token was changed")
     return found
 
 
 def load_dataset() -> dict:
-    return json.loads(SAMPLES.read_text())
+    """The samples of every language; minRecall and its status from the first file."""
+    first, *rest = (json.loads(path.read_text()) for path in SAMPLES)
+    return {**first, "samples": [s for d in (first, *rest) for s in d["samples"]]}
 
 
 def _spans(text: str, part: str | None) -> list[tuple[int, int]]:
@@ -161,13 +176,6 @@ def _ratio(part: int, whole: int) -> str:
     return f"{part:>3}/{whole:<3} {part / whole:5.2f}" if whole else f"{'-':>14}"
 
 
-def guardrail(session, env: str) -> tuple[str, str]:
-    """The guardrail of the interceptor and the agent (outputs of the Masking stack)."""
-    outputs = session.client("cloudformation").describe_stacks(StackName=f"PiiToken-{env}-Masking")
-    values = {o["OutputKey"]: o["OutputValue"] for o in outputs["Stacks"][0]["Outputs"]}
-    return values["GuardrailIdentifier"], values["GuardrailVersionNumber"]
-
-
 def probe_session(session, account: str, env: str):
     role = f"arn:aws:iam::{account}:role/{PREFIX}/{PREFIX}-{env}-probe"
     creds = session.client("sts").assume_role(RoleArn=role, RoleSessionName="verify-free-text")
@@ -186,20 +194,12 @@ def main() -> int:
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    gid, version = guardrail(session, env)
+    kinds = Identifiers.load().guardrail_types
     runtime = probe_session(session, account, env).client("bedrock-runtime")
-
-    def apply(text: str) -> dict:
-        return runtime.apply_guardrail(
-            guardrailIdentifier=gid,
-            guardrailVersion=version,
-            source="INPUT",
-            content=[{"text": {"text": text}}],
-        )
-
+    find = guardrail_checks(runtime, kinds)
     data = load_dataset()
-    results = [{**s, "runs": run_sample(apply, s)} for s in data["samples"]]
-    metrics = score(results, Identifiers.load().guardrail_types)
+    results = [{**s, "runs": run_sample(find, s, kinds)} for s in data["samples"]]
+    metrics = score(results, kinds)
     found = problems(results) + recall_failures(metrics, data["minRecall"])
     out = ROOT / "results" / "free-text.json"
     out.parent.mkdir(exist_ok=True)
@@ -208,8 +208,7 @@ def main() -> int:
             {
                 "test": "verify-free-text",
                 "time": datetime.now(UTC).isoformat(timespec="seconds"),
-                "guardrailVersion": version,
-                "source": "INPUT",
+                "detector": "InvokeGuardrailChecks",
                 "runs": RUNS,
                 "recall": "detected in every run",
                 "byType": metrics["byType"],
@@ -228,8 +227,9 @@ def main() -> int:
     )
     for r in results:
         for i, run in enumerate(r["runs"], 1):
-            kinds = ", ".join(d.get("type") or d.get("regex") for d in run["detected"]) or "-"
-            print(f"{r['id']:<26} run {i}: {run['action']:<20} [{kinds}]  {run['output']!r}")
+            found_kinds = ", ".join(d["type"] for d in run["detected"]) or "-"
+            state = run.get("refused", "assessed")
+            print(f"{r['id']:<26} run {i}: {state:<14} [{found_kinds}]  {run['output']!r}")
     print(f"{'type':<8} {'lang':<5} {'recall':>14} {'precision':>14}")
     for lang, by_type in metrics["byLanguage"].items():
         for t, m in by_type.items():

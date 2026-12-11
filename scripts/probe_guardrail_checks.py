@@ -31,7 +31,7 @@ from infra.naming import PREFIX, PROJECT
 from lambdas.interceptor import checks_request
 from lambdas.tools import CLAIMS
 from scripts.probe_support import ROOT, Cleanup, start, write_evidence
-from scripts.verify_free_text import detected, score
+from scripts.verify_free_text import score
 
 PROBE = "guardrail-checks-probe"
 SAMPLES = (ROOT / "tests/data/freetext.json", ROOT / "tests/data/freetext_pl.json")
@@ -90,7 +90,12 @@ def checks_detected(text: str, result: dict) -> tuple[list[dict], list[str]]:
 def apply_detected(result: dict) -> list[dict]:
     """The personal data ApplyGuardrail found. With the full output scope the assessment lists
     every configured type, the ones not found with the action NONE and an empty match."""
-    return [d for d in detected(result.get("assessments", [])) if d["action"] != "NONE"]
+    return [
+        {"type": e["type"], "match": e.get("match"), "action": e.get("action")}
+        for a in result.get("assessments", [])
+        for e in a.get("sensitiveInformationPolicy", {}).get("piiEntities", [])
+        if e.get("action") != "NONE"
+    ]
 
 
 def apply_attack(result: dict) -> dict | None:

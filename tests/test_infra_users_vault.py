@@ -179,23 +179,20 @@ def test_roles_are_narrow(app):
     assert actions(tokenizer) == LOGS | {
         "dynamodb:PutItem",
         "dynamodb:GetItem",
-        "bedrock:ApplyGuardrail",
-        "kms:Decrypt",
+        "bedrock:InvokeGuardrailChecks",
     }
     assert actions(restorer) == LOGS | {"dynamodb:BatchGetItem"}
     assert actions(tools) == LOGS
-    (guardrail,) = [s for s in tokenizer if s.get("Sid") == "GuardrailKey"]
-    assert set(guardrail["Condition"]["StringEquals"]) == {
-        "kms:ViaService",
-        "kms:EncryptionContext:aws:bedrock:guardrail-id",
-    }
+    # The one statement without a resource: the action has none (ADR 0010).
+    (checks,) = [s for s in tokenizer if s["Resource"] == "*"]
+    assert checks["Action"] == "bedrock:InvokeGuardrailChecks"
     for name, role in (("tokenizer", tokenizer), ("restorer", restorer), ("tools", tools)):
         (own,) = [s for s in role if s.get("Sid") == "OwnLogGroupKey"]
         assert own["Action"] == "kms:GenerateDataKey"
         assert "kms:ViaService" in own["Condition"]["StringEquals"]
         group = json.dumps(own["Condition"]["ArnEquals"]["kms:EncryptionContext:aws:logs:arn"])
         assert f':log-group:/aws/lambda/pii-token-test-{name}"' in group
-    for s in tokenizer + restorer + tools:
+    for s in [s for s in tokenizer if s is not checks] + restorer + tools:
         assert s["Resource"] != "*"
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
@@ -253,11 +250,11 @@ def variables(t: Template, name: str) -> dict:
     return function(t, name)["Properties"]["Environment"]["Variables"]
 
 
-def test_only_the_tokenizer_gets_the_hmac_key_and_the_guardrail(app):
+def test_only_the_tokenizer_gets_the_hmac_key_and_no_function_a_guardrail(app):
     t = template(app, "PiiToken-test-Vault")
     tokenizer = variables(t, "pii-token-test-tokenizer")
     assert imported_from_keys(tokenizer["KEY_ARN"], "HmacKey")
-    assert {"GUARDRAIL_ID", "GUARDRAIL_VERSION"} <= set(tokenizer)
+    assert not {"GUARDRAIL_ID", "GUARDRAIL_VERSION"} & set(tokenizer)
     assert set(variables(t, "pii-token-test-restorer")) == {"VAULT_TABLE", "REQUIRED_GROUP"}
 
 

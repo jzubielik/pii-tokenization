@@ -115,6 +115,12 @@ Resources:
             Effect: Allow
             Action: bedrock:ApplyGuardrail
             Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
+          - Sid: GuardrailChecks
+            # The tokenizer's detector (ADR 0010). The action has no resource; the role policy
+            # grants it to the tokenizer alone.
+            Effect: Allow
+            Action: bedrock:InvokeGuardrailChecks
+            Resource: "*"
           - Sid: Memory
             Effect: Allow
             Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:GetEvent, bedrock-agentcore:ListEvents,

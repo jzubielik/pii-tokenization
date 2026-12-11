@@ -19,7 +19,8 @@ from infra.config import (
 from infra.naming import PREFIX, Names
 from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import KEY_EVENTS, alarm_arns
-from infra.stacks.encryption import guardrail_key, kms_via, log_group_arns
+from infra.stacks.encryption import kms_via, log_group_arns
+from infra.stacks.nag import CHECKS_HAS_NO_RESOURCE, acknowledge
 
 PII_TYPES = guardrail_types()
 # Set explicitly for both directions: with only Action set, the deployed guardrail returned no
@@ -31,20 +32,6 @@ DIRECTIONS = {
     "input_enabled": True,
     "output_action": "ANONYMIZE",
     "output_enabled": True,
-}
-# Instructions written into a question or a tool's free text. Detection only (inputAction NONE):
-# the interceptor reads detected and refuses the question or withholds the whole tool result
-# (docs/threat-model.md). The filter has no output direction. With action NONE it blocks nothing
-# in the agent's own model calls either, where tool results are not assessed for prompt attacks
-# at all (Amazon Bedrock User Guide, "Detect prompt attacks with Amazon Bedrock Guardrails").
-PROMPT_ATTACK = {
-    "type": "PROMPT_ATTACK",
-    "input_strength": "HIGH",
-    "input_action": "NONE",
-    "input_enabled": True,
-    "input_modalities": ["TEXT"],
-    "output_strength": "NONE",
-    "output_enabled": False,
 }
 
 
@@ -78,10 +65,15 @@ class MaskingStack(Stack):
         # {INVALID_NATIONAL_ID} by the interceptor, exactly on the digit run; a guardrail regex
         # cannot express the boundary without lookaround and missed the second of two IDs joined
         # by a comma (make probe-patterns, 2026-12-06).
+        # The guardrail of the agent's model calls: a second layer that masks personal data
+        # the tokenizer missed. Prompt attacks are assessed by the tokenizer before the agent
+        # sees a text (ADR 0010); here a filter would only observe, as tool results are not
+        # assessed for prompt attacks in model calls (Amazon Bedrock User Guide, "Detect prompt
+        # attacks with Amazon Bedrock Guardrails").
         self.guardrail, self.version = self._guardrail(
             "Guardrail",
             n.guardrail,
-            {"pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES], "content": [PROMPT_ATTACK]},
+            {"pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES]},
         )
 
         self.probe_group = logs.LogGroup(
@@ -107,14 +99,14 @@ class MaskingStack(Stack):
             "ProbeRole",
             role_name=n.resource("probe"),
             assumed_by=iam.AccountRootPrincipal(),
-            description="Test scripts: ApplyGuardrail and writes to the regex probe log group",
+            description="Test scripts: the tokenizer's detector and the regex probe log group",
         )
+        # make verify-free-text calls the detector as the tokenizer does; the action has no
+        # resource (ADR 0010).
         self.probe_role.add_to_policy(
-            iam.PolicyStatement(
-                actions=["bedrock:ApplyGuardrail"],
-                resources=[self.guardrail.attr_guardrail_arn],
-            )
+            iam.PolicyStatement(actions=["bedrock:InvokeGuardrailChecks"], resources=["*"])
         )
+        acknowledge(self.probe_role, "AwsSolutions-IAM5[Resource::*]", CHECKS_HAS_NO_RESOURCE)
         self.probe_role.add_to_policy(
             iam.PolicyStatement(
                 actions=["logs:PutLogEvents"],
@@ -128,7 +120,6 @@ class MaskingStack(Stack):
                 ],
             )
         )
-        self.probe_role.add_to_policy(guardrail_key(self, self.key.key_arn, None))
         for name, value in {
             "ProjectKeyArn": self.key.key_arn,
             "GuardrailIdentifier": self.guardrail.attr_guardrail_id,
