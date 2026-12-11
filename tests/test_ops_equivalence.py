@@ -15,6 +15,7 @@ from these intended differences:
   shell's PROMPT through); users mounts state/ for its passwords file;
 - login and refresh-login, which ran on the host, run in a container;
 - checkov lists every check, not only the failed ones (no ``--quiet``);
+- the probes mount docs/evidence for their evidence, in place of results/;
 - with make's terminal every target gets one, not only those that read standard input.
 """
 
@@ -354,6 +355,9 @@ LOGS = ["-v", "/repo/logs:/work/logs"]
 TOKENS_RW = ["-v", "/home/op/.config/pii-tokenization:/tmp/.config/pii-tokenization"]
 # make users writes the passwords to state/users/<env>.txt instead of printing them.
 INTENDED = {"users": (["-v", "/repo/state:/work/state"],)}
+# The probes write their evidence to docs/evidence, kept in the repository.
+RESULTS_MOUNT = "/repo/results:/work/results"
+EVIDENCE_MOUNT = "/repo/docs/evidence:/work/docs/evidence"
 
 
 def _plan(target: str, cli: dict[str, str], shell=(), host: Host = HOST) -> list[str]:
@@ -449,6 +453,8 @@ def test_plan_runs_the_makefiles_container(name):
         recorded[at - 1 : at + 1] = ["-e", f"PROMPT={cli['PROMPT']}"] if "PROMPT" in cli else []
     if target == "checkov":
         recorded = [a.replace("checkov --quiet ", "checkov ") for a in recorded]
+    if target.startswith("probe-"):
+        recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
     at = recorded.index(IMAGE)
     assert without(options, LOGS, TOKENS_RW, *INTENDED.get(target, ())) == recorded[:at]
     assert steps == [recorded[at + 1 :]]

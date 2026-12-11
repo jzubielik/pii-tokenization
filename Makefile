@@ -317,16 +317,17 @@ verify-role-separation:
 refresh-login:
 	$(call ops,refresh-login,,$(TOKENS))
 
-# Candidate identifier patterns measured on a temporary guardrail and log group, both deleted
-# at the end (scripts/probe_patterns.py).
+# Probes (docs/runbook.md section 8.3): a service's behaviour measured on temporary resources,
+# deleted at the end; the record goes to docs/evidence/<probe>.json, committed with the change.
+# Candidate identifier patterns on temporary guardrails and log groups
+# (scripts/probe_patterns.py).
 probe-patterns:
-	$(call ops,probe-patterns,results)
+	$(call ops,probe-patterns,docs/evidence)
 
 # The tools gateway's answers on the project's MCP version, without interceptors, from a
-# temporary gateway on the environment's tools function, deleted at the end
-# (scripts/probe_mcp_protocol.py).
+# temporary gateway on the environment's tools function (scripts/probe_mcp_protocol.py).
 probe-mcp-protocol:
-	$(call ops,probe-mcp-protocol,results)
+	$(call ops,probe-mcp-protocol,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).

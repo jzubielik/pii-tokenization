@@ -5,32 +5,31 @@ Target: every engine matches a run of exactly 11 digits, as the Python tokenizer
 (timestamps, account ids). CloudWatch forbids parentheses in a custom identifier, so it gets
 one identifier per position of the number in the event; the guardrail is tried with lookarounds.
 
-Creates a guardrail and a log group named pii-token-<env>-pattern-probe, writes the samples,
-reads the results and deletes both, also when a step fails. Results:
-results/pattern-probe.json. Read-only for the project's own resources.
+Creates two guardrails, pii-token-<env>-pattern-probe-candidate and -control, and two log
+groups under /pii-token/<env>/, writes the samples, reads the results and deletes all four,
+also when a step fails (scripts/probe_support.py). Evidence: docs/evidence/pattern-probe.json,
+for the CloudWatch identifiers of piitoken/identifiers.json and GUARDRAIL_PATTERNS.
+Read-only for the project's own resources.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import string
 import sys
 import time
-from datetime import UTC, datetime
-from pathlib import Path
 
-import boto3
 from botocore.exceptions import ClientError
 
 from infra.config import cloudwatch_identifiers
-from infra.naming import PREFIX, validate_env
+from infra.naming import PREFIX
 from piitoken.identifiers import Identifiers
+from scripts.probe_support import ROOT, Cleanup, start, write_evidence
 from scripts.verify_regex_engines import maskable, python_spans
 
-ROOT = Path(__file__).resolve().parents[1]
+PROBE = "pattern-probe"
 SAMPLES = ROOT / "tests/data/regex_samples.json"
 EXTRA = [
     {"id": "only", "text": "12345678903"},
@@ -166,10 +165,7 @@ def mask_verdict(text: str, masked: str) -> dict:
 
 
 def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+    env, session, account = start()
     name = f"{PREFIX}-{env}-pattern-probe"
     group = f"/{PREFIX}/{env}/pattern-probe"
     bedrock, logs = session.client("bedrock"), session.client("logs")
@@ -180,18 +176,22 @@ def main() -> int:
     rows: list[dict] = []
     guardrail_error = None
     groups = {"candidate": group, "control": f"{group}-control"}
-    created: list[str] = []
-    try:
+    with Cleanup() as cleanup:
         for kind in groups:
             patterns = GUARDRAIL_PATTERNS if kind == "candidate" else CONTROL_PATTERNS
             try:
-                gids[kind] = make_guardrail(bedrock, f"{name}-{kind}", patterns)
+                gid = gids[kind] = make_guardrail(bedrock, f"{name}-{kind}", patterns)
             except ClientError as e:
                 guardrail_error = str(e)
                 print(f"guardrail ({kind}) refused the patterns: {guardrail_error}")
+                continue
+            cleanup.add(
+                f"guardrail {gid}",
+                lambda gid=gid: bedrock.delete_guardrail(guardrailIdentifier=gid),
+            )
         for kind, g in groups.items():
             logs.create_log_group(logGroupName=g)
-            created.append(g)
+            cleanup.add(f"log group {g}", lambda g=g: logs.delete_log_group(logGroupName=g))
             logs.put_retention_policy(logGroupName=g, retentionInDays=1)
             patterns = CLOUDWATCH_PATTERNS if kind == "candidate" else CONTROL_PATTERNS
             logs.put_data_protection_policy(
@@ -209,21 +209,11 @@ def main() -> int:
             for kind in groups:
                 row[kind] = mask_verdict(s["text"], masked[kind][s["id"]])
             rows.append(row)
-    finally:
-        for gid in gids.values():
-            bedrock.delete_guardrail(guardrailIdentifier=gid)
-            print(f"deleted guardrail {gid}")
-        for g in created:
-            logs.delete_log_group(logGroupName=g)
-            print(f"deleted log group {g}")
 
-    out = ROOT / "results" / "pattern-probe.json"
-    out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps({
-        "time": datetime.now(UTC).isoformat(timespec="seconds"),
+    out = write_evidence(PROBE, {
         "guardrailPatterns": GUARDRAIL_PATTERNS, "guardrailError": guardrail_error,
         "cloudwatchPatterns": CLOUDWATCH_PATTERNS, "samples": rows,
-    }, indent=2, ensure_ascii=False) + "\n")  # fmt: skip
+    }, account, session.region_name)  # fmt: skip
     for r in rows:
         print(f"{r['id']}: python {r['python']}")
         for kind in groups:
@@ -232,7 +222,7 @@ def main() -> int:
                 print(f"    guardrail-{kind:<10} {g['matches']}  {g['output']!r}")
         for kind in groups:
             print(f"    logs-{kind:<15} {r[kind]['verdict']:<18} {r[kind]['masked']!r}")
-    print(f"pattern-probe: {out.relative_to(ROOT)}")
+    print(f"evidence: {out.relative_to(ROOT)}")
     return 0
 
 

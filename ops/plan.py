@@ -406,8 +406,10 @@ AWS = {
         "account", tuple(_module("verify_role_separation")), writable=("results",)
     ),
     "refresh-login": Aws("env", refresh=("USER",)),
-    "probe-patterns": Aws("env", tuple(_module("probe_patterns")), writable=("results",)),
-    "probe-mcp-protocol": Aws("env", tuple(_module("probe_mcp_protocol")), writable=("results",)),
+    "probe-patterns": Aws("env", tuple(_module("probe_patterns")), writable=("docs/evidence",)),
+    "probe-mcp-protocol": Aws(
+        "env", tuple(_module("probe_mcp_protocol")), writable=("docs/evidence",)
+    ),
     "verify-client-id": Aws(
         "env",
         tuple(_module("verify_client_id")),

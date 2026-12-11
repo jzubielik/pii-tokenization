@@ -6,30 +6,28 @@ RESULT); this records the parts a gateway on the project's MCP version sends, un
 interceptor. Creates a role, a gateway with IAM inbound authorization and one Lambda target on
 the environment's tools function, named pii-token-<env>-mcp-probe; sends server/discover,
 tools/list, two tools/call and an initialize of an earlier version; deletes all three, also when
-a step fails. The tools function returns the sample data of lambdas/tools.py. Results:
-results/mcp-protocol-probe.json (the answers as received) and a summary on standard output.
+a step fails (scripts/probe_support.py). The tools function returns the sample data of
+lambdas/tools.py. Evidence: docs/evidence/mcp-protocol-probe.json (the answers as received; the
+basis of docs/adr/0009) and a summary on standard output.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
 
-import boto3
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 
 from infra.config import MCP_PROTOCOL_VERSION
-from infra.naming import PREFIX, PROJECT, validate_env
+from infra.naming import PREFIX, PROJECT, ROLE_PATH
 from lambdas.tools import TOOL_SCHEMAS
+from scripts.probe_support import ROOT, Cleanup, start, write_evidence
 
-ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results/mcp-protocol-probe.json"
+PROBE = "mcp-protocol-probe"
 TARGET = "Claims"
 TOOL = "Claims___get_claim"
 EARLIER_VERSION = "2025-03-26"
@@ -110,46 +108,68 @@ def wait(read, done: tuple[str, ...]) -> str:
     raise SystemExit("timed out waiting for the probe gateway")
 
 
+def delete_target(control, gateway_id: str, target_id: str) -> None:
+    control.delete_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id)
+    for _ in range(60):
+        try:
+            control.get_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id)
+        except control.exceptions.ResourceNotFoundException:
+            return
+        time.sleep(5)
+    raise TimeoutError(f"target {target_id} still exists")
+
+
+def delete_gateway(control, gateway_id: str) -> None:
+    for _ in range(30):
+        try:
+            control.delete_gateway(gatewayIdentifier=gateway_id)
+            return
+        except control.exceptions.ConflictException:
+            time.sleep(5)
+    raise TimeoutError(f"gateway {gateway_id} could not be deleted (conflict)")
+
+
 def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
+    env, session, account = start()
     region = session.region_name
-    account = session.client("sts").get_caller_identity()["Account"]
-    if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     iam, control = session.client("iam"), session.client("bedrock-agentcore-control")
     tools = session.client("lambda").get_function(FunctionName=f"{PREFIX}-{env}-tools")
     tools_arn = tools["Configuration"]["FunctionArn"]
     name = f"{PREFIX}-{env}-mcp-probe"
     tags = {"project": PROJECT, "env": env}
     record: dict = {"version": MCP_PROTOCOL_VERSION, "calls": []}
-    role = gateway_id = target_id = None
-    try:
-        iam.create_role(
+    with Cleanup() as cleanup:
+        role = iam.create_role(
             RoleName=name,
+            Path=ROLE_PATH,
             AssumeRolePolicyDocument=json.dumps({"Version": "2012-10-17", "Statement": [{
                 "Effect": "Allow", "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
                 "Action": "sts:AssumeRole",
                 "Condition": {"StringEquals": {"aws:SourceAccount": account}}}]}),
             Tags=[{"Key": k, "Value": v} for k, v in tags.items()],
-        )  # fmt: skip
-        role = name
+        )["Role"]  # fmt: skip
+        cleanup.add(f"role {name}", lambda: iam.delete_role(RoleName=name))
         invoke = {"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": tools_arn}
         iam.put_role_policy(
             RoleName=name,
             PolicyName="invoke-tools",
             PolicyDocument=json.dumps({"Version": "2012-10-17", "Statement": [invoke]}),
         )
+        cleanup.add(
+            f"policy invoke-tools of {name}",
+            lambda: iam.delete_role_policy(RoleName=name, PolicyName="invoke-tools"),
+        )
         time.sleep(15)  # a new role is not assumable at once
         gateway = control.create_gateway(
             name=name,
-            roleArn=f"arn:{session.get_partition_for_region(region)}:iam::{account}:role/{name}",
+            roleArn=role["Arn"],
             protocolType="MCP",
             protocolConfiguration={"mcp": {"supportedVersions": [MCP_PROTOCOL_VERSION]}},
             authorizerType="AWS_IAM",
             tags=tags,
         )
         gateway_id, url = gateway["gatewayId"], gateway["gatewayUrl"]
+        cleanup.add(f"gateway {gateway_id}", lambda: delete_gateway(control, gateway_id))
         read_gateway = lambda: control.get_gateway(gatewayIdentifier=gateway_id)  # noqa: E731
         record["gateway"] = wait(read_gateway, ("READY", "FAILED"))
         record["protocolConfiguration"] = read_gateway().get("protocolConfiguration")
@@ -161,38 +181,17 @@ def main() -> int:
             credentialProviderConfigurations=[{"credentialProviderType": "GATEWAY_IAM_ROLE"}],
         )  # fmt: skip
         target_id = target["targetId"]
+        cleanup.add(f"target {target_id}", lambda: delete_target(control, gateway_id, target_id))
         record["target"] = wait(
             lambda: control.get_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id),
             ("READY", "FAILED", "SYNCHRONIZE_UNSUCCESSFUL"),
         )
         for body, headers in requests():
             record["calls"].append(signed_post(session, region, url, body, headers))
-    finally:
-        if target_id:
-            control.delete_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id)
-            for _ in range(60):
-                try:
-                    control.get_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id)
-                except control.exceptions.ResourceNotFoundException:
-                    break
-                time.sleep(5)
-        if gateway_id:
-            for _ in range(30):
-                try:
-                    control.delete_gateway(gatewayIdentifier=gateway_id)
-                    break
-                except control.exceptions.ConflictException:
-                    time.sleep(5)
-        if role:
-            iam.delete_role_policy(RoleName=role, PolicyName="invoke-tools")
-            iam.delete_role(RoleName=role)
-        deleted = {"role": role, "gateway": gateway_id, "target": target_id}
-        print("deleted: " + ", ".join(f"{k} {v or '-'}" for k, v in deleted.items()))
     record["summary"] = summary(record["calls"])
-    RESULTS.parent.mkdir(exist_ok=True)
-    RESULTS.write_text(json.dumps(record, indent=2) + "\n")
+    path = write_evidence(PROBE, record, account, region)
     print(json.dumps(record["summary"], indent=2))
-    print(f"answers: {RESULTS.relative_to(ROOT)}")
+    print(f"evidence: {path.relative_to(ROOT)}")
     return 0
 
 

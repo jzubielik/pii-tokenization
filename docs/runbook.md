@@ -424,13 +424,6 @@ is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
 | 9 | `make verify-kms-deny ENV=<env>` | The Runtime role cannot use the project key or the Memory key outside the services it calls through (IAM policy simulator). |
 | 10 | `make verify-span-values ENV=<env>` | Spans are masked. Performs up to three paid model invocations; execute last. |
 
-`make probe-mcp-protocol ENV=<env>` records the answers of a gateway on the project's MCP version
-(2026-07-28) without interceptors: the parts of a `tools/call` result are the ones the tokenizer
-passes on ([ADR 0009](adr/0009-mcp-2026-07-28-on-the-tools-gateway.md)). It creates a temporary
-role, gateway and target named `pii-token-<env>-mcp-probe` and deletes them, also when a step
-fails; answers in `results/mcp-protocol-probe.json`. Execute it again after a change of the MCP
-version or of the `mcp` client.
-
 Checks 4 and 5 deploy rule variants of the Gateway stack and restore the production variant on
 completion. Each check writes a file in `results/` (counts, statuses and the texts of the
 synthetic test samples; never the contents of log events). The exit code is non-zero if a
@@ -523,6 +516,37 @@ the number of runs is detected inconsistently; one with 0 is not detected.
 
 The first measured values, and the thresholds confirmed or corrected from them, will be
 recorded in the repository after the next run on an account.
+
+### 8.3 Probes
+
+**Purpose:** record how an AWS service behaves where a design decision depends on it and the
+service documentation does not state it.
+
+A verification target (`make verify-*`) checks a property of the deployed environment and fails
+when the property does not hold. A probe (`make probe-*`) does not check the environment: it
+creates temporary resources, sends them prepared input, records the answers and deletes the
+resources. Its record is evidence for a decision and is kept in the repository, in
+`docs/evidence/<probe>.json`, with the time and Region of the run and the account ID replaced by
+`<account>`.
+
+| Command | Measures | Temporary resources | Evidence, decision | Execute again after |
+| --- | --- | --- | --- | --- |
+| `make probe-mcp-protocol ENV=<env>` | The answers of a gateway on the project's MCP version (2026-07-28) without interceptors: the parts of each result, the answer to an earlier version's `initialize`. | Role, gateway and target `pii-token-<env>-mcp-probe` on the environment's tools function, IAM inbound authorization. | `docs/evidence/mcp-protocol-probe.json`; the parts of a `tools/call` result the tokenizer passes on ([ADR 0009](adr/0009-mcp-2026-07-28-on-the-tools-gateway.md)). | A change of the MCP version, of the `mcp` client or of the tools. |
+| `make probe-patterns ENV=<env>` | Whether the guardrail and CloudWatch data protection match a national ID as the tokenizer does: a run of exactly 11 digits, nothing inside a longer run (timestamps, account IDs). | Guardrails `pii-token-<env>-pattern-probe-candidate` and `-control`, log groups `/pii-token/<env>/pattern-probe` and `-control`. | `docs/evidence/pattern-probe.json`; the national ID rules of the data protection policy in `piitoken/identifiers.json` (section 16), and national IDs found by the tokenizer's pattern, not by the guardrail ([ADR 0007](adr/0007-guardrail-as-the-detector-of-personal-data-in-free-text.md)). | A change of an identifier pattern. |
+
+**Prerequisites:** the environment's stacks are deployed (`probe-mcp-protocol` uses the tools
+function); the administrator's profile (section 2.1).
+
+**Cleanup:** each probe deletes its resources in the reverse order of creation, also when a step
+fails; a deletion that fails does not stop the others, is printed with its error and makes the
+exit code non-zero. The names of the temporary resources belong to the environment
+(`PROBE_COMPONENTS` in `infra/naming.py`), so `make verify-destroyed ENV=<env>` reports one left
+behind, and the role is under the project's role path, which `make verify-unbootstrapped`
+checks.
+
+**Committing the evidence:** the probe writes the file in the working tree; it is committed with
+the change it supports. A new record replaces the previous one; the history of the file keeps
+the earlier runs.
 
 ## 9. Removal
 

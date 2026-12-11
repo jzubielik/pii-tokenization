@@ -72,6 +72,9 @@ COMPONENTS = (
     "tokenizer-errors", "tokens-in-links", "tools", "tools-errors", "users", "vault",
 )  # fmt: skip
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
+# The temporary resources of the probes (scripts/probe_support.py), pii-token-<env>-<component>:
+# owned by the environment, so make verify-destroyed reports one a probe failed to delete.
+PROBE_COMPONENTS = ("mcp-probe", "pattern-probe-candidate", "pattern-probe-control")
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # AgentCore's, for the workload identities of Runtimes and gateways: also one per account.
@@ -131,7 +134,7 @@ class Names:
         fixed = {
             self.guardrail,
             *(self.stack(part) for part in parts),
-            *(self.resource(component) for component in COMPONENTS),
+            *(self.resource(component) for component in COMPONENTS + PROBE_COMPONENTS),
             *(f"{self._snake}_{component}" for component in SNAKE_COMPONENTS),
         }
         generated = (

@@ -39,7 +39,8 @@ Every other unknown part, `_meta` included, still withholds it.
 `make probe-mcp-protocol` creates a gateway with `SupportedVersions` `["2026-07-28"]`, IAM inbound
 authorization, no interceptors and one Lambda target on the environment's tools function, sends
 five requests and deletes the gateway, its target and its role (`scripts/probe_mcp_protocol.py`,
-answers in `results/mcp-protocol-probe.json`). Measured 2026-12-11 in us-east-2:
+evidence in `docs/evidence/mcp-protocol-probe.json`, runbook section 8.3). Measured 2026-12-11
+in us-east-2:
 
 | Request | HTTP | Parts of `result` |
 | --- | --- | --- |
