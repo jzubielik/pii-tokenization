@@ -63,6 +63,10 @@ from MCP server targets only (AgentCore guide, "Use elicitation with your AgentC
 - **Tool arguments stay in the body.** On 2026-07-28 a client copies an argument annotated with
   `x-mcp-header` into an HTTP header, and the request interceptor restores tokens in the body
   only. No tool schema carries the annotation (`tests/test_tools.py`).
+- **An existing tools gateway is replaced, not updated.** The CloudFormation schema does not mark
+  `ProtocolType` as create-only, but the service refuses the change: `UPDATE_FAILED` "Protocol
+  type cannot be updated for an existing gateway" (measured 2026-12-11; the stack rolled back). An
+  environment deployed before this decision is torn down and deployed again (runbook, section 17).
 - **Measurements of the tool path are repeated.** Tool calls, the policy engine's decisions on
   them and the tools gateway's logs were measured on the handshake-era protocol before this
   decision, and are measured again after it (runbook, sections 7 and 8).
