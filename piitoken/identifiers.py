@@ -118,6 +118,9 @@ class Identifiers:
         self.argument_kinds: dict[str, list[str]] = config.get("argumentKinds", {})
         # The types of personal data the guardrail is configured to detect in free text.
         self.guardrail_types: list[str] = config.get("guardrailTypes", [])
+        # Words that stand before a value of a kind and belong to its place: the detector leaves
+        # the Polish street type (ul., al.) out of an address (make eval-detector, 2026-12-11).
+        self.place_prefixes: dict[str, list[str]] = config.get("placePrefixes", {})
         self.patterns = [_pattern(entry) for entry in config["patterns"]]
 
     @classmethod

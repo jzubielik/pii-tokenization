@@ -12,7 +12,7 @@ from infra.config import REQUIRED_GROUP
 from lambdas.interceptor import RESTORE, TOKENIZE, served_by, without_mac
 from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
-from piitoken.tokenizer import Finding, PromptAttack, Tokenizer
+from piitoken.tokenizer import Finding, PromptAttack, Tokenizer, places
 from piitoken.vault import TOKEN, MemoryStore, Vault, VaultWriteCancelled, local_mac
 from scripts.caller import bearer, headers
 
@@ -455,6 +455,45 @@ def test_a_chain_of_overlapping_findings_is_one_token(vault):
     found = detecting(("NAME", "Anna Maria"), ("NAME", "Maria Nowak"), ("ADDRESS", "Nowak Street"))
     prompt = prompt_of(ask(vault, question, found))
     assert prompt == f"Ask {vault.tokenize('ADDRESS', 'Anna Maria Nowak Street')}"
+
+
+def test_a_polish_street_type_before_an_address_joins_its_token(vault):
+    """The detector leaves ul. out of a Polish address; the place takes it in."""
+    question = "Adres: ul. Testowa 5, 31-000 Kraków oraz Ul.Polna 2."
+    found = detecting(("ADDRESS", "Testowa 5, 31-000 Kraków"), ("ADDRESS", "Polna 2"))
+    prompt = prompt_of(ask(vault, question, found))
+    first = vault.tokenize("ADDRESS", "ul. Testowa 5, 31-000 Kraków")
+    second = vault.tokenize("ADDRESS", "Ul.Polna 2")
+    assert prompt == f"Adres: {first} oraz {second}."
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "start"),
+    [
+        # English: the street type follows the name and is in the finding.
+        ("at 12 Main Street", "12 Main Street", 3),
+        # A prefix glued to a word before it is not one.
+        ("example.pl. Testowa 5", "Testowa 5", 12),
+        # Not a prefix of a name.
+        ("pan ul. Jan Nowak", "Jan Nowak", 8),
+    ],
+)
+def test_a_place_takes_a_prefix_only_of_its_kind_and_as_a_word(text, value, start):
+    begin = text.index(value)
+    kind = "NAME" if value == "Jan Nowak" else "ADDRESS"
+    found = [Finding(kind, begin, begin + len(value), 0.9)]
+    kinds = Identifiers.load().guardrail_types
+    assert places(text, found, kinds, Identifiers.load().place_prefixes)[0][0] == start
+
+
+def test_a_prefix_never_reaches_into_the_previous_place():
+    text = "Jan Nowak ul. Polna 2"
+    found = [Finding("NAME", 0, 13, 0.9), Finding("ADDRESS", 14, 21, 0.9)]
+    kinds = Identifiers.load().guardrail_types
+    assert places(text, found, kinds, Identifiers.load().place_prefixes) == [
+        (0, 13, "NAME"),
+        (14, 21, "ADDRESS"),
+    ]
 
 
 def by_place(*found: Finding):

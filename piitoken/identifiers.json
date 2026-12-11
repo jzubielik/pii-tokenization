@@ -30,6 +30,18 @@
     "NAME",
     "ADDRESS"
   ],
+  "placePrefixes": {
+    "ADDRESS": [
+      "ul.",
+      "al.",
+      "os.",
+      "pl.",
+      "ulica",
+      "aleja",
+      "osiedle",
+      "plac"
+    ]
+  },
   "cloudwatchManaged": [
     "Name",
     "Address",

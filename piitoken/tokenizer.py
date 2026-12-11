@@ -340,7 +340,12 @@ class Tokenizer:
     def _places(self, text: str) -> list[tuple[int, int, str]]:
         if not text.strip():
             return []
-        return places(text, self.find_pii(text), self.identifiers.guardrail_types)
+        return places(
+            text,
+            self.find_pii(text),
+            self.identifiers.guardrail_types,
+            self.identifiers.place_prefixes,
+        )
 
     def _detokenize_text(self, text: str, count: list[int]) -> str:
         count[0] += len(TOKEN.findall(text))
@@ -359,16 +364,36 @@ class Tokenizer:
         return node
 
 
-def places(text: str, findings: list[Finding], kinds: list[str]) -> list[tuple[int, int, str]]:
+def _with_prefix(text: str, start: int, floor: int, prefixes: list[str]) -> int:
+    """start moved back over a prefix word that stands right before it, or with spaces between,
+    and after the start of the text, whitespace or an opening punctuation mark; never before
+    floor, the end of the previous place or token."""
+    head = text[floor:start].rstrip(" ")
+    for prefix in prefixes:
+        at = len(head) - len(prefix)
+        if at < 0 or head[at:].casefold() != prefix.casefold():
+            continue
+        if at == 0 or head[at - 1].isspace() or head[at - 1] in "(,;:":
+            return floor + at
+    return start
+
+
+def places(
+    text: str,
+    findings: list[Finding],
+    kinds: list[str],
+    prefixes: dict[str, list[str]] | None = None,
+) -> list[tuple[int, int, str]]:
     """The places of personal data in text, as (start, end, kind) in order (ADR 0010).
 
     Findings that share a character are one place, transitively: one token covers them, so no
     part of either is left in the clear and the vault holds the text the place covers. The
     place's kind is that of its longest finding, then of the higher score, then the first in
-    kinds; the same findings always give the same place. A finding of a kind not in kinds, or
-    whose offsets delimit no part of text, is ValueError. A place inside a token is left to the
-    token; a place across a token's edge, or around a token, is ValueError: a token is never
-    rewritten."""
+    kinds; the same findings always give the same place. A place of a kind in prefixes starts at
+    a prefix word right before it (ul. before a Polish street). A finding of a kind not in
+    kinds, or whose offsets delimit no part of text, is ValueError. A place inside a token is
+    left to the token; a place across a token's edge, or around a token, is ValueError: a token
+    is never rewritten."""
     rank = {kind: i for i, kind in enumerate(kinds)}
     for f in findings:
         if f.kind not in rank or not 0 <= f.begin < f.end <= len(text):
@@ -388,6 +413,10 @@ def places(text: str, findings: list[Finding], kinds: list[str]) -> list[tuple[i
         if any(start < t_end and t_start < end for t_start, t_end in tokens):
             raise ValueError("a place crosses a token")
         lead = max(group, key=lambda f: (f.end - f.begin, f.score, -rank[f.kind]))
+        if (prefixes or {}).get(lead.kind):
+            floor = max([places[-1][1]] if places else [0])
+            floor = max([floor] + [t_end for _, t_end in tokens if t_end <= start])
+            start = _with_prefix(text, start, floor, prefixes[lead.kind])
         places.append((start, end, lead.kind))
     return places
 

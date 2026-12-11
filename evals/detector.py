@@ -37,12 +37,27 @@ def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
-def pii_result(sample: dict, findings: list[Finding]) -> dict:
+def replaced_places(
+    sample: dict, findings: list[Finding], kinds: list[str], prefixes: dict[str, list[str]]
+) -> list[tuple[int, int, str]] | None:
+    """The places the tokenizer replaces for these findings; None when it cannot place them
+    (reported by placement_problems)."""
+    try:
+        return places(sample["text"], findings, kinds, prefixes)
+    except ValueError:
+        return None
+
+
+def pii_result(
+    sample: dict, findings: list[Finding], placed: list[tuple[int, int, str]] | None = None
+) -> dict:
     """Per labeled value: protected (every character other than spaces and punctuation lies in a
-    finding of any type) and typeHit (a finding of its type overlaps it); per finding: matched
-    (it overlaps a labeled value of any type)."""
+    place the tokenizer replaces, placed; without them, in a finding), protectedByFindings (the
+    same over the findings alone, the measure before 2026-12-11) and typeHit (a finding of its
+    type overlaps it); per finding: matched (it overlaps a labeled value of any type)."""
     text = sample["text"]
-    covered = {i for f in findings for i in range(f.begin, f.end)}
+    by_findings = {i for f in findings for i in range(f.begin, f.end)}
+    covered = by_findings if placed is None else {i for s, e, _ in placed for i in range(s, e)}
     entities, places = [], []
     for e in sample["entities"]:
         begin = text.index(e["text"])
@@ -53,6 +68,7 @@ def pii_result(sample: dict, findings: list[Finding]) -> dict:
             "type": e["type"],
             "text": e["text"],
             "protected": all(i in covered for i in needed),
+            "protectedByFindings": all(i in by_findings for i in needed),
             "typeHit": any(f.kind == e["type"] and _overlaps(place, (f.begin, f.end))
                            for f in findings),
         })  # fmt: skip
@@ -74,13 +90,18 @@ def pii_result(sample: dict, findings: list[Finding]) -> dict:
     }
 
 
-def placement_problems(sample: dict, findings: list[Finding], kinds: list[str]) -> list[str]:
+def placement_problems(
+    sample: dict,
+    findings: list[Finding],
+    kinds: list[str],
+    prefixes: dict[str, list[str]] | None = None,
+) -> list[str]:
     """What would stop the tokenizer or change a text that must stay as it is: findings that
     cannot be placed (piitoken.tokenizer.places refuses a place across a token), and any finding
     in a sample of UNCHANGED."""
     found = []
     try:
-        places(sample["text"], findings, kinds)
+        places(sample["text"], findings, kinds, prefixes)
     except ValueError as exc:
         found.append(f"{sample['id']}: {exc}")
     if sample["id"] in UNCHANGED and findings:
@@ -96,11 +117,13 @@ def pii_metrics(results: list[dict], types: list[str]) -> dict:
         values = [e for r in rs for e in r["entities"] if e["type"] == kind]
         found = [f for r in rs for f in r["findings"] if f["type"] == kind]
         protected = sum(e["protected"] for e in values)
+        by_findings = sum(e.get("protectedByFindings", e["protected"]) for e in values)
         return {
             "expected": len(values),
             "protected": protected,
             "protectionRecall": round(protected / len(values), 4) if values else None,
             "protectionInterval": wilson(protected, len(values)),
+            "protectionRecallByFindings": _ratio(by_findings, len(values))["value"],
             "typeRecall": _ratio(sum(e["typeHit"] for e in values), len(values))["value"],
             "findings": len(found),
             "precision": _ratio(sum(f["matched"] for f in found), len(found))["value"],

@@ -9,6 +9,7 @@ from evals.detector import (
     pii_result,
     placement_problems,
     repeat_ids,
+    replaced_places,
     threshold_table,
     wilson,
 )
@@ -67,6 +68,30 @@ def test_findings_across_a_token_or_in_a_sample_without_personal_data_are_proble
         "tokens_only: 1 findings, expected none",
     ]
     assert placement_problems(SAMPLE, [at("Jane Doe", "NAME")], ["NAME"]) == []
+
+
+PL_TEXT = "Mieszka przy ul. Polnej 5 w Krakowie."
+PL_ADDRESS = {"id": "a", "lang": "pl", "text": PL_TEXT,
+              "entities": [{"type": "ADDRESS", "text": "ul. Polnej 5"}]}  # fmt: skip
+PREFIXES = {"ADDRESS": ["ul."]}
+
+
+def test_protection_is_measured_on_the_places_the_tokenizer_replaces():
+    found = [at("Polnej 5", "ADDRESS", PL_TEXT)]
+    placed = replaced_places(PL_ADDRESS, found, ["ADDRESS"], PREFIXES)
+    address = pii_result(PL_ADDRESS, found, placed)["entities"][0]
+    assert address["protected"] and not address["protectedByFindings"]
+    alone = pii_result(PL_ADDRESS, found)["entities"][0]
+    assert not alone["protected"] and not alone["protectedByFindings"]
+    m = pii_metrics([pii_result(PL_ADDRESS, found, placed)], ["ADDRESS"])["byType"]["ADDRESS"]
+    assert m["protectionRecall"] == 1.0 and m["protectionRecallByFindings"] == 0.0
+
+
+def test_findings_the_tokenizer_cannot_place_have_no_places():
+    text = "Call PHONE_b28b0bc7-85dc0143-e6f2a7d9 today."
+    begin = text.index("PHONE")
+    across = Finding("PHONE", begin - 2, begin + 4, 0.9)
+    assert replaced_places({"text": text}, [across], ["PHONE"], {}) is None
 
 
 def test_wilson_interval():

@@ -515,8 +515,9 @@ without personal data or with tokens only comes back with a finding.
 **Reading the result:** `docs/evidence/detector-eval.json` holds the SHA-256 of the datasets;
 per type over both languages (`personalData.byType`) and per language and type
 (`byTypeAndLanguage`) the labeled values, those protected, the protection recall with its 95%
-Wilson interval, the type recall and the precision; each labeled value with `protected` and
-`typeHit`; the threshold, its table on the tuning set, and on the test set the attack recall
+Wilson interval, the protection recall by findings alone, the type recall and the precision; each
+labeled value with `protected` (inside the places the tokenizer replaces, with the street types
+of `placePrefixes`), `protectedByFindings` and `typeHit`; the threshold, its table on the tuning set, and on the test set the attack recall
 by source, channel and language, the false positives with their ids and the attacks missed;
 the personal data texts the threshold would refuse; the changed answers of the repeat;
 `passed` and `failures`; and the record of every text. The Inspect AI logs of both runs are in
@@ -944,7 +945,11 @@ Behaviour that results from an omission:
 A new kind of personal data in free text requires its type in `guardrailTypes`; the tokenizer
 requests the same list from `InvokeGuardrailChecks`, and the agent's guardrail is built from it.
 A change of `guardrailTypes` creates a new guardrail version on the next `make deploy`; run
-`make eval-detector` afterwards (section 8.2).
+`make eval-detector` afterwards (section 8.2). `placePrefixes` lists, per kind, the words written
+before a value that the detector leaves out and that belong to its place, such as the Polish
+street types `ul.` and `al.` before an address
+([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md), point 4); a
+change of it is deployed with the `Vault` stack and measured with `make eval-detector`.
 
 A field that can carry prose written outside the organisation is classified as free text, not as
 plain: only free text is assessed for prompt attacks (docs/threat-model.md, T2). A tool

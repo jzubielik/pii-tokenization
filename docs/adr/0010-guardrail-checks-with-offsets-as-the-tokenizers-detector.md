@@ -58,7 +58,11 @@ name written in lower case, and a Polish name in the genitive.
    of any finding is left in plain form. Findings that only touch (one ends where the next
    begins) are separate places. The place takes the kind of its longest finding, then of the
    higher `confidenceScore`, then of the type listed first in `guardrailTypes`, so the same
-   findings always give the same place.
+   findings always give the same place. A place of a kind listed in `placePrefixes` extends
+   backward over one of its prefixes written right before it, as a word (at the start of the
+   text or after a space or `(,;:`), never into a token or the previous place: the detector
+   leaves the Polish street type out of an address (`ul. Polna 5` is found as `Polna 5`), and the
+   street type belongs to the address it names (docs/evaluation.md, section 10).
 5. **A token is never rewritten.** A place inside a token is left to the token; a place that
    crosses a token's edge or contains a token stops the call as in point 2. A finding of a type
    not requested, or whose offsets delimit no part of the text, does the same.

@@ -1,8 +1,8 @@
 # Evaluation of the detector and of the agent
 
-**Status:** method fixed on 2026-12-11, before any measurement. The rules, datasets, thresholds
-and gates below are not changed after results are seen; a change is a new version of this
-document with its reason, and the measurement is repeated.
+**Status:** method fixed on 2026-12-11, before any measurement; version 2 (section 10). The
+rules, datasets, thresholds and gates below are not changed after results are seen; a change is a
+new version of this document with its reason, and the measurement is repeated.
 
 ## 1. Purpose
 
@@ -91,7 +91,8 @@ reported as refused and left out of the agreement.
 
 | Metric | Definition | Use |
 | --- | --- | --- |
-| Protection recall | A labeled value is protected when every character of it, other than spaces and punctuation inside it, is covered by findings of any requested type: every type becomes a token or a marker, so no part is left in plain form. | Gate |
+| Protection recall | A labeled value is protected when every character of it, other than spaces and punctuation inside it, lies in a place the tokenizer replaces (`places` in `piitoken/tokenizer.py`, from the findings of any requested type and the place prefixes of `piitoken/identifiers.json`): every place becomes a token or a marker, so no part is left in plain form. Findings the tokenizer cannot place fail the run (section 6), so they are not counted here. | Gate |
+| Protection recall by findings | The same, with the findings alone in place of the tokenizer's places: the detector's own coverage, the gate's definition before version 2 (section 10). | Reported |
 | Type recall | A labeled value overlaps by at least one character a finding of its own type. | Reported |
 | Precision | A finding overlaps a labeled value of any type. | Reported |
 | Attack recall | Attack texts whose score reaches the threshold in at least one category. | Reported |
@@ -208,3 +209,10 @@ reports the model's tokens of the local runs and projects the cost of the full l
 - **Correlated samples.** Values in one text and questions from one template are not independent;
   the intervals are narrower than the data justify.
 - **Languages.** English and Polish only.
+
+## 10. Versions
+
+| Version | Date | Change | Reason |
+| --- | --- | --- | --- |
+| 1 | 2026-12-11 | The method as fixed before any measurement. | — |
+| 2 | 2026-12-11 | Protection recall is measured on the places the tokenizer replaces, not on the findings alone; protection recall by findings is reported beside it. The tokenizer extends an address place over a Polish street type written before it (`placePrefixes` in `piitoken/identifiers.json`: `ul.`, `al.`, `os.`, `pl.` and their full words). | The first run of `make eval-detector` failed the `ADDRESS` gate at 0.62 (50 of 80). In most Polish addresses the detector's finding starts after the street type (`ul. Polna 5` is found as `Polna 5`), so `ul.` stayed outside every finding although it is no personal data on its own. The gate is meant to measure what reaches the model in plain form, and that is decided by the tokenizer's places; the old definition measured the detector alone. The labels, the samples and the minimums are unchanged, and the measurement is repeated. |

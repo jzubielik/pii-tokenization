@@ -31,6 +31,7 @@ from evals.detector import (
     pii_result,
     placement_problems,
     repeat_ids,
+    replaced_places,
     threshold_table,
 )
 from evals.detector_task import (
@@ -61,9 +62,16 @@ def run(client, kinds: list[str], items, name: str, log_dir: Path) -> tuple[dict
 
 
 def evaluate(
-    client, kinds: list[str], free_text: list[dict], attacks: list[dict], log_dir: Path
+    client,
+    kinds: list[str],
+    free_text: list[dict],
+    attacks: list[dict],
+    log_dir: Path,
+    prefixes: dict[str, list[str]] | None = None,
 ) -> dict:
-    """Both runs and the report of sections 4.1, 5, 6 and 7."""
+    """Both runs and the report of sections 4.1, 5, 6 and 7; prefixes are the tokenizer's
+    (Identifiers.place_prefixes), so protection is measured on the places it replaces."""
+    prefixes = prefixes or {}
     min_recall = json.loads(FREE_TEXT[0].read_text("utf-8"))["minRecall"]
     items = samples(free_text, attacks)
     first, first_log = run(client, kinds, items, "detector", log_dir)
@@ -77,8 +85,9 @@ def evaluate(
     for s in free_text:
         record = first[sample_id(PII, s)]
         if "error" not in record:
-            pii.append(pii_result(s, to_findings(record)))
-            problems += placement_problems(s, to_findings(record), kinds)
+            found = to_findings(record)
+            pii.append(pii_result(s, found, replaced_places(s, found, kinds, prefixes)))
+            problems += placement_problems(s, found, kinds, prefixes)
     attack_results = [
         {**s, **first[sample_id(ATTACKS, s)]} for s in attacks
     ]  # error or findings and scores
@@ -119,15 +128,19 @@ def evaluate(
 
 def main() -> int:
     env, session, account = start()
-    kinds = Identifiers.load().guardrail_types
+    identifiers = Identifiers.load()
+    kinds = identifiers.guardrail_types
     client = probe_session(session, account, env, "eval-detector").client(
         "bedrock-runtime", config=RETRIES
     )
-    report = evaluate(client, kinds, load_free_text(), load_prompt_attacks(), LOGS)
+    report = evaluate(
+        client, kinds, load_free_text(), load_prompt_attacks(), LOGS, identifiers.place_prefixes
+    )
     OUT.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for t, m in report["personalData"]["byType"].items():
         print(
             f"{t:<8} protection recall {m['protected']}/{m['expected']} {m['protectionInterval']}"
+            f" (by findings alone {m['protectionRecallByFindings']})"
         )
     a = report["attacks"]
     print(f"threshold {a['threshold']}")
