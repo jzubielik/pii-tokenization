@@ -161,25 +161,24 @@ class DynamoStore:
         self, index: str, token: str, kind: str, value: str, expires_at: int,
         replacing: str | None = None, previous: dict[str, int] | None = None,
     ) -> bool:  # fmt: skip
+        # Python values: the client of a resource serializes them itself, and would turn
+        # values already in the DynamoDB format ({"S": ...}) into maps.
         def put(item: dict[str, str], replaces: str | None = None) -> dict:
             put = {
                 "TableName": self.table_name,
-                "Item": {**{k: {"S": v} for k, v in item.items()},
-                         EXPIRES_AT: {"N": str(expires_at)}},
+                "Item": {**item, EXPIRES_AT: expires_at},
                 "ConditionExpression": "attribute_not_exists(#k)",
                 "ExpressionAttributeNames": {"#k": "token"},
-            }  # fmt: skip
+            }
             if replaces:
                 put["ConditionExpression"] += " OR #r = :old"
                 put["ExpressionAttributeNames"]["#r"] = "ref"
-                put["ExpressionAttributeValues"] = {":old": {"S": replaces}}
+                put["ExpressionAttributeValues"] = {":old": replaces}
             return {"Put": put}
 
         index_put = put({"token": index, "ref": token}, replacing)
         if previous:
-            index_put["Put"]["Item"][PREVIOUS] = {
-                "M": {t: {"N": str(e)} for t, e in previous.items()}
-            }
+            index_put["Put"]["Item"][PREVIOUS] = dict(previous)
         try:
             self.client.transact_write_items(
                 TransactItems=[put({"token": token, "kind": kind, "value": value}), index_put]
@@ -211,8 +210,7 @@ class DynamoStore:
         # Each Delete of a transaction is authorized as a DeleteItem on its own key.
         self.client.transact_write_items(
             TransactItems=[
-                {"Delete": {"TableName": self.table_name, "Key": {"token": {"S": key}}}}
-                for key in keys
+                {"Delete": {"TableName": self.table_name, "Key": {"token": key}}} for key in keys
             ]
         )
         return len(keys)

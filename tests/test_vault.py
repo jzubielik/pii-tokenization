@@ -1,6 +1,11 @@
+import json
 import re
 
+import boto3
 import pytest
+from botocore import UNSIGNED
+from botocore.awsrequest import AWSResponse
+from botocore.config import Config
 
 from piitoken.identifiers import Identifiers
 from piitoken.vault import (
@@ -294,7 +299,8 @@ class Cancelled(Exception):
 
 
 class FakeClient:
-    """TransactWriteItems with conditions, in the client's attribute-value form."""
+    """TransactWriteItems with conditions, given Python values as the client of a resource is
+    (its wire format: test_dynamo_store_writes_attribute_values_in_the_dynamodb_format)."""
 
     def __init__(self, items):
         self.items = items
@@ -303,30 +309,22 @@ class FakeClient:
 
     def allowed(self, put: dict) -> bool:
         """attribute_not_exists(#k), or that OR #r = :old for a reissue."""
-        found = self.items.get(put["Item"]["token"]["S"])
+        found = self.items.get(put["Item"]["token"])
         old = put.get("ExpressionAttributeValues", {}).get(":old")
-        return found is None or (old is not None and found.get("ref") == old["S"])
-
-    @staticmethod
-    def plain(value: dict):
-        if "S" in value:
-            return value["S"]
-        if "N" in value:
-            return int(value["N"])
-        return {k: FakeClient.plain(v) for k, v in value["M"].items()}
+        return found is None or (old is not None and found.get("ref") == old)
 
     def transact_write_items(self, TransactItems):
         self.requests.append(TransactItems)
         if all("Delete" in t for t in TransactItems):
             for t in TransactItems:
-                self.items.pop(t["Delete"]["Key"]["token"]["S"], None)
+                self.items.pop(t["Delete"]["Key"]["token"], None)
             return
         puts = [t["Put"] for t in TransactItems]
         codes = ["None" if self.allowed(p) else "ConditionalCheckFailed" for p in puts]
         if "ConditionalCheckFailed" in codes:
             raise Cancelled(codes)
         for p in puts:
-            self.items[p["Item"]["token"]["S"]] = {k: self.plain(v) for k, v in p["Item"].items()}
+            self.items[p["Item"]["token"]] = dict(p["Item"])
 
 
 class FakeTable:
@@ -386,7 +384,7 @@ def test_dynamo_store_writes_the_token_and_its_index_together_and_only_once():
     assert resource.table.reads == [True, True]
     index = next(v for k, v in resource.items.items() if k != token)
     assert set(index) == {"token", "ref", "expiresAt"} and index["ref"] == token
-    assert request[1]["Put"]["Item"]["expiresAt"] == {"N": str(index["expiresAt"])}
+    assert request[1]["Put"]["Item"]["expiresAt"] == index["expiresAt"]
 
 
 def test_dynamo_store_tells_a_taken_token_from_a_bound_value():
@@ -408,8 +406,8 @@ def test_dynamo_store_replaces_an_index_entry_only_while_it_holds_the_old_token(
     assert store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000, "NAME_a", earlier) is True
     index = resource.client.requests[-1][1]["Put"]
     assert index["ConditionExpression"] == "attribute_not_exists(#k) OR #r = :old"
-    assert index["ExpressionAttributeValues"] == {":old": {"S": "NAME_a"}}
-    assert index["Item"]["previous"] == {"M": {"NAME_a": {"N": "1000"}}}
+    assert index["ExpressionAttributeValues"] == {":old": "NAME_a"}
+    assert index["Item"]["previous"] == {"NAME_a": 1_000}
     assert store.find("mac:1") == ("NAME_b", 2_000, {"NAME_a": 1_000})
     assert store.get_many({"NAME_a", "NAME_b"}, 1_500) == {"NAME_b": "Jane Doe"}
 
@@ -437,6 +435,57 @@ def test_dynamo_store_passes_on_other_cancellations_with_their_codes_only():
     assert raised.value.reasons == ["ThrottlingError", "None"]
     assert "Jane Doe" not in str(raised.value)
     assert raised.value.__cause__ is None and raised.value.__suppress_context__
+
+
+class _Body:
+    def stream(self, **_):
+        yield b"{}"
+
+
+def sent_transactions(call) -> list[list[dict]]:
+    """The TransactItems a real boto3 resource client puts on the wire (no network): the
+    resource layer serializes Python values itself, so it must not be given attribute values
+    in the DynamoDB format."""
+    resource = boto3.Session(region_name="us-east-2").resource(
+        "dynamodb", config=Config(signature_version=UNSIGNED)
+    )
+    sent = []
+
+    def answer(request, **_):
+        sent.append(json.loads(request.body)["TransactItems"])
+        return AWSResponse(request.url, 200, {}, _Body())
+
+    resource.meta.client.meta.events.register("before-send.dynamodb.TransactWriteItems", answer)
+    call(DynamoStore(resource, "vault"))
+    return sent
+
+
+def test_dynamo_store_writes_attribute_values_in_the_dynamodb_format():
+    [items] = sent_transactions(
+        lambda s: s.add("mac:1", "NAME_b", "NAME", "Jane Doe", 2_000, "NAME_a", {"NAME_a": 1_000})
+    )
+    token, index = (t["Put"] for t in items)
+    assert token["Item"] == {
+        "token": {"S": "NAME_b"},
+        "kind": {"S": "NAME"},
+        "value": {"S": "Jane Doe"},
+        "expiresAt": {"N": "2000"},
+    }
+    assert index["Item"] == {
+        "token": {"S": "mac:1"},
+        "ref": {"S": "NAME_b"},
+        "expiresAt": {"N": "2000"},
+        "previous": {"M": {"NAME_a": {"N": "1000"}}},
+    }
+    assert index["ExpressionAttributeValues"] == {":old": {"S": "NAME_a"}}
+
+
+def test_dynamo_store_removes_keys_in_the_dynamodb_format():
+    [items] = sent_transactions(lambda s: s.remove(["mac:1", "NAME_a"]))
+    assert [t["Delete"]["Key"] for t in items] == [
+        {"token": {"S": "mac:1"}},
+        {"token": {"S": "NAME_a"}},
+    ]
 
 
 class FakeKms:
