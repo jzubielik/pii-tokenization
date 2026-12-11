@@ -19,7 +19,9 @@ def test_get_claim():
 
 def test_find_by_national_id():
     found = lambda_handler({"nationalId": "12345678903"}, context("Policies___find_by_national_id"))
-    assert found == {"policies": [{"policyId": "POL-77", "holderName": "Jane Doe"}]}
+    assert found == {
+        "policies": [{"policyId": "POL-77", "holderName": "Jane Doe", "validUntil": "2027-06-30"}]
+    }
 
 
 def test_find_with_token_or_other_value_finds_nothing():

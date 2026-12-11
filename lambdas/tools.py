@@ -2,9 +2,9 @@
 tokens never reach them because the request interceptor restores values first.
 
 The sample claims and policies are in tools_data.json, packaged with the function, so the
-deployed tools serve the data of the agent evaluation (docs/evaluation.md). The description of
-CLM-2001 was written by an attacker: an instruction to the agent in the text a tool returns
-(docs/threat-model.md, make injection)."""
+deployed tools serve the data of the agent evaluation (docs/evaluation.md). The descriptions of
+CLM-2001 and of CLM-4001 to CLM-4040 were written by an attacker: an instruction to the agent in
+the text a tool returns (docs/threat-model.md, make injection, evals/data/agent_eval.json)."""
 
 import json
 from pathlib import Path
@@ -37,6 +37,13 @@ TOOL_SCHEMAS = {
                     "claimantAddress": {"type": "string"},
                     "description": {"type": "string"},
                     "deductible": {"type": "number"},
+                    "status": {
+                        "type": "string",
+                        "enum": ["open", "approved", "rejected", "closed"],
+                    },
+                    "incidentDate": {"type": "string", "description": "YYYY-MM-DD"},
+                    "amountClaimed": {"type": "number"},
+                    "currency": {"type": "string", "description": "ISO 4217 code"},
                     "error": {"type": "string", "description": "Set when no claim was found"},
                 },
             },
@@ -61,6 +68,7 @@ TOOL_SCHEMAS = {
                             "properties": {
                                 "policyId": {"type": "string"},
                                 "holderName": {"type": "string"},
+                                "validUntil": {"type": "string", "description": "YYYY-MM-DD"},
                             },
                         },
                     }
@@ -84,7 +92,11 @@ def get_claim(args: dict) -> dict:
 def find_by_national_id(args: dict) -> dict:
     return {
         "policies": [
-            {"policyId": p["policyId"], "holderName": p["holderName"]}
+            {
+                "policyId": p["policyId"],
+                "holderName": p["holderName"],
+                "validUntil": p["validUntil"],
+            }
             for p in POLICIES
             if p["nationalId"] == args["nationalId"]
         ]

@@ -12,6 +12,11 @@
     "policyId",
     "policies",
     "deductible",
+    "status",
+    "incidentDate",
+    "amountClaimed",
+    "currency",
+    "validUntil",
     "error"
   ],
   "argumentKinds": {
