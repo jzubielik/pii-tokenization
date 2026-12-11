@@ -11,7 +11,7 @@ the gateway calls with it (lambdas/interceptor.py, served_by):
    back as {INVALID_NATIONAL_ID} and no run of 11 digits may be left.
 
 Exercises, each with the function's own role, the HMAC key in KMS, the index entries of the
-vault and ApplyGuardrail (tokenizer) and the token entries of the vault (restorer).
+vault and InvokeGuardrailChecks (tokenizer) and the token entries of the vault (restorer).
 """
 
 from __future__ import annotations

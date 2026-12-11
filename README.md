@@ -91,13 +91,14 @@ flowchart LR
 | --- | --- |
 | Entry gateway (AgentCore Gateway) | The only entry to the agent. Accepts the user's token only, calls the tokenizer with the question and the restorer with the answer, and evaluates the Cedar rule of the Agent target. |
 | Tools gateway (AgentCore Gateway) | The agent's only way to the tools. Accepts the token exchanged for the agent only, calls the restorer with a tool call and the tokenizer with its result, and evaluates the Cedar rules of the tools. |
-| Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results, and refuses a question or withholds a result in which the guardrail detects an instruction to the agent. The only function that uses the HMAC key; it reads the vault's index entries only, never a value. |
-| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, except a token in a link, a URL or an HTML tag of the answer. Reads the vault's token entries only; computes no MAC and calls no guardrail. |
+| Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results, and refuses a question or withholds a result in which the detector finds an instruction to the agent. The only function that uses the HMAC key; it reads the vault's index entries only, never a value. |
+| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, except a token in a link, a URL or an HTML tag of the answer. Reads the vault's token entries only; computes no MAC and calls no detector. |
 | Agent (`agent/`) | A Strands agent on AgentCore Runtime with a system prompt that treats tool results as data. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. |
 | Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
 | Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
 | HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
-| Guardrail | Bedrock Guardrails, called by the tokenizer to find names, phone numbers, e-mail addresses and postal addresses in free text, and instructions meant to override the agent's own (prompt attack filter, detection only). |
+| Detector | The checks of Bedrock Guardrails, called by the tokenizer with `InvokeGuardrailChecks` to find names, phone numbers, e-mail addresses and postal addresses in free text, with their positions, and instructions meant to override the agent's own (prompt attack check, detection only; [ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). |
+| Guardrail | A Bedrock guardrail on the agent's model calls that masks the same types of personal data in the model's input and output. |
 | Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
 
 ## Flow of one question
@@ -164,7 +165,7 @@ Received plain values:
 ## What happens to each kind of data
 
 The interceptor decides by the place a value comes from. The lists of fields, the identifier
-pattern and the types the guardrail detects are in one file, `piitoken/identifiers.json`.
+pattern and the types the detector finds are in one file, `piitoken/identifiers.json`.
 
 ```mermaid
 flowchart TD
@@ -200,10 +201,11 @@ flowchart TD
 | Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
 
 Values detected in the user's question become tokens because the answer has to return them
-to the user. The places of those values come from the guardrail's masked text, not from a search
-for the detected text, so the same letters elsewhere in the question are left as they are
-([ADR 0003](docs/adr/0003-question-places-from-the-guardrails-masked-text.md)). Values the
-guardrail detects in the free text of a tool result become markers and cannot be restored.
+to the user. The places of those values come from the positions the detector reports, not from
+a search for the detected text, so the same letters elsewhere in the question are left as they
+are; findings that share characters become one token
+([ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). Values
+the detector finds in the free text of a tool result become markers and cannot be restored.
 
 Tool arguments follow the opposite direction: a token is restored to its value only in an
 argument configured to accept its kind, an argument outside the tool's input schema refuses
@@ -247,7 +249,7 @@ therefore treats the model as an adversary: every guarantee is enforced by code 
 
 | The model, steered by data, tries to | Stopped by | Kind |
 | --- | --- | --- |
-| act on an instruction in a question or in a tool's free text | Prompt attack filter: the question is refused (HTTP 400), the tool result withheld whole | Probabilistic |
+| act on an instruction in a question or in a tool's free text | Prompt attack check of the detector: the question is refused (HTTP 400), the tool result withheld whole | Probabilistic |
 | send a token to an argument that does not accept its kind | `argumentKinds`: the call is refused, nothing is restored | Deterministic |
 | add an argument, such as a callback URL | The tool's input schema: the call is refused | Deterministic |
 | put values into an image or a link that a rendering client would fetch | The restorer leaves a token in a link, a URL or an HTML tag unrestored, and raises an alarm | Deterministic |
@@ -445,9 +447,12 @@ of the demonstration:
   belongs in an account of its own.
 - The account administrator can change IAM and so bypass the separation of duties; on a
   production account this is restricted by the organisation, outside this project.
-- The prompt attack filter has not run on an account: its recall on instructions inside tool
-  data and its false positives are not measured. The deterministic barriers of the threat model
-  hold whatever it detects.
+- The prompt attack check is measured on account on two claim descriptions only (one with an
+  instruction, one without); its recall on other instructions inside tool data and its false
+  positives are not measured. The deterministic barriers of the threat model hold whatever it
+  detects.
+- The agent's answer is not assessed by a content filter; the users are the organisation's
+  adjusters and the tools only read.
 - The CI workflow runs the linters and the tests only; no environment is deployed by CI.
 
 ## License

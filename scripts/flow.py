@@ -5,8 +5,8 @@ the tools function. Prints every hop and who received plain values.
 Cedar and the token exchange are not part of this run: they decide who may call, not what
 the data looks like on each hop.
 
-ApplyGuardrail is replaced by a local stand-in that masks any 11-digit run left after
-tokenization as {PHONE}; on AWS the real guardrail does this.
+InvokeGuardrailChecks is replaced by a local stand-in that reports any 11-digit run left after
+tokenization as a PHONE finding; on AWS the detector finds personal data itself.
 """
 
 import base64

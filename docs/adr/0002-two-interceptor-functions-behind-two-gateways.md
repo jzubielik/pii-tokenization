@@ -54,7 +54,7 @@ so that a request without keys is refused (DynamoDB Developer Guide, "Specifying
 | `dynamodb:GetItem` | index entries only (`mac:*`) | no |
 | `dynamodb:BatchGetItem` | no | token entries only (not `mac:*`) |
 | `dynamodb:PutItem` | yes, without a key condition | no |
-| `bedrock:ApplyGuardrail` | yes | no |
+| `bedrock:InvokeGuardrailChecks` (ADR 0010; `bedrock:ApplyGuardrail` before it) | yes | no |
 | Vault key, through DynamoDB | yes | yes |
 
 Each gateway has its own role: the entry gateway's role invokes the two interceptor functions

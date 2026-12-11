@@ -1,6 +1,9 @@
 # ADR 0005: An instruction detected in data withholds the whole result, and a token in a link is not restored
 
-**Status:** accepted, 2026-12-10
+**Status:** accepted, 2026-12-10; amended by ADR 0010, 2026-12-11. Decision 1 and the cost
+below are replaced: the tokenizer assesses prompt attacks with `InvokeGuardrailChecks` (a score
+of 0.6 or more in any category is an attack, 0.08 USD per 1,000 text units), and the agent's
+guardrail has no prompt attack filter. Decisions 2 to 4 are unchanged.
 
 ## Context
 

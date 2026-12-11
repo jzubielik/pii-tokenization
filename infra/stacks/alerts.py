@@ -39,7 +39,7 @@ OUTCOMES = (
         "tokenizer",
         {"direction": "agent-reply", "status": 503},
         1,
-        "A question was refused with 503: the vault, the HMAC key or the guardrail failed. No "
+        "A question was refused with 503: the vault, the HMAC key or the detector failed. No "
         "rate is expected in normal operation, so one occurrence alarms.",
     ),
     Outcome(
@@ -48,8 +48,8 @@ OUTCOMES = (
         "tokenizer",
         {"direction": "tool-response", "outcome": "result_withheld"},
         1,
-        "A tool result was withheld: a field is not classified, the guardrail failed, or it "
-        "detected an instruction in the result. A released tool never produces it, so one "
+        "A tool result was withheld: a field is not classified, the detector failed, or it "
+        "found an instruction in the result. A released tool never produces it, so one "
         "occurrence alarms.",
     ),
     Outcome(
@@ -78,7 +78,7 @@ OUTCOMES = (
         "tokenizer",
         {"direction": "agent-reply", "status": 400, "error": "PromptAttack"},
         1,
-        "A question was refused with 400: the guardrail detected an instruction meant to "
+        "A question was refused with 400: the detector found an instruction meant to "
         "override the agent's own. One occurrence alarms.",
     ),
     Outcome(

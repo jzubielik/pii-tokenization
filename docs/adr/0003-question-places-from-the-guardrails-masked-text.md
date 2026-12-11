@@ -1,6 +1,7 @@
 # ADR 0003: The places of personal data in a question come from the guardrail's masked text
 
-**Status:** accepted, 2026-12-10
+**Status:** superseded by ADR 0010, 2026-12-11. The tokenizer places personal data by the
+offsets of `InvokeGuardrailChecks`; the rules below and `_masked_spans` no longer exist.
 
 ## Context
 
