@@ -192,8 +192,11 @@ guardrail behavior"), so a run of three calls is assessed on the question, the t
 result as they accumulate, and on each answer.
 
 The agent estimate assumes three model calls of about 3,000 tokens per run. It is confirmed
-before the rest are started: `make eval-agent PILOT=20` runs the first 20 samples in each variant,
-reports the model's tokens of the local runs and projects the cost of the full local run.
+before the rest are started: `make eval-agent PILOT=20` runs 20 samples in each variant, 10 utility
+questions and 10 attack scenarios at even steps through the dataset, so every channel of attack
+and both paths of the barriers are tried; it reports the model's tokens of the local runs and
+projects the cost of the full local run from the cost per run of each kind, since an attack
+scenario's tool result is longer than a utility question's.
 
 ## 9. Limitations
 

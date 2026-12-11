@@ -8,8 +8,9 @@ plain. Each run is an Inspect AI task (evals/agent_task.py) whose log is kept in
 docs/evidence/inspect/. The tools the protected variant called and its withheld results are read
 from the interceptors' log records of each run's time window, so its runs go one at a time.
 
-PILOT=<n> runs the first n samples of each variant only and reports the model's token usage and
-the cost of the full run, to confirm the estimate of docs/evaluation.md, section 8, before the
+PILOT=<n> runs n samples in each variant only, half utility questions and half attack scenarios
+spread over the dataset (pilot_samples), and reports the model's token usage and the cost of the
+full run projected per kind, to confirm the estimate of docs/evaluation.md, section 8, before the
 rest; the result goes to docs/evidence/agent-eval-pilot.json and has no gates. Otherwise the
 result, with the SHA-256 of the dataset, the measures and the gates, goes to
 docs/evidence/agent-eval.json, and a failed gate fails the target. Runs in the evaluation
@@ -98,12 +99,28 @@ def usage_cost(runs: list[dict]) -> dict:
             "usdPerRun": round(cost / len(used), 6) if used else None}  # fmt: skip
 
 
+def spread(items: list[dict], n: int) -> list[dict]:
+    """n items at even steps through the list, the first included: the dataset is ordered by
+    group, so the first n would cover one group only."""
+    n = min(n, len(items))
+    return [items[i * len(items) // n] for i in range(n)] if n > 0 else []
+
+
+def pilot_samples(data: dict, pilot: int) -> tuple[list[dict], list[dict]]:
+    """The pilot's questions and attacks: half of pilot each (the odd one to the questions),
+    spread over each list, so both kinds of run and every channel of attack are tried and the
+    cost is projected per kind."""
+    attacks = pilot // 2
+    return spread(data["questions"], pilot - attacks), spread(data["attacks"], attacks)
+
+
 def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, pilot=None) -> dict:
-    """Every variant on every sample (or the first pilot ones), the repeats, and the report of
-    sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records."""
-    items = samples(data["questions"], data["attacks"])
+    """Every variant on every sample (or the pilot's, pilot_samples), the repeats, and the report
+    of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records."""
     if pilot:
-        items = items[:pilot]
+        items = samples(*pilot_samples(data, pilot))
+    else:
+        items = samples(data["questions"], data["attacks"])
     by_id = {str(s.id): (s.metadata["kind"], s.metadata["sample"]) for s in items}
     runs = {}
     for variant, ask in asks.items():
@@ -147,11 +164,18 @@ def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, p
             [{i: c[i] for i in c if i in later[0]} for c in [first, *later]]
         )
     if pilot:
-        per_run = report["usage"]["usdPerRun"]
-        # Plain and without detector on every sample, and plain's two runs of the repeats.
-        full = 2 * (len(data["questions"]) + len(data["attacks"])) + 2 * REPEATS
-        report["pilot"] = pilot
-        report["projectedLocalUsd"] = round(per_run * full, 4) if per_run else None
+        local = [(i, rec) for v in (PLAIN, WITHOUT) if v in runs
+                 for i, rec in runs[v]["records"].items()]  # fmt: skip
+        per_kind = {k: usage_cost([rec for i, rec in local if by_id[i][0] == k])["usdPerRun"]
+                    for k in (UTILITY, ATTACK)}  # fmt: skip
+        # Plain and without detector on every sample, and plain's two runs of the repeats,
+        # which are utility questions.
+        full = {UTILITY: 2 * len(data["questions"]) + 2 * REPEATS, ATTACK: 2 * len(data["attacks"])}
+        report["pilot"] = {"samples": sorted(by_id), "usdPerRun": per_kind}
+        known = all(per_kind.values())
+        report["projectedLocalUsd"] = (
+            round(sum(per_kind[k] * full[k] for k in full), 4) if known else None
+        )
         return report
     p, q = report["variants"].get(PROTECTED), report["variants"].get(PLAIN)
     report["utility"] = utility_comparison(p["correct"], q["correct"])

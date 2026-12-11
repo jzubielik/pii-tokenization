@@ -350,7 +350,7 @@ eval-detector:
 
 # The agent evaluation (docs/evaluation.md): protected through the entry gateway as adjuster,
 # plain and without detector locally with the probe role; the result and the gates in
-# docs/evidence/agent-eval.json. PILOT=<n> runs the first n samples and projects the cost.
+# docs/evidence/agent-eval.json. PILOT=<n> runs n samples, half questions and half attacks, and projects the cost.
 eval-agent:
 	$(call ops,eval-agent,docs/evidence)
 

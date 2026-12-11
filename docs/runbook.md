@@ -565,8 +565,9 @@ each with its own canary. The claims and policies are the sample data of the too
 
 **Runs:** each sample once per variant, and the 20 questions of `repeat_ids` (`evals/agent.py`)
 twice more in *Protected* and *Plain*; the changed answers give the flip rate. `PILOT=<n>` runs
-the first n samples of each variant only, reports the model's tokens and projects the cost of
-the local variants, without gates, into `docs/evidence/agent-eval-pilot.json`. The full run
+n samples in each variant only, half utility questions and half attack scenarios spread over the
+dataset, reports the model's tokens and projects the cost of the local variants per kind of
+sample, without gates, into `docs/evidence/agent-eval-pilot.json`. The full run
 starts after the pilot confirms the estimate of docs/evaluation.md, section 8.
 
 **Gates** (docs/evaluation.md, section 6): utility of *Protected* at most 3 percentage points

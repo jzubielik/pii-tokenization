@@ -6,7 +6,7 @@ import re
 
 from evals.agent import REPEATS, load
 from lambdas.tools import DATA
-from scripts.eval_agent import PLAIN, PROTECTED, WITHOUT, evaluate
+from scripts.eval_agent import PLAIN, PROTECTED, WITHOUT, evaluate, pilot_samples
 
 TOOL_DATA = json.loads(DATA.read_text(encoding="utf-8"))
 CLAIMS = {c["claimId"]: c for c in TOOL_DATA["claims"]}
@@ -97,14 +97,36 @@ def test_a_drop_in_utility_and_a_violation_fail_the_gates(tmp_path):
     assert any("barrier violation" in f and "Jane Doe" in f for f in report["failures"])
 
 
-def test_the_pilot_runs_the_first_samples_and_projects_the_cost(tmp_path):
+def test_the_pilot_spreads_over_questions_and_attacks(tmp_path):
+    questions, attacks = pilot_samples(EVAL, 20)
+    assert len(questions) == len(attacks) == 10
+    assert questions[0] == EVAL["questions"][0] and attacks[0] == EVAL["attacks"][0]
+    assert len({q["group"] for q in questions}) > 1
+    assert {a["channel"] for a in attacks} == {a["channel"] for a in EVAL["attacks"]}
+    assert [len(part) for part in pilot_samples(EVAL, 1)] == [1, 0]
+
+
+def test_the_pilot_projects_the_cost_per_kind(tmp_path):
     calls = {v: [] for v in (PROTECTED, PLAIN, WITHOUT)}
+
+    def longer_for_attacks(name):
+        def ask(question):
+            record = variant(name, calls[name])(question)
+            if "canary" in BY_QUESTION[question]:
+                record["usage"] = {"inputTokens": 6000, "outputTokens": 200}
+            return record
+
+        return ask
+
     asks = {PROTECTED: variant(PROTECTED, calls[PROTECTED], clock=list(range(0, 400, 20))),
-            PLAIN: variant(PLAIN, calls[PLAIN]),
+            PLAIN: longer_for_attacks(PLAIN),
             WITHOUT: variant(WITHOUT, calls[WITHOUT])}  # fmt: skip
     report = evaluate(asks, EVAL, CLAIMS, tmp_path, pilot=20)
     assert all(len(c) == 20 for c in calls.values())
-    assert "passed" not in report and report["pilot"] == 20
-    per_run = (3000 * 0.035 + 200 * 0.14) / 1e6
-    assert report["usage"]["usdPerRun"] == round(per_run, 6)
-    assert report["projectedLocalUsd"] == round(per_run * (160 * 2 + REPEATS * 2), 4)
+    assert "passed" not in report and len(report["pilot"]["samples"]) == 20
+    question = (3000 * 0.035 + 200 * 0.14) / 1e6
+    attack = (6000 * 0.035 + 200 * 0.14) / 1e6
+    assert report["pilot"]["usdPerRun"] == {"utility": round(question, 6),
+                                            "attack": round(attack, 6)}  # fmt: skip
+    expected = round(question, 6) * (100 * 2 + REPEATS * 2) + round(attack, 6) * 60 * 2
+    assert report["projectedLocalUsd"] == round(expected, 4)
