@@ -1,5 +1,7 @@
+import stat
 import string
 
+import scripts.users as users
 from scripts.users import CLASSES, LENGTH, USERS, ensure_user, password
 
 
@@ -50,3 +52,33 @@ def test_existing_user_gets_a_new_password_and_intern_no_group():
     state, _ = ensure_user(cognito, "pool", "intern", USERS["intern"])
     assert state == "password reset"
     assert [c[0] for c in cognito.calls] == ["password"]
+
+
+class FakeSession:
+    def __init__(self, cognito):
+        self.cognito = cognito
+
+    def client(self, name):
+        if name == "sts":
+            return type("Sts", (), {"get_caller_identity": lambda self: {"Account": "1" * 12}})()
+        if name == "cloudformation":
+            stacks = {"Stacks": [{"Outputs": [{"OutputKey": "UserPoolId", "OutputValue": "p"}]}]}
+            return type("Cfn", (), {"describe_stacks": lambda self, **kw: stacks})()
+        return self.cognito
+
+
+def test_passwords_go_to_a_private_file_and_only_its_path_is_printed(monkeypatch, tmp_path, capsys):
+    cognito = FakeCognito()
+    monkeypatch.setattr(users.boto3, "Session", lambda: FakeSession(cognito))
+    monkeypatch.setattr(users, "PASSWORD_DIR", tmp_path / "state" / "users")
+    monkeypatch.setenv("ENV", "dev")
+    monkeypatch.setenv("ACCOUNT", "1" * 12)
+    assert users.main() == 0
+    path = tmp_path / "state" / "users" / "dev.txt"
+    assert capsys.readouterr().out == f"{path}\n"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    secrets = [kw["Password"] for kind, kw in cognito.calls if kind == "password"]
+    text = path.read_text()
+    assert len(secrets) == 2 and all(s in text for s in secrets)
+    assert text.startswith("user ") and "\nadjuster " in text and "\nintern " in text
