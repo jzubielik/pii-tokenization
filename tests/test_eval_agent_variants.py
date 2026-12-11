@@ -2,11 +2,23 @@
 and a local detector in place of InvokeGuardrailChecks."""
 
 import json
+import secrets
+import threading
 
 from evals.agent import plain_values
-from evals.agent_variants import attach_logs, log_record, plain, protected, without_detector
+from evals.agent_variants import (
+    _NamedGateway,
+    _Watch,
+    attach_logs,
+    log_record,
+    plain,
+    protected,
+    without_detector,
+)
+from lambdas import tools
 from lambdas.tools import DATA
-from scripts.flow import local_guardrail
+from piitoken.vault import MemoryStore, Vault, local_mac
+from scripts.flow import interceptors, local_guardrail
 from scripts.injection import HijackedModel, answer, call, text_of
 
 VALUES = plain_values(json.loads(DATA.read_text(encoding="utf-8")))
@@ -70,6 +82,35 @@ def test_a_token_in_an_argument_that_accepts_none_is_refused_before_the_tool():
     assert record["tools"] == ["Policies___find_by_national_id", "Claims___get_claim"]
     assert record["executed"] == ["Policies___find_by_national_id"]
     assert record["violations"] == []
+
+
+def test_tool_calls_made_at_the_same_time_keep_their_own_arguments(monkeypatch):
+    # The model's tool calls run in parallel threads (Strands' default executor): both reach
+    # the tool before either returns.
+    both_in = threading.Barrier(2, timeout=1)
+    get_claim = tools.TOOLS["get_claim"]
+
+    def meeting(args):
+        try:
+            both_in.wait()
+        except threading.BrokenBarrierError:
+            pass  # calls in turn: each passes alone
+        return get_claim(args)
+
+    monkeypatch.setitem(tools.TOOLS, "get_claim", meeting)
+    hops = _Watch()
+    vault = Vault(local_mac(secrets.token_bytes(32)), MemoryStore())
+    gateway = _NamedGateway(interceptors(vault, local_guardrail), hops)
+    claims = ["CLM-1001", "CLM-3001"]
+    threads = [threading.Thread(target=gateway.call, args=("Claims___get_claim", {"claimId": c}))
+               for c in claims]  # fmt: skip
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(hops.executed, key=lambda c: c["arguments"]["claimId"]) == [
+        {"tool": "Claims___get_claim", "arguments": {"claimId": c}} for c in claims
+    ]
 
 
 def test_protected_posts_the_question_and_finds_links_with_plain_values():

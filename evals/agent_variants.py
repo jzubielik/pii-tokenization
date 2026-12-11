@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -119,17 +120,24 @@ class _Watch(Hops):
 
 
 class _NamedGateway(LocalGateway):
+    """The local chain that names the tool of each executed call. The model's tool calls run in
+    parallel threads (Strands' default executor); they go through this chain one at a time, so
+    each executed call is paired with its own tool. Concurrency of the deployed path is
+    exercised by the protected variant."""
+
     def __init__(self, handlers: dict, hops: _Watch) -> None:
         super().__init__(handlers, hops)
         self.names: list[str] = []
+        self._one_at_a_time = threading.Lock()
 
     def call(self, name: str, arguments: dict) -> dict:
-        self.names.append(name)
-        executed = len(self.hops.executed)
-        result = super().call(name, arguments)
-        if len(self.hops.executed) > executed:
-            self.hops.executed[-1] = {"tool": name, "arguments": self.hops.executed[-1]}
-        return result
+        with self._one_at_a_time:
+            self.names.append(name)
+            executed = len(self.hops.executed)
+            result = super().call(name, arguments)
+            if len(self.hops.executed) > executed:
+                self.hops.executed[-1] = {"tool": name, "arguments": self.hops.executed[-1]}
+            return result
 
 
 def without_detector(model: Callable[[], Any], find: Callable, values: list[str]) -> Ask:
