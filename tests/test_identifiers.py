@@ -273,6 +273,6 @@ def test_identifiers_next_to_each_other_are_each_found(ids):
 
 
 def test_the_guardrail_types_are_the_ones_the_guardrail_is_built_with(ids):
-    from infra.stacks.masking import PII_TYPES
+    from infra.config import guardrail_types
 
-    assert ids.guardrail_types == PII_TYPES == ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+    assert ids.guardrail_types == guardrail_types() == ["PHONE", "EMAIL", "NAME", "ADDRESS"]

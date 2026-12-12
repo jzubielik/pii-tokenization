@@ -194,7 +194,6 @@ def cdk_context(stage: str) -> list[str]:
         ("loginSuffix", "00000000"),
         ("modelRoute", CHECK_ROUTE),
         ("releaseStage", stage),
-        ("guardrailVersion", "1"),
         ("readerPrincipals", CHECK_READERS),
     )
     return [arg for key, value in pairs for arg in ("-c", f"{key}={value}")]

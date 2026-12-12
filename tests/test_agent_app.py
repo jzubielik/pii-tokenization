@@ -153,9 +153,8 @@ def test_runtime_app_builds():
     assert app is not None
 
 
-def test_the_model_is_called_without_the_guardrail_trace(monkeypatch):
-    # The trace returns the detected text unmasked (Bedrock user guide, guardrails with the
-    # Converse API): the agent must not ask for it.
+def test_the_model_is_called_without_a_guardrail(monkeypatch):
+    # A guardrail on the model calls masked part of a token in an answer (ADR 0012).
     import sys
     import types
 
@@ -163,14 +162,12 @@ def test_the_model_is_called_without_the_guardrail_trace(monkeypatch):
     fake = types.ModuleType("strands.models.bedrock")
     fake.BedrockModel = lambda **kwargs: seen.update(kwargs)
     monkeypatch.setitem(sys.modules, "strands.models.bedrock", fake)
-    for name in ("MODEL_ID", "GUARDRAIL_ID", "GUARDRAIL_VERSION"):
-        monkeypatch.setenv(name, "x")
+    monkeypatch.setenv("MODEL_ID", "x")
     make_model("model")
-    assert seen["guardrail_trace"] == "disabled"
+    assert not [name for name in seen if name.startswith("guardrail")]
     # The evaluation compares answers pair by pair (docs/evaluation.md, section 4.2).
     assert seen["temperature"] == 0
-    assert seen == model_config("x", "x", "x")
-    assert "guardrail_id" not in model_config("x", None, None)
+    assert seen == model_config("x")
 
 
 def test_a_failure_is_passed_on_without_its_message(caplog):

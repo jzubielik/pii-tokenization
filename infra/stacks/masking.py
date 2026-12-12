@@ -1,8 +1,4 @@
-import hashlib
-import json
-
 from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
-from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_events as events
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
@@ -14,25 +10,12 @@ from infra.config import (
     PROBE_STREAM,
     cloudwatch_identifiers,
     cloudwatch_managed_identifiers,
-    guardrail_types,
 )
 from infra.naming import PREFIX, Names
 from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import KEY_EVENTS, alarm_arns
 from infra.stacks.encryption import kms_via, log_group_arns
 from infra.stacks.nag import CHECKS_HAS_NO_RESOURCE, acknowledge
-
-PII_TYPES = guardrail_types()
-# Set explicitly for both directions: with only Action set, the deployed guardrail returned no
-# assessment for source INPUT, not even for the regex (measured on account, 2026-12-05).
-# inputEnabled and inputAction are separate fields (GuardrailPiiEntityConfig, GuardrailRegexConfig).
-DIRECTIONS = {
-    "action": "ANONYMIZE",
-    "input_action": "ANONYMIZE",
-    "input_enabled": True,
-    "output_action": "ANONYMIZE",
-    "output_enabled": True,
-}
 
 
 def data_protection_policy() -> logs.DataProtectionPolicy:
@@ -60,21 +43,6 @@ class MaskingStack(Stack):
         probe_group = n.probe_group
         self.key = self._project_key(n)
         self.alerts = self._alerts(n, watched_keys)
-
-        # Built-in types only. An identifier that fails its check digit is masked as
-        # {INVALID_NATIONAL_ID} by the interceptor, exactly on the digit run; a guardrail regex
-        # cannot express the boundary without lookaround and missed the second of two IDs joined
-        # by a comma (make probe-patterns, 2026-12-06).
-        # The guardrail of the agent's model calls: a second layer that masks personal data
-        # the tokenizer missed. Prompt attacks are assessed by the tokenizer before the agent
-        # sees a text (ADR 0010); here a filter would only observe, as tool results are not
-        # assessed for prompt attacks in model calls (Amazon Bedrock User Guide, "Detect prompt
-        # attacks with Amazon Bedrock Guardrails").
-        self.guardrail, self.version = self._guardrail(
-            "Guardrail",
-            n.guardrail,
-            {"pii": [{"type": t, **DIRECTIONS} for t in PII_TYPES]},
-        )
 
         self.probe_group = logs.LogGroup(
             self,
@@ -122,8 +90,6 @@ class MaskingStack(Stack):
         )
         for name, value in {
             "ProjectKeyArn": self.key.key_arn,
-            "GuardrailIdentifier": self.guardrail.attr_guardrail_id,
-            "GuardrailVersionNumber": self.version.attr_version,
             "AlertsTopic": self.alerts.topic_arn,
         }.items():
             CfnOutput(self, name, value=value)
@@ -193,7 +159,7 @@ class MaskingStack(Stack):
         key = kms.Key(
             self,
             "ProjectKey",
-            description=f"{PREFIX}-{n.env}: guardrail, secret, gateway, log groups",
+            description=f"{PREFIX}-{n.env}: secret, gateway, log groups",
             enable_key_rotation=True,
             pending_window=Duration.days(7),
             removal_policy=RemovalPolicy.DESTROY,
@@ -262,44 +228,3 @@ class MaskingStack(Stack):
             )
         )
         return key
-
-    def _guardrail(self, construct_id: str, name: str, policy: dict):
-        message = f"Blocked by the {name} guardrail."
-        guardrail = bedrock.CfnGuardrail(
-            self,
-            construct_id,
-            name=name,
-            blocked_input_messaging=message,
-            blocked_outputs_messaging=message,
-            kms_key_arn=self.key.key_arn,
-            sensitive_information_policy_config=bedrock.CfnGuardrail.SensitiveInformationPolicyConfigProperty(
-                pii_entities_config=[
-                    bedrock.CfnGuardrail.PiiEntityConfigProperty(**e) for e in policy.get("pii", [])
-                ]
-                or None,
-                regexes_config=[
-                    bedrock.CfnGuardrail.RegexConfigProperty(**r) for r in policy.get("regexes", [])
-                ]
-                or None,
-            ),
-            content_policy_config=bedrock.CfnGuardrail.ContentPolicyConfigProperty(
-                filters_config=[
-                    bedrock.CfnGuardrail.ContentFilterConfigProperty(**f) for f in policy["content"]
-                ]
-            )
-            if policy.get("content")
-            else None,
-        )
-        # A version is a snapshot of the guardrail; Description is create-only, so a hash of the
-        # policy in it makes every policy change publish a new version.
-        digest = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()[:12]
-        version = bedrock.CfnGuardrailVersion(
-            self,
-            f"{construct_id}Version",
-            guardrail_identifier=guardrail.attr_guardrail_id,
-            description=f"policy {digest}",
-        )
-        # A new version replaces this one; the old one stays, so instances that still use it keep
-        # working. Deleting the guardrail deletes all of its versions (DeleteGuardrail).
-        version.apply_removal_policy(RemovalPolicy.RETAIN)
-        return guardrail, version

@@ -1,6 +1,8 @@
 # ADR 0010: The tokenizer detects with `InvokeGuardrailChecks` and places by offsets
 
-**Status:** accepted, 2026-12-11. Supersedes ADR 0003; amends ADR 0005 and ADR 0007.
+**Status:** accepted, 2026-12-11. Supersedes ADR 0003; amends ADR 0005 and ADR 0007. Amended by
+ADR 0012, 2026-12-12: decision 7 is replaced, the agent's model calls carry no guardrail and the
+guardrail resource is removed.
 
 ## Context
 

@@ -34,30 +34,6 @@ Resources:
             Effect: Allow
             Action: [s3:GetObject, s3:GetObjectVersion]
             Resource: !Sub arn:${AWS::Partition}:s3:::cdk-piitoken-assets-${AWS::AccountId}-*/*
-          - Sid: GuardrailCreate
-            # A guardrail ARN ends in a generated id: the request must carry the project tag.
-            Effect: Allow
-            Action: [bedrock:CreateGuardrail, bedrock:TagResource]
-            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
-            Condition:
-              StringEquals:
-                aws:RequestTag/project: pii-tokenization
-          - Sid: Guardrail
-            # Only this project's guardrails are changed: another application's guardrail
-            # imported into a stack could otherwise be updated or deleted.
-            Effect: Allow
-            Action: [bedrock:CreateGuardrailVersion, bedrock:UpdateGuardrail, bedrock:DeleteGuardrail,
-                     bedrock:TagResource, bedrock:UntagResource]
-            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
-            Condition:
-              StringEquals:
-                aws:ResourceTag/project: pii-tokenization
-          - Sid: GuardrailRead
-            # No tag condition: the AWS::Bedrock::Guardrail handler reads a deleted guardrail
-            # until it is not found, and a guardrail that no longer exists has no tags.
-            Effect: Allow
-            Action: [bedrock:GetGuardrail, bedrock:ListTagsForResource]
-            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
           - Sid: UserPoolCreate
             # CreateUserPool has no resource to name; the request must carry the project tag.
             Effect: Allow
@@ -265,7 +241,7 @@ Resources:
             # Statements above find this project's resources by the project tag: a resource
             # must not leave them by losing it.
             Effect: Deny
-            Action: [bedrock:UntagResource, bedrock-agentcore:UntagResource, cognito-idp:UntagResource,
+            Action: [bedrock-agentcore:UntagResource, cognito-idp:UntagResource,
                      secretsmanager:UntagResource, dynamodb:UntagResource, lambda:UntagResource,
                      logs:UntagResource, cloudwatch:UntagResource, codedeploy:UntagResource,
                      kms:UntagResource, sns:UntagResource, events:UntagResource, iam:UntagRole]
@@ -518,8 +494,7 @@ Resources:
                                  lambda.*.amazonaws.com]
           # Calls of this role outside kms:ViaService, measured in CloudTrail on create and delete
           # (2026-12-07): AgentCore Gateway, targets and Memory use the key with the role's own
-          # session and no encryption context; guardrails with context aws:bedrock:guardrail-id;
-          # grants to the services that keep using the key.
+          # session and no encryption context; grants to the services that keep using the key.
           - Sid: KeysWithoutContext
             Effect: Allow
             Action: [kms:Decrypt, kms:GenerateDataKey, kms:GenerateDataKeyWithoutPlaintext]
@@ -529,17 +504,6 @@ Resources:
                 aws:ResourceTag/project: pii-tokenization
               "Null":
                 kms:EncryptionContextKeys: "true"
-          - Sid: KeysForGuardrails
-            Effect: Allow
-            Action: [kms:Decrypt, kms:GenerateDataKey]
-            Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
-            Condition:
-              StringEquals:
-                aws:ResourceTag/project: pii-tokenization
-              StringLike:
-                kms:ViaService: bedrock.*.amazonaws.com
-              "Null":
-                kms:EncryptionContext:aws:bedrock:guardrail-id: "false"
           - Sid: KeyDescribe
             Effect: Allow
             Action: kms:DescribeKey

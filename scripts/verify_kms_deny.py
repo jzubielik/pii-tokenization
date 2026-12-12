@@ -37,7 +37,7 @@ def via(service: str, region: str) -> dict:
     return {"kms:ViaService": f"{service}.{region}.amazonaws.com"}
 
 
-def cases(region: str, memory_id: str, guardrail_id: str, runtime_group_arn: str) -> list[dict]:
+def cases(region: str, memory_id: str, runtime_group_arn: str) -> list[dict]:
     """(name, key, action, context, expected allowed); key is "project" or "memory"."""
     other_group = runtime_group_arn.rsplit(":log-group:", 1)[0] + ":log-group:/aws/lambda/other"
     return [
@@ -60,11 +60,7 @@ def cases(region: str, memory_id: str, guardrail_id: str, runtime_group_arn: str
          "context": {**via("bedrock-agentcore", region),
                      "kms:EncryptionContext:branchKeyId": memory_id},
          "key": "memory", "allowed": False},
-        {"name": "Decrypt via Bedrock, own guardrail", "action": "kms:Decrypt",
-         "context": {**via("bedrock", region),
-                     "kms:EncryptionContext:aws:bedrock:guardrail-id": guardrail_id},
-         "key": "project", "allowed": True},
-        {"name": "Decrypt via Bedrock, other guardrail", "action": "kms:Decrypt",
+        {"name": "Decrypt via Bedrock, a guardrail", "action": "kms:Decrypt",
          "context": {**via("bedrock", region),
                      "kms:EncryptionContext:aws:bedrock:guardrail-id": "other0000000"},
          "key": "project", "allowed": False},
@@ -138,7 +134,7 @@ def main() -> int:
     tags = {k: key_tags(kms.list_resource_tags(KeyId=arn)["Tags"]) for k, arn in keys.items()}
     iam = session.client("iam")
     results = []
-    for case in cases(region, agent["MemoryId"], masking["GuardrailIdentifier"], group_arn):
+    for case in cases(region, agent["MemoryId"], group_arn):
         [result] = iam.simulate_principal_policy(
             PolicySourceArn=role_arn,
             ActionNames=[case["action"]],

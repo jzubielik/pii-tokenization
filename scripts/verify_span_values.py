@@ -6,9 +6,8 @@ its spans another way, so the rules are checked here on that path. The intercept
 every national ID it finds, written together or in groups ("123 456 789 01" became
 {INVALID_NATIONAL_ID}, 2026-12-11), so the number cannot come in through the question; the model
 writes it: the question spells the digits as words and asks for them as one number in the
-argument of a tool call, which the Runtime's spans record. Not in the answer: the guardrail of
-the model calls replaces a run of 11 digits in the model's text with {PHONE} (ApplyGuardrail on
-the Standard tier, 2026-12-11). One paid model call as adjuster through the Agent target.
+argument of a tool call, which the Runtime's spans record. One paid model call as adjuster
+through the Agent target.
 
 Then the agent's log group from the run's start, read twice:
 - pii-token-<env>-auditor with unmask: events holding the number (the control that it reached a

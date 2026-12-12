@@ -16,7 +16,6 @@ from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import notify
 from infra.stacks.encryption import (
     READ,
-    guardrail_key,
     memory_key,
     own_log_group_key,
     use_statement,
@@ -89,9 +88,6 @@ class AgentStack(Stack):
         tools_gateway_url: str,
         gateway_log_group_names: list[str],
         policy_engine_id: str,
-        guardrail_arn: str,
-        guardrail_id: str,
-        guardrail_version: str,
         model_route: dict,
         probe_role: iam.IRole,
         reader_principals: dict[str, list[str]],
@@ -104,7 +100,6 @@ class AgentStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
         self.key = key
         self.alerts = alerts
-        self.guardrail_id = guardrail_id
         if not (PACKAGE / "main.py").exists():
             raise FileNotFoundError("build/agent is missing: run make package first")
         self.n = n
@@ -126,7 +121,7 @@ class AgentStack(Stack):
         self.memory_id = self.memory.attr_memory_id
         self.memory_arn = self.memory.attr_memory_arn
 
-        self.role = self._agent_role(guardrail_arn)
+        self.role = self._agent_role()
         self.runtime = agentcore.Runtime(
             self,
             "Runtime",
@@ -153,8 +148,6 @@ class AgentStack(Stack):
                 "GATEWAY_URL": tools_gateway_url,
                 "MEMORY_ID": self.memory_id,
                 "MODEL_ID": model_route["modelId"],
-                "GUARDRAIL_ID": guardrail_id,
-                "GUARDRAIL_VERSION": guardrail_version,
                 "UNIFIED_TRACES_DESTINATION_ENABLED": "true",
             },
             # A session cannot be stopped through the gateway.
@@ -199,17 +192,13 @@ class AgentStack(Stack):
         self._alarm(agent_log_group)
         self._readers(agent_log_group, gateway_log_group_names, reader_principals)
 
-        # The local variants of the agent evaluation call the agent's model, and its guardrail,
-        # with the probe role (docs/evaluation.md, section 4.3); nothing that holds data.
+        # The local variants of the agent evaluation call the agent's model with the probe role
+        # (docs/evaluation.md, section 4.3); nothing that holds data.
         iam.Policy(
             self,
             "ProbeModelPolicy",
             roles=[probe_role],
-            statements=[
-                *model_statements(model_route),
-                iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn]),
-                guardrail_key(self, key.key_arn, guardrail_id),
-            ],
+            statements=model_statements(model_route),
         )
 
         for name, value in {
@@ -217,12 +206,11 @@ class AgentStack(Stack):
             "AgentLogGroup": agent_log_group,
             "MemoryId": self.memory_id,
             "ModelId": model_route["modelId"],
-            "GuardrailVersion": guardrail_version,
         }.items():
             CfnOutput(self, name, value=value)
 
-    def _agent_role(self, guardrail_arn: str) -> iam.Role:
-        """The Runtime's role: the model, the guardrail, writing Memory events, its own log
+    def _agent_role(self) -> iam.Role:
+        """The Runtime's role: the model, writing Memory events, its own log
         group and spans, its workload identity and its code package; nothing that holds data.
         Trust: AgentCore in this account, for this Runtime only (runtime-permissions.html)."""
         runtime = self.n.runtime
@@ -262,8 +250,6 @@ class AgentStack(Stack):
             iam.PolicyStatement(actions=["bedrock-agentcore:CreateEvent"],
                                 resources=[self.memory_arn]),
             *model_statements(self.model_route),
-            iam.PolicyStatement(actions=["bedrock:ApplyGuardrail"], resources=[guardrail_arn]),
-            guardrail_key(self, self.key.key_arn, self.guardrail_id),
             memory_key(self, self.memory_key_arn, self.memory_id),
             own_log_group_key(self, self.key.key_arn,
                               f"/aws/bedrock-agentcore/runtimes/{runtime}-*"),

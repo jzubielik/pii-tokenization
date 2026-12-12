@@ -110,11 +110,6 @@ Resources:
             Resource:
               - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
               - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
-          - Sid: Guardrail
-            # A guardrail ARN ends in a generated id, not the name: the role policies name it.
-            Effect: Allow
-            Action: bedrock:ApplyGuardrail
-            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
           - Sid: GuardrailChecks
             # The tokenizer's detector (ADR 0010). The action has no resource; the role policy
             # grants it to the tokenizer alone.
@@ -401,15 +396,6 @@ Resources:
             Resource:
               - !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-pr-*-tokenizer
               - !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:pii-token-pr-*-restorer
-          - Sid: GuardrailVersions
-            # scripts/deploy.py delete_old_guardrail_versions: list the versions, delete the
-            # oldest. A guardrail ARN ends in a generated id: this project's by its tag.
-            Effect: Allow
-            Action: [bedrock:ListGuardrails, bedrock:DeleteGuardrail]
-            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:guardrail/*
-            Condition:
-              StringEquals:
-                aws:ResourceTag/project: pii-tokenization
           - !If
             - Prod
             # A prod account: the pipeline deletes no stack (a person destroys production) and

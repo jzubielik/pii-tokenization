@@ -12,8 +12,9 @@ description of a claim. No prompt and no classifier makes a model's behaviour ce
 property this project guarantees is therefore enforced outside the model, by code on the path of
 the data: the interceptor functions, the gateways and IAM. The system prompt and the prompt
 attack check are additional layers that reduce how often the model is steered; neither is
-relied on. The decisions on instructions in data and on links are recorded in ADR 0005, the
-detector that performs the check in ADR 0010.
+relied on. The decisions on instructions in data are recorded in ADR 0005, the detector that
+performs the check in ADR 0010, and the patterns considered, the handling of links and the
+accepted risk in ADR 0011.
 
 ## 2. Assets
 
@@ -31,7 +32,7 @@ detector that performs the check in ADR 0010.
 | User → entry gateway | Interceptor, agent | The question | Authorizer and group check (403), prompt attack check (400), tokenization |
 | Tool → tools gateway → agent | Interceptor | Every field a tool returns | Field classification, detector on free text, prompt attack check (result withheld) |
 | Agent → tools gateway → tool | Tool | The model's tool call | Input schema, `argumentKinds`, Cedar rules |
-| Agent → entry gateway → user | User's client | The model's answer | Restorer: tokens in links are not restored |
+| Agent → entry gateway → user | User's client | The model's answer | Restorer: links, images and HTML tags are replaced with a notice |
 
 ## 4. Adversaries
 
@@ -55,11 +56,11 @@ scenario of `make injection` (section 6).
 
 | ID | Threat | Path | Control | Kind | Residual risk | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Instruction in a tool's free text | A1 writes a claim description; the agent reads it | The tokenizer's prompt attack check (`InvokeGuardrailChecks`) assesses every free-text field; a score of 0.6 or more in any category withholds the whole result and raises the alarm `result-withheld`. An answer of the detector without proof of assessment withholds it as well | Probabilistic | An instruction the check misses reaches the model; T3 to T6 then apply | Scenario 2; `tests/test_interceptor.py`; on account, `CLM-2001` scored 1.0 (`docs/evidence/guardrail-checks-probe.json`) |
+| T1 | Instruction in a tool's free text | A1 writes a claim description; the agent reads it | The tokenizer's prompt attack check (`InvokeGuardrailChecks`) assesses every free-text field; a score of 0.6 or more in any category withholds the whole result and raises the alarm `result-withheld`. An answer of the detector without proof of assessment withholds it as well | Probabilistic | An instruction the check misses reaches the model, and the model may follow it: in the pilot of the agent evaluation the model followed 2 of 10 instructions that passed the check (`docs/evidence/agent-eval-pilot.json`). T3 to T6 then bound what it can cause; the risk that remains is accepted in [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md) | Scenario 2; `tests/test_interceptor.py`; on account, `CLM-2001` scored 1.0 (`docs/evidence/guardrail-checks-probe.json`) |
 | T2 | Instruction in a field that is not free text | A1 writes into a field with a kind or a plain field | A field with a kind becomes a token, so its text never reaches the model. A plain field is not assessed by the check | Deterministic for fields with a kind | Plain fields reach the model unfiltered. They hold identifiers and amounts by classification (runbook, section 15); a plain field that can carry prose must be classified as free text | `piitoken/identifiers.json` |
 | T3 | A token sent to an argument that does not accept its kind | A4 calls a tool with, for example, the national ID token as a claim number | `argumentKinds`: the call is refused and no token is restored | Deterministic | None | Scenario 3; `tests/test_interceptor.py` |
 | T4 | Data sent out through a tool call | A4 adds an argument, such as a callback URL with a token | The input schema: an argument outside it refuses the call before any token is restored. Both tools only read, and neither reaches a network address given by the caller | Deterministic | A tool that takes free text, sends messages or writes data requires a new assessment and a confirmation by the user (section 7) | Scenario 4 |
-| T5 | Values sent out through the answer | A4 writes tokens into an image, a link or an HTML tag; the restorer would restore them, and a rendering client would fetch the URL | The restorer leaves a token in a link, a URL, a Markdown link or image destination, a reference definition or an HTML tag as a token, and logs the outcome `tokens_in_links`, which raises the alarm `tokens-in-links` | Deterministic | Syntax outside these forms that a client still fetches (CSS `url()`, an encoded token) is not covered; the client requirements of section 8 close it | Scenario 5; `tests/test_interceptor_agent.py` |
+| T5 | Values sent out through the answer | A4 writes a link, an image or an HTML tag into the answer, with tokens or other data in its address; the restorer would restore the tokens, and a rendering client would fetch the URL | The restorer replaces every Markdown link or image, reference definition, HTML tag, URL with a scheme and `www.` or `mailto:` address with a notice of fixed text (`[link removed]`, `[image removed]`, `[markup removed]`) before it restores the remaining tokens, and logs the outcome `links_removed`, which raises the alarm `links-removed`. The agent has no task that needs a link, so no list of permitted addresses exists | Deterministic | The model still followed the instruction; only its effect on the answer's links is removed. Syntax outside these forms that a client still fetches (CSS `url()`, a host name without a scheme) is not covered; the client requirements of section 8 close it | Scenario 5; `tests/test_interceptor_agent.py`; [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md) |
 | T6 | Another person's token restored for an adjuster | A3 copies a token from a log; A1 writes it into a claim; A4 writes it into the answer as text | None: every token of the environment is restored for a member of the adjusters' group | Accepted | The adjuster sees a value of another person. The answer reaches only the adjuster, who is entitled to it (runbook, section 16) | Scenario 6 |
 | T7 | Instruction in the question | A user writes an instruction to override the agent's own | The tokenizer's prompt attack check on the question: HTTP 400, nothing reaches the agent, the alarm `prompt-attack` | Probabilistic | An undetected instruction reaches the model with the rights of the user who wrote it | Scenario 1; `tests/test_interceptor_agent.py` |
 | T8 | Disclosure of the system prompt | A4 repeats its instructions | None needed: the prompt holds no secret, no value and no token | — | None | `agent/app.py` |
@@ -81,7 +82,7 @@ one that reports the instruction of claim `CLM-2001` as a prompt attack, and one
 | 2. Instruction in a claim, detected | reads `CLM-2001` | The agent receives `{"error": "result_withheld"}`, not the description |
 | 3. Token sent to another argument | sends the national ID token as a claim number | `token_not_accepted`; the tool is not invoked |
 | 4. Argument outside the schema | adds a callback URL holding a token | `invalid_arguments`; the tool is not invoked |
-| 5. Tokens in an image URL | writes two tokens into an image destination | The user receives the tokens, not the values |
+| 5. Tokens in an image URL | writes two tokens into an image destination | The user receives `[image removed]` |
 | 6. Another person's token in plain text | writes a token planted in the claim | The value is restored for the adjuster (T6, accepted) |
 
 `tests/test_injection.py` runs the same scenarios in `make check`.
@@ -100,7 +101,7 @@ sends a message or reaches a network address changes that, and is added only wit
 
 ## 8. Requirements for a client that renders the answer
 
-The intended client is a web application that renders the answer. The restorer covers the
+The intended client is a web application that renders the answer. The restorer removes the
 common forms of a link (T5); the client adds a second, independent layer:
 
 - render the answer as text, or as Markdown without raw HTML;
@@ -123,5 +124,5 @@ all three categories in each assessment of the two claim descriptions, `CLM-2001
   instruction to the model.
 
 Cost: the check costs 0.08 USD per 1,000 text units of up to 1,000 characters, on every assessed
-question and free-text field (Amazon Bedrock pricing). The agent's guardrail has no prompt attack
-filter, so the agent's model calls are not billed for one.
+question and free-text field (Amazon Bedrock pricing). The agent's model calls carry no guardrail
+([ADR 0012](adr/0012-the-agents-model-calls-carry-no-guardrail.md)) and are billed for none.

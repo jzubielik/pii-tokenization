@@ -3,7 +3,6 @@ import pytest
 from infra.naming import STACK_PARTS, names
 from scripts.deploy import (
     approval,
-    old_guardrail_versions,
     parts_to_deploy,
     pipeline_parts,
     replaced_data,
@@ -38,19 +37,6 @@ def test_prod_stage_leaves_the_keys_to_the_key_administrator():
 def test_prod_stage_without_the_key_stack_stops():
     with pytest.raises(SystemExit, match="make keys"):
         pipeline_parts(Stacks(set()), env("prod", "prod"), list(STACK_PARTS))
-
-
-def test_keeps_the_three_newest_versions_and_ignores_draft():
-    versions = ["DRAFT", "1", "2", "10", "3", "4"]
-    assert old_guardrail_versions(versions, current="10") == ["1", "2"]
-
-
-def test_nothing_to_delete_within_the_kept_count():
-    assert old_guardrail_versions(["DRAFT", "1", "2", "3"], current="3") == []
-
-
-def test_deletes_nothing_when_the_current_version_would_go():
-    assert old_guardrail_versions(["1", "2", "3", "4", "5"], current="1") == []
 
 
 def test_approval_defaults_to_asking_before_iam_changes():
@@ -114,27 +100,24 @@ def test_replacing_the_group_is_refused():
     assert replaced_data(changes) == ["Adjusters (AWS::Cognito::UserPoolGroup, Replacement True)"]
 
 
-def deploy_recording_cleanup(monkeypatch, stage: str, parts: list[str]) -> list[bool]:
+def deployed_in_order(monkeypatch, parts: list[str]) -> list[str]:
     import scripts.deploy as d
 
     class Session:
         def client(self, name):
             return Stacks({"PiiToken-prod-Keys"})
 
-    cleaned = []
-    monkeypatch.setattr(d, "environment", lambda session: ({}, env("prod", stage)))
-    for name in ("need_bootstrap", "require_account_settings", "synth", "deploy_stack",
-                 "protect_agent_logs", "guardrail_version"):  # fmt: skip
+    order, synthesized = [], []
+    monkeypatch.setattr(d, "environment", lambda session: ({}, env("prod", "test")))
+    for name in ("need_bootstrap", "require_account_settings", "protect_agent_logs"):
         monkeypatch.setattr(d, name, lambda *args, **kwargs: "1")
-    monkeypatch.setattr(d, "delete_old_guardrail_versions", lambda *args: cleaned.append(True))
+    monkeypatch.setattr(d, "synth", lambda *args, **kwargs: synthesized.append(True))
+    monkeypatch.setattr(d, "deploy_stack", lambda cfn, stack, *args: order.append(stack))
     d.deploy(Session(), parts)
-    return cleaned
+    assert synthesized == [True]
+    return order
 
 
-@pytest.mark.parametrize("stage", ["test", "prod"])
-def test_a_full_deploy_deletes_old_guardrail_versions_in_every_release_stage(monkeypatch, stage):
-    assert deploy_recording_cleanup(monkeypatch, stage, list(STACK_PARTS)) == [True]
-
-
-def test_a_single_stack_deploy_keeps_old_guardrail_versions(monkeypatch):
-    assert deploy_recording_cleanup(monkeypatch, "prod", ["Gateway"]) == []
+def test_a_deploy_synthesizes_once_and_starts_with_keys_and_masking(monkeypatch):
+    order = deployed_in_order(monkeypatch, ["Gateway", "Masking", "Keys", "Agent"])
+    assert order == [f"PiiToken-prod-{p}" for p in ("Keys", "Masking", "Gateway", "Agent")]

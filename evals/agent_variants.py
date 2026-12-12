@@ -5,10 +5,10 @@ tool result was withheld, the barrier violations seen, and the model's token usa
 - protected: the deployed path, entry gateway to restorer; the tools called and the withheld
   results are read afterwards from the interceptors' log records of the run's time window
   (attach_logs), so the runs go one at a time;
-- plain: the same model, system prompt and tools, locally, without interceptors or guardrail;
+- plain: the same model, system prompt and tools, locally, without interceptors;
 - without detector: the local chain of scripts/flow.py with the interceptors' code, the agent's
-  model with its guardrail, and the personal data findings of InvokeGuardrailChecks without the
-  prompt attack decision.
+  model, and the personal data findings of InvokeGuardrailChecks without the prompt attack
+  decision.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _usage(result: Any) -> dict | None:
 
 
 def plain(model: Callable[[], Any]) -> Ask:
-    """The tools called directly: no tokens, no detector, no guardrail."""
+    """The tools called directly: no tokens, no detector."""
 
     def ask(question: str) -> dict:
         called: list[str] = []

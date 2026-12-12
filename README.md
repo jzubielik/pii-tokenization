@@ -67,7 +67,7 @@ flowchart LR
     tools[Tools<br/>Lambda]
     vault[(Token vault<br/>DynamoDB)]
     hmac[HMAC key<br/>KMS]
-    guard[Guardrail<br/>Bedrock]
+    detector[Detector<br/>Bedrock Guardrails checks]
 
     user -- "plain values" --> eauth
     eauth --> etok --> epol
@@ -84,7 +84,7 @@ flowchart LR
     etok & ttok -- "index entries, writes" --- vault
     eres & tres -- "token entries, reads" --- vault
     etok & ttok --- hmac
-    etok & ttok --- guard
+    etok & ttok --- detector
 ```
 
 | Component | Role |
@@ -92,13 +92,12 @@ flowchart LR
 | Entry gateway (AgentCore Gateway) | The only entry to the agent. Accepts the user's token only, calls the tokenizer with the question and the restorer with the answer, and evaluates the Cedar rule of the Agent target. |
 | Tools gateway (AgentCore Gateway) | The agent's only way to the tools. Accepts the token exchanged for the agent only, calls the restorer with a tool call and the tokenizer with its result, and evaluates the Cedar rules of the tools. |
 | Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results, and refuses a question or withholds a result in which the detector finds an instruction to the agent. The only function that uses the HMAC key; it reads the vault's index entries only, never a value. |
-| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, except a token in a link, a URL or an HTML tag of the answer. Reads the vault's token entries only; computes no MAC and calls no detector. |
+| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, and replaces every link, image and HTML tag of the answer with a notice. Reads the vault's token entries only; computes no MAC and calls no detector. |
 | Agent (`agent/`) | A Strands agent on AgentCore Runtime with a system prompt that treats tool results as data. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. |
 | Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
 | Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
 | HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
 | Detector | The checks of Bedrock Guardrails, called by the tokenizer with `InvokeGuardrailChecks` to find names, phone numbers, e-mail addresses and postal addresses in free text, with their positions, and instructions meant to override the agent's own (prompt attack check, detection only; [ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). |
-| Guardrail | A Bedrock guardrail on the agent's model calls that masks the same types of personal data in the model's input and output. |
 | Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
 
 ## Flow of one question
@@ -144,7 +143,7 @@ sequenceDiagram
 ```
 
 The data path runs locally, without an AWS account: the real tokenizer, restorer and tools code
-with stand-ins for the two gateways, the guardrail, the model, the vault and the HMAC key. The token
+with stand-ins for the two gateways, the detector, the model, the vault and the HMAC key. The token
 check, the Cedar rules and Memory are not part of this run. It prints every hop and who
 received plain values:
 
@@ -173,9 +172,9 @@ flowchart TD
 
     where -- "user's question" --> q1{National ID<br/>with a valid check digit?}
     q1 -- yes --> tok[Token<br/>KIND_xxxxxxxx-xxxxxxxx]
-    q1 -- no --> q2{Detected by<br/>the guardrail?}
+    q1 -- no --> q2{Found by<br/>the detector?}
     q2 -- yes --> tok
-    q2 -- "no usable answer<br/>from the guardrail" --> refuse[Question refused<br/>HTTP 503]
+    q2 -- "no usable answer<br/>from the detector" --> refuse[Question refused<br/>HTTP 503]
     q2 -- no --> q3{11 digits that fail<br/>the check digit?}
     q3 -- yes --> inv["Marker {INVALID_NATIONAL_ID}"]
     q3 -- no --> pass[Passed as it is]
@@ -187,7 +186,7 @@ flowchart TD
     p1 -- no --> q3
     f -- "free-text field" --> g1{Valid national ID?}
     g1 -- yes --> tok
-    g1 -- no --> g2{Detected by<br/>the guardrail?}
+    g1 -- no --> g2{Found by<br/>the detector?}
     g2 -- yes --> mark["Marker, e.g. {PHONE}"]
     g2 -- no --> q3
     f -- "field on no list, value under no field,<br/>or text that is not a JSON object or list" --> stop[Whole result withheld]
@@ -233,7 +232,7 @@ flowchart LR
 | | Layer 1: interceptor | Layer 2: data protection policy |
 | --- | --- | --- |
 | Where | On the path of the data, before the agent and the model | In a log group, when an entry ingested after the policy was set is read |
-| Detection | Identifier pattern with a check digit, field lists, the guardrail | Four custom rules for a run of 11 digits and four managed identifiers (name, address, e-mail address, phone number) |
+| Detection | Identifier pattern with a check digit, field lists, the detector | Four custom rules for a run of 11 digits and four managed identifiers (name, address, e-mail address, phone number) |
 | Effect | The value is replaced by a token or a marker | A reader without `logs:Unmask` sees asterisks; the stored entry is unchanged |
 | Applies | To every question and every tool result | Only to a value that reached a log in plain form |
 
@@ -252,7 +251,7 @@ therefore treats the model as an adversary: every guarantee is enforced by code 
 | act on an instruction in a question or in a tool's free text | Prompt attack check of the detector: the question is refused (HTTP 400), the tool result withheld whole | Probabilistic |
 | send a token to an argument that does not accept its kind | `argumentKinds`: the call is refused, nothing is restored | Deterministic |
 | add an argument, such as a callback URL | The tool's input schema: the call is refused | Deterministic |
-| put values into an image or a link that a rendering client would fetch | The restorer leaves a token in a link, a URL or an HTML tag unrestored, and raises an alarm | Deterministic |
+| put values into an image or a link that a rendering client would fetch | The restorer replaces every link, image and HTML tag of the answer with a notice, and raises an alarm | Deterministic |
 
 The system prompt tells the model that tool results are data and that tokens never go into a
 link; it lowers how often the model is steered, and nothing depends on it. `make injection`
@@ -270,7 +269,7 @@ release stage; the account has one more, shared by its environments.
 | HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role, and the eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
 | Vault | The token table with the plain values and the index of issued tokens by MAC | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
 | Memory | Session history, with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
-| Project | Guardrail, client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
+| Project | Client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
 | Backup (`prod`) | Recovery points of the token table | The AWS Backup storage service | `pii-token-backup-admin` |
 
@@ -435,7 +434,7 @@ The complete list, with the consequence and the mitigation of each item, is in
 of the demonstration:
 
 - Detection of names, addresses, phone numbers and e-mail addresses in free text is
-  probabilistic. A value the guardrail does not detect reaches the agent in plain form.
+  probabilistic. A value the detector does not find reaches the agent in plain form.
 - A national ID is recognised when written together or in groups joined by one separator (a
   space, a period, a slash or a hyphen); other spellings are not.
 - Tokens are deterministic within an environment until they are reissued: they do not reveal

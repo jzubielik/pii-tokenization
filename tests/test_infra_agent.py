@@ -56,7 +56,7 @@ def test_runtime_is_created_after_its_role_policy(t):
     assert policy in one(t, "AWS::BedrockAgentCore::Runtime")["DependsOn"]
 
 
-def test_the_probe_role_may_call_only_the_agents_model_and_guardrail(t):
+def test_the_probe_role_may_call_only_the_agents_model(t):
     [policy] = [
         r for k, r in t.find_resources("AWS::IAM::Policy").items() if k.startswith("ProbeModel")
     ]
@@ -65,11 +65,9 @@ def test_the_probe_role_may_call_only_the_agents_model_and_guardrail(t):
     actions = [s["Action"] for s in props["PolicyDocument"]["Statement"]]
     invoke = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     # The geographic profile, and the model in each destination Region only through it.
-    assert actions == [invoke, invoke, "bedrock:ApplyGuardrail", "kms:Decrypt"]
+    assert actions == [invoke, invoke]
     resources = json.dumps([s["Resource"] for s in props["PolicyDocument"]["Statement"]])
     assert '"*"' not in resources
-    key = props["PolicyDocument"]["Statement"][-1]["Condition"]["StringEquals"]
-    assert "kms:EncryptionContext:aws:bedrock:guardrail-id" in key
 
 
 def test_agent_target_exchanges_the_token(t):
@@ -248,7 +246,7 @@ def kms_statements(t: Template) -> list[dict]:
         s
         for r in t.find_resources("AWS::IAM::Policy").values()
         for s in r["Properties"]["PolicyDocument"]["Statement"]
-        if s.get("Sid") in {"GuardrailKey", "MemoryKey", "OwnLogGroupKey"}
+        if s.get("Sid") in {"MemoryKey", "OwnLogGroupKey"}
     ]
 
 
@@ -265,10 +263,6 @@ def test_runtime_and_developer_keys_follow_the_measured_context(t):
     for s in by_sid["MemoryKey"]:
         assert s["Action"] == "kms:Decrypt"
         assert "kms:EncryptionContext:branchKeyId" in s["Condition"]["StringEquals"]
-    assert len(by_sid["GuardrailKey"]) == 2  # Runtime, probe
-    for guardrail in by_sid["GuardrailKey"]:
-        context = guardrail["Condition"]["StringEquals"]
-        assert "kms:EncryptionContext:aws:bedrock:guardrail-id" in context
     [own] = by_sid["OwnLogGroupKey"]
     assert "/aws/bedrock-agentcore/runtimes/pii_token_test_agent-*" in json.dumps(
         own["Condition"]["ArnLike"]

@@ -176,7 +176,6 @@ def main() -> int:
         "test": "verify-model-log",
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "sessionId": session_id, "places": places, "usage": usage,
-        "guardrailUnits": None,
         "notes": notes, "failures": failures,
     }, indent=2, ensure_ascii=False) + "\n")  # fmt: skip
     for place, found in places.items():

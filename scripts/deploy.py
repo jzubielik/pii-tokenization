@@ -14,8 +14,7 @@ make deploy:
    replacement is never let through: make destroy PURGE=1 when the data does not matter, a
    migration when it does;
 5. after the Agent stack, the agent log group with data protection (scripts/observability.py),
-   before the agent's first call;
-6. after a full deploy, guardrail versions beyond the newest KEEP_GUARDRAIL_VERSIONS deleted.
+   before the agent's first call.
 """
 
 from __future__ import annotations
@@ -159,53 +158,6 @@ def environment(session):
                      os.environ["BOOTSTRAP_RELEASE_STAGE"])  # fmt: skip
 
 
-# Placeholder guardrailVersion for a synthesis from which only the Masking stack is deployed.
-UNKNOWN_VERSION = "pending"
-
-
-def guardrail_version(cfn, n) -> str:
-    """The guardrail version the deployed Masking stack published (its output)."""
-    try:
-        stack = cfn.describe_stacks(StackName=n.stack("Masking"))["Stacks"][0]
-    except ClientError as e:
-        if "does not exist" in str(e):
-            raise SystemExit(f"{n.stack('Masking')} is not deployed: deploy it first") from None
-        raise
-    outputs = {o["OutputKey"]: o["OutputValue"] for o in stack.get("Outputs", [])}
-    return outputs["GuardrailVersionNumber"]
-
-
-# Bedrock keeps at most 20 versions per guardrail (not adjustable) and the Masking stack retains
-# each one it replaces. After a full deploy every consumer uses the current one; the two before
-# it stay for a manual rollback.
-KEEP_GUARDRAIL_VERSIONS = 3
-
-
-def old_guardrail_versions(versions: list[str], current: str) -> list[str]:
-    """Numbered versions beyond the newest KEEP_GUARDRAIL_VERSIONS; none when current is not
-    among the kept ones."""
-    numbered = sorted((v for v in versions if v.isdigit()), key=int, reverse=True)
-    kept, old = numbered[:KEEP_GUARDRAIL_VERSIONS], numbered[KEEP_GUARDRAIL_VERSIONS:]
-    return sorted(old, key=int) if current in kept else []
-
-
-def delete_old_guardrail_versions(session, cfn, n) -> None:
-    """Runs after a full deploy only: with one stack deployed, the others may still use an older
-    version. A failed deletion is reported; the environment already runs."""
-    stack = cfn.describe_stacks(StackName=n.stack("Masking"))["Stacks"][0]
-    masking = {o["OutputKey"]: o["OutputValue"] for o in stack["Outputs"]}
-    guardrail, current = masking["GuardrailIdentifier"], masking["GuardrailVersionNumber"]
-    bedrock = session.client("bedrock")
-    found = [g["version"] for page in bedrock.get_paginator("list_guardrails").paginate(
-        guardrailIdentifier=guardrail) for g in page["guardrails"]]  # fmt: skip
-    for version in old_guardrail_versions(found, current):
-        try:
-            bedrock.delete_guardrail(guardrailIdentifier=guardrail, guardrailVersion=version)
-            print(f"--- guardrail version {version} deleted")
-        except ClientError as e:
-            print(f"--- guardrail version {version} not deleted: {e}")
-
-
 def reader_context(account: str) -> list[str]:
     """Who may assume each reader role, from the settings of local.mk, as context of the app;
     stops on a missing or invalid setting before anything is synthesized."""
@@ -219,9 +171,8 @@ def reader_context(account: str) -> list[str]:
     return ["-c", f"readerPrincipals={json.dumps(given)}"]
 
 
-def synth(session, n, out: str, version: str, variant: str | None = None) -> None:
-    """The CDK app synthesized into out with the model route found in the Region and the
-    guardrail version for the Vault and Agent stacks."""
+def synth(session, n, out: str, variant: str | None = None) -> None:
+    """The CDK app synthesized into out with the model route found in the Region."""
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
     extra = reader_context(n.account) + (["-c", f"policyVariant={variant}"] if variant else [])
@@ -229,8 +180,7 @@ def synth(session, n, out: str, version: str, variant: str | None = None) -> Non
     run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
          "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
          "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",
-         "-c", f"modelRoute={json.dumps(model_route)}",
-         "-c", f"guardrailVersion={version}", *extra], cwd=ROOT)  # fmt: skip
+         "-c", f"modelRoute={json.dumps(model_route)}", *extra], cwd=ROOT)  # fmt: skip
 
 
 def deploy_stack(cfn, stack: str, app: str, require_approval: str) -> None:
@@ -256,8 +206,6 @@ def deploy(
     VARIANTS)."""
     _, n = environment(session)
     cfn = session.client("cloudformation")
-    # Asked before the prod release stage leaves Keys out: the environment is whole either way.
-    whole = parts == list(STACK_PARTS)
     parts = pipeline_parts(cfn, n, parts)
     stacks = [n.stack(p) for p in parts]
     print(f"deploy: {', '.join(stacks)} in {n.region}; CDK bootstrap version "
@@ -269,27 +217,15 @@ def deploy(
     # whose data was retained: make import first (docs/runbook.md).
 
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
+    # Keys first (the other stacks name its keys and role), then Masking (the project key).
     first = [p for p in ("Keys", "Masking") if p in parts]
-    rest = [p for p in parts if p not in first]
-    if first:
-        # Keys first (the other stacks name its keys and role), then Masking: it publishes the
-        # guardrail version the other stacks are built with.
-        with tempfile.TemporaryDirectory() as out:
-            synth(session, n, out, UNKNOWN_VERSION, variant)
-            for part in first:
-                deploy_stack(cfn, n.stack(part), out, require_approval)
-    if rest:
-        version = guardrail_version(cfn, n)
-        print(f"--- guardrail version {version}")
-        with tempfile.TemporaryDirectory() as out:
-            synth(session, n, out, version, variant)
-            for part in rest:
-                deploy_stack(cfn, n.stack(part), out, require_approval)
+    with tempfile.TemporaryDirectory() as out:
+        synth(session, n, out, variant)
+        for part in first + [p for p in parts if p not in first]:
+            deploy_stack(cfn, n.stack(part), out, require_approval)
     if "Agent" in parts:
         print("--- agent log group")
         protect_agent_logs(session, n.env)
-    if whole:
-        delete_old_guardrail_versions(session, cfn, n)
     print(f"deploy: done ({', '.join(stacks)})")
 
 

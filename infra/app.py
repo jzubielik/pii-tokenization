@@ -42,12 +42,8 @@ from infra.stacks.masking import MaskingStack
 from infra.stacks.users import UsersStack
 from infra.stacks.vault import VaultStack
 
-# guardrailVersion: the version scripts/deploy.py read from the deployed Masking stack. It is a
-# value in the consumers' templates, not a cross-stack export: an export cannot change while
-# another stack imports it, and a new guardrail version must reach Vault and Agent.
 REQUIRED_CONTEXT = (
-    "env", "account", "region", "loginSuffix", "releaseStage", "modelRoute", "guardrailVersion",
-    "readerPrincipals",
+    "env", "account", "region", "loginSuffix", "releaseStage", "modelRoute", "readerPrincipals",
 )  # fmt: skip
 
 
@@ -125,7 +121,6 @@ def build(context: dict | None = None) -> App:
         watched_keys=[k.key_arn for k in (keys.vault_key, keys.hmac_key, keys.memory_key)],
         periods=periods,
     )
-    guardrail_version = str(app.node.try_get_context("guardrailVersion"))
     users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
     vault = VaultStack(
         app,
@@ -167,9 +162,6 @@ def build(context: dict | None = None) -> App:
             Fn.import_value(g.log_group_export) for g in (gateway.entry, gateway.tools)
         ],
         policy_engine_id=gateway.engine.attr_policy_engine_id,
-        guardrail_arn=masking.guardrail.attr_guardrail_arn,
-        guardrail_id=masking.guardrail.attr_guardrail_id,
-        guardrail_version=guardrail_version,
         model_route=model_route(app),
         probe_role=masking.probe_role,
         reader_principals=principals,

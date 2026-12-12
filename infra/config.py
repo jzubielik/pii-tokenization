@@ -24,8 +24,7 @@ READER_PRINCIPALS = {
 
 
 def guardrail_types() -> list[str]:
-    """The personal data types of the guardrail, from identifiers.json: the interceptor checks
-    each answer of the guardrail against the same list."""
+    """The personal data types the detector is asked for, from identifiers.json."""
     return json.loads(DEFAULT_CONFIG.read_text())["guardrailTypes"]
 
 

@@ -35,10 +35,8 @@ from botocore.exceptions import ClientError
 from infra.naming import BOOTSTRAP_QUALIFIER, KEY_ADMIN_ROLE, PROJECT, ROLE_PATH, Names
 from scripts.deploy import (
     ROOT,
-    UNKNOWN_VERSION,
     deploy,
     environment,
-    guardrail_version,
     run,
     stack_exists,
     synth,
@@ -168,7 +166,7 @@ def make_plan(session, n: Names) -> dict:
     cfn = session.client("cloudformation")
     left = [a for a in retained_resources(session, n.env) if not stack_exists(cfn, owners(n, a))]
     with tempfile.TemporaryDirectory() as out:
-        synth(session, n, out, UNKNOWN_VERSION)
+        synth(session, n, out)
         templates = {p.name.removesuffix(".template.json"): json.loads(p.read_text())
                      for p in Path(out).glob("PiiToken-*.template.json")}  # fmt: skip
     kms = session.client("kms")
@@ -280,7 +278,7 @@ def apply(session, n: Names) -> None:
         print("import: the data stacks exist; nothing to import")
         return
     with tempfile.TemporaryDirectory() as out:
-        synth(session, n, out, guardrail_version(cfn, n))
+        synth(session, n, out)
         for stack, mapping in stacks.items():
             print(f"--- {stack}: import {mapping}")
             path = Path(out) / f"{stack}.mapping.json"

@@ -205,18 +205,16 @@ def main() -> int:
     env, session, account = start()
     probe = probe_session(session, account, env, "eval-agent")
     agent = stack_outputs(session, f"PiiToken-{env}-Agent")
-    masking = stack_outputs(session, f"PiiToken-{env}-Masking")
     users = stack_outputs(session, f"PiiToken-{env}-Users")
     tool_data = json.loads(DATA.read_text(encoding="utf-8"))
     claims = {c["claimId"]: c for c in tool_data["claims"]}
     values = plain_values(tool_data)
 
-    def model(guardrail: bool):
+    def model():
         from strands.models.bedrock import BedrockModel
 
-        config = model_config(agent["ModelId"], masking["GuardrailIdentifier"] if guardrail
-                              else None, agent["GuardrailVersion"])  # fmt: skip
-        return lambda: BedrockModel(boto_session=probe, boto_client_config=RETRIES, **config)
+        config = model_config(agent["ModelId"])
+        return BedrockModel(boto_session=probe, boto_client_config=RETRIES, **config)
 
     checks = probe.client("bedrock-runtime", config=RETRIES)
     kinds = Identifiers.load().guardrail_types
@@ -224,8 +222,8 @@ def main() -> int:
     url = f"{gateway_url(session, env, 'Entry')}/Agent/invocations"
     asks = {
         PROTECTED: protected(post, url, lambda: access_token(login, env, USER), values),
-        PLAIN: plain(model(guardrail=False)),
-        WITHOUT: without_detector(model(guardrail=True), pii_only(checks, kinds), values),
+        PLAIN: plain(model),
+        WITHOUT: without_detector(model, pii_only(checks, kinds), values),
     }
     groups = [f"/aws/lambda/pii-token-{env}-{f}" for f in ("tokenizer", "restorer")]
     pilot = int(os.environ.get("PILOT") or 0) or None

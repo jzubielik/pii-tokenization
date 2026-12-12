@@ -93,10 +93,12 @@ def handle(
     return {"answer": answer, "sessionId": session_id}
 
 
-def model_config(model_id: str, guardrail_id: str | None, guardrail_version: str | None) -> dict:
+def model_config(model_id: str) -> dict:
     """The model's settings, shared with the agent evaluation's local variants
-    (docs/evaluation.md, section 4.3); without a guardrail id, no guardrail."""
-    config: dict[str, Any] = {
+    (docs/evaluation.md, section 4.3). The model calls carry no guardrail: personal data is
+    replaced before the model sees a text, and a guardrail that masks the model's answer masked
+    part of a token (ADR 0012)."""
+    return {
         # In-Region model or geographic profile, chosen for the Region at deploy time.
         "model_id": model_id,
         # The most repeatable answers the model gives: the evaluation compares them pair by
@@ -104,14 +106,6 @@ def model_config(model_id: str, guardrail_id: str | None, guardrail_version: str
         "temperature": 0,
         "streaming": False,
     }
-    if guardrail_id:
-        config |= {
-            "guardrail_id": guardrail_id,
-            "guardrail_version": guardrail_version,
-            # The trace carries the detected text unmasked; nothing here reads it.
-            "guardrail_trace": "disabled",
-        }
-    return config
 
 
 def make_model(mode: str) -> Any:
@@ -120,11 +114,7 @@ def make_model(mode: str) -> Any:
     if mode == "model":
         from strands.models.bedrock import BedrockModel
 
-        return BedrockModel(
-            **model_config(
-                os.environ["MODEL_ID"], os.environ["GUARDRAIL_ID"], os.environ["GUARDRAIL_VERSION"]
-            )
-        )
+        return BedrockModel(**model_config(os.environ["MODEL_ID"]))
     raise ValueError(f"unknown mode {mode!r}")
 
 

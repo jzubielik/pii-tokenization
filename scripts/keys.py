@@ -86,17 +86,16 @@ def principals_for(n, part: str, environ) -> dict[str, list[str]]:
 
 
 def stack_template(n, part: str) -> str:
-    """The template of one stack, synthesized with placeholder model route and guardrail version:
-    neither the Keys nor the Backup stack uses them, and their administrators have no Bedrock
-    permissions to find the real route."""
+    """The template of one stack, synthesized with a placeholder model route: neither the Keys
+    nor the Backup stack uses it, and their administrators have no Bedrock permissions to find
+    the real route."""
     readers = principals_for(n, part, os.environ)
     with tempfile.TemporaryDirectory() as out:
         run(["cdk", "synth", "--quiet", "--no-notices", "--output", out,
              "-c", f"env={n.env}", "-c", f"account={n.account}", "-c", f"region={n.region}",
              "-c", f"loginSuffix={n.login_suffix}", "-c", f"releaseStage={n.release_stage}",
              "-c", f"modelRoute={json.dumps(PLACEHOLDER_ROUTE)}",
-             "-c", f"readerPrincipals={json.dumps(readers)}",
-             "-c", "guardrailVersion=unused"], cwd=ROOT)  # fmt: skip
+             "-c", f"readerPrincipals={json.dumps(readers)}"], cwd=ROOT)  # fmt: skip
         return (Path(out) / f"{n.stack(part)}.template.json").read_text()
 
 

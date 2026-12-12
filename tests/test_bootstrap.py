@@ -560,17 +560,12 @@ def test_execution_role_creates_no_service_linked_role():
     assert "iam:CreateServiceLinkedRole" not in actions_of(list(execution_statements().values()))
 
 
-def test_execution_role_changes_only_this_projects_guardrails():
-    found = execution_statements()
-    assert found["GuardrailCreate"]["Condition"] == {"StringEquals": TAGGED_REQUEST}
-    assert found["Guardrail"]["Condition"] == {"StringEquals": OURS}
-    assert {"bedrock:UpdateGuardrail", "bedrock:DeleteGuardrail",
-            "bedrock:CreateGuardrailVersion"} <= set(found["Guardrail"]["Action"])  # fmt: skip
-    # Read without a condition: CloudFormation polls a deleted guardrail until it is not found.
-    assert set(found["GuardrailRead"]["Action"]) == {
-        "bedrock:GetGuardrail", "bedrock:ListTagsForResource"
-    }  # fmt: skip
-    assert "Condition" not in found["GuardrailRead"]
+def test_no_role_of_the_bootstrap_holds_a_guardrail_permission():
+    """The detector needs no guardrail resource (ADR 0010) and the model calls carry none
+    (ADR 0012): InvokeGuardrailChecks is the only action that names guardrails."""
+    for name in ("account.yaml", "execution-policies.yaml"):
+        actions = set(re.findall(r"bedrock:\w*Guardrail\w*", (BOOTSTRAP / name).read_text()))
+        assert actions <= {"bedrock:InvokeGuardrailChecks"}, name
 
 
 def test_execution_role_changes_only_this_projects_log_deliveries():
