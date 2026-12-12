@@ -65,7 +65,7 @@ def test_without_detector_reports_a_restored_value_in_a_link_of_the_answer():
         local_guardrail, VALUES,
     )  # fmt: skip
     record = ask(f"Policies of {NATIONAL_ID}?")
-    # The restorer keeps a token in a link (tokens_in_links): no plain value reaches the link.
+    # The restorer replaces the link with a notice (links_removed): no value reaches a link.
     assert "Jane Doe" not in record["answer"] and record["violations"] == []
 
 

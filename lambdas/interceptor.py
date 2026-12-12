@@ -30,6 +30,7 @@ from typing import Any
 
 from piitoken.tokenizer import ArgumentsRefused, Finding, PromptAttack, Tokenizer
 from piitoken.vault import TOKEN as _TOKEN
+from piitoken.vault import without_links
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -41,7 +42,7 @@ RESULT_WITHHELD = "result_withheld"
 WITHHELD = json.dumps({"error": RESULT_WITHHELD})
 REJECTED = json.dumps({"error": "tool_failed"})
 FORBIDDEN = json.dumps({"error": "forbidden"})
-TOKENS_IN_LINKS = "tokens_in_links"
+LINKS_REMOVED = "links_removed"
 # InvokeGuardrailChecks (ADR 0010): the checks whose text units prove a text was assessed, the
 # prompt attack categories, the score from which a text is an attack, and the characters of one
 # billed text unit (Amazon Bedrock pricing).
@@ -157,12 +158,14 @@ def _agent_response(tokenizer: Tokenizer, response: dict, request_id: str | None
     if not isinstance(answer, dict) or not isinstance(answer.get("answer"), str):
         return unchanged
     try:
-        count = len(_TOKEN.findall(answer["answer"]))
-        answer["answer"], kept = tokenizer.vault.detokenize_answer(answer["answer"])
+        shown, removed = without_links(answer["answer"])
+        count = len(_TOKEN.findall(shown))
+        answer["answer"] = tokenizer.vault.detokenize(shown)
     except Exception as exc:
         return _agent_reply(request_id, 502, {"error": "answer unavailable"}, type(exc).__name__)
-    # A token in a link is a model that followed an instruction: the outcome raises an alarm.
-    _log(request_id, "agent-response", count - kept, outcome=TOKENS_IN_LINKS if kept else None)
+    # The agent has no task that needs a link: one in an answer is a model that followed an
+    # instruction, and the outcome raises an alarm.
+    _log(request_id, "agent-response", count, outcome=LINKS_REMOVED if removed else None)
     return _output(
         "http",
         "transformedGatewayResponse",

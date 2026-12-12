@@ -211,7 +211,7 @@ FUNCTIONS = {TOKENIZE: "tokenizer", RESTORE: "restorer"}
 def interceptor_records(caplog) -> tuple[list[dict], list[str]]:
     """Log entries of the interceptor for one question that cannot be tokenized, one result
     that is withheld, one refused call, one answer that cannot be restored, one question with a
-    prompt attack, one answer with a token in a link and one result that passes; and the
+    prompt attack, one answer with a link and one result that passes; and the
     function each event goes to."""
     guardrail = FakeGuardrail()
     vault = Vault(local_mac(b"k" * 32), MemoryStore())

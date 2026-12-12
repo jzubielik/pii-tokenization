@@ -21,19 +21,43 @@ PREVIOUS = "previous"
 VAULT_RETENTION = 30 * 86400
 REISSUE_WINDOW = 7 * 86400 + 28800
 PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
-# The parts of an answer a client may fetch or follow when it renders the answer: an HTML tag,
-# a Markdown link or image destination and a reference definition, a URL with a scheme, a
-# www. or mailto: address. A token in one of them stays a token (docs/threat-model.md): an
-# instruction in a tool result could otherwise send a restored value to another host.
+# The parts of an answer a client may fetch or follow when it renders the answer: a Markdown
+# image or link with its destination, a reference definition, an HTML tag, a URL with a scheme,
+# a www. or mailto: address. The agent has no task that needs one, so each is replaced with a
+# notice of fixed text (docs/threat-model.md): an instruction in a tool result could otherwise
+# send data to another host through it.
 LINK = re.compile(
-    r"<[A-Za-z/!][^>]*>"
-    r"|\]\(\S*"
+    r"(?P<image>!\[[^\]\n]*\]\(\S*)"
+    r"|\[(?P<label>[^\[\]\n]*)\]\(\S*"
+    # A destination whose label is not a plain bracket pair.
+    r"|(?P<destination>\]\(\S*)"
+    r"|(?P<markup><[A-Za-z/!][^>]*>)"
     r"|^[ \t]*\[[^\]\n]+\]:[^\n]*"
     r"|[A-Za-z][A-Za-z0-9+.-]*://\S*"
     r"|\bwww\.\S*"
     r"|\bmailto:\S*",
     re.MULTILINE,
 )
+IMAGE_REMOVED = "[image removed]"
+LINK_REMOVED = "[link removed]"
+MARKUP_REMOVED = "[markup removed]"
+
+
+def without_links(text: str) -> tuple[str, int]:
+    """The text with every link (LINK) replaced by a notice, and the number replaced. A Markdown
+    link keeps its label, which is text the reader was meant to see."""
+
+    def notice(m: re.Match) -> str:
+        if m["image"]:
+            return IMAGE_REMOVED
+        if m["markup"]:
+            return MARKUP_REMOVED
+        if m["destination"]:
+            return f" {LINK_REMOVED}"
+        label = (m["label"] or "").strip()
+        return f"{label} {LINK_REMOVED}" if label else LINK_REMOVED
+
+    return LINK.subn(notice, text)
 
 
 WORD = re.compile(r"\w")
@@ -308,22 +332,3 @@ class Vault:
             return text
         values = self.store.get_many(tokens, int(self._now()))
         return TOKEN.sub(lambda m: values.get(m.group(), m.group()), text)
-
-    def detokenize_answer(self, text: str) -> tuple[str, int]:
-        """The answer for the user with its tokens restored, except a token in a link (LINK),
-        which stays a token; and the number of tokens kept that way."""
-        links = [m.span() for m in LINK.finditer(text)]
-
-        def in_link(start: int, end: int) -> bool:
-            return any(start < b and a < end for a, b in links)
-
-        found = [(m, in_link(*m.span())) for m in TOKEN.finditer(text)]
-        kept = sum(1 for _, linked in found if linked)
-        tokens = {m.group() for m, linked in found if not linked}
-        if not tokens:
-            return text, kept
-        values = self.store.get_many(tokens, int(self._now()))
-        restored = TOKEN.sub(
-            lambda m: m.group() if in_link(*m.span()) else values.get(m.group(), m.group()), text
-        )
-        return restored, kept

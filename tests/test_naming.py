@@ -100,7 +100,7 @@ def test_an_environment_does_not_own_the_names_of_one_that_extends_its_name():
     assert not n.owns_gateway_id("pii-token-qa-gateway-ab12cd")
     assert not n.owns_gateway_id("pii-token-qa-gateway-gateway-entry-ab12cd")
     assert not n.owns_gateway_id("pii-token-qa-gateway-entry-gateway-entry-ab12cd")
-    for own in ("pii-token-qa", "pii-token-qa-vault",
+    for own in ("pii-token-qa-vault",
                 "pii_token_qa_agent-Ab12", "pii_token_qa_agent-Ab12-DEFAULT",
                 "pii_token_qa_memory-Ab12", "PiiToken-qa-Vault",
                 "PiiToken-qa-Agent-AgentRoleF4A42D6B"):  # fmt: skip
@@ -109,5 +109,5 @@ def test_an_environment_does_not_own_the_names_of_one_that_extends_its_name():
                   "PiiToken-qa-2-Vault", "pii-token-qab-vault", "other",
                   "pii-token-qa-gateway-gateway", "pii-token-qa-gateway-vault",
                   "pii-token-qa-gateway-gateway-ab12cd", "pii_token_qa_agent_agent-Ab12",
-                  "pii-token-qa-unknown"):  # fmt: skip
+                  "pii-token-qa-unknown", "pii-token-qa"):  # fmt: skip
         assert not n.owns(other), other

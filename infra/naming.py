@@ -67,9 +67,9 @@ COMPONENTS = (
     "backup", "codedeploy", "developer", "eraser", "exchange", "external", "functions",
     "gateway-entry",
     "gateway-logs-entry", "gateway-logs-tools", "gateway-tools", "gw-operator",
-    "internal", "key-changes", "login", "memory", "probe", "prompt-attack", "restorer",
-    "restorer-errors", "result-withheld", "tester", "tokenization-unavailable", "tokenizer",
-    "tokenizer-errors", "tokens-in-links", "tools", "tools-errors", "users", "vault",
+    "internal", "key-changes", "links-removed", "login", "memory", "probe", "prompt-attack",
+    "restorer", "restorer-errors", "result-withheld", "tester", "tokenization-unavailable",
+    "tokenizer", "tokenizer-errors", "tools", "tools-errors", "users", "vault",
 )  # fmt: skip
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
 # The temporary resources of the probes (scripts/probe_support.py), pii-token-<env>-<component>:
@@ -134,7 +134,6 @@ class Names:
         fixed names, or a fixed name with the ending a service or CDK adds."""
         parts = (*STACK_PARTS, BACKUP_STACK_PART)
         fixed = {
-            self.guardrail,
             *(self.stack(part) for part in parts),
             *(self.resource(component) for component in COMPONENTS + PROBE_COMPONENTS),
             *(f"{self._snake}_{component}" for component in SNAKE_COMPONENTS),
@@ -160,10 +159,6 @@ class Names:
     def ephemeral(self) -> bool:
         """A pull request's environment: its data and keys go with its stacks."""
         return self.env.startswith("pr-")
-
-    @property
-    def guardrail(self) -> str:
-        return f"{PREFIX}-{self.env}"
 
     @property
     def runtime(self) -> str:

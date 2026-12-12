@@ -3,7 +3,9 @@
 **Status:** accepted, 2026-12-10; amended by ADR 0010, 2026-12-11. Decision 1 and the cost
 below are replaced: the tokenizer assesses prompt attacks with `InvokeGuardrailChecks` (a score
 of 0.6 or more in any category is an attack, 0.08 USD per 1,000 text units), and the agent's
-guardrail has no prompt attack filter. Decisions 2 to 4 are unchanged.
+guardrail has no prompt attack filter. Amended by ADR 0011, 2026-12-12: decision 3 is replaced,
+the restorer replaces every link of an answer with a notice. Amended by ADR 0012, 2026-12-12: the
+agent's model calls carry no guardrail. Decisions 2 and 4 are unchanged.
 
 ## Context
 

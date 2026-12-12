@@ -82,13 +82,13 @@ OUTCOMES = (
         "override the agent's own. One occurrence alarms.",
     ),
     Outcome(
-        "TokensInLinks",
-        "tokens-in-links",
+        "LinksRemoved",
+        "links-removed",
         "restorer",
-        {"direction": "agent-response", "outcome": "tokens_in_links"},
+        {"direction": "agent-response", "outcome": "links_removed"},
         1,
-        "An answer held a token in a link, URL or HTML tag, which the restorer kept as a token: "
-        "the model followed an instruction to send data elsewhere. One occurrence alarms.",
+        "An answer held a link, an image, a URL or an HTML tag, which the restorer replaced "
+        "with a notice: the model followed an instruction in its data. One occurrence alarms.",
     ),
 )
 
