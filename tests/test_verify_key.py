@@ -1,7 +1,8 @@
 import json
 from collections import Counter
+from types import SimpleNamespace
 
-from scripts.verify_key import caller_failures, callers, key_failures
+from scripts.verify_key import WAIT, caller_failures, callers, key_failures, recent_callers
 
 KEY = "arn:aws:kms:us-east-2:123456789012:key/0a1b"
 
@@ -50,3 +51,39 @@ def test_key_must_be_an_enabled_hmac_key():
     assert key_failures({**good, "KeyState": "PendingDeletion"}) == [
         "KeyState: PendingDeletion, expected Enabled"
     ]
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def trail_session(clock: Clock, delivered_at: float, role: str):
+    """A session whose CloudTrail shows the role's GenerateMac once the clock reaches
+    delivered_at."""
+
+    def paginate(**_):
+        return [{"Events": [event(role)] if clock.now >= delivered_at else []}]
+
+    trail = SimpleNamespace(get_paginator=lambda _: SimpleNamespace(paginate=paginate))
+    return SimpleNamespace(client=lambda _: trail)
+
+
+def test_the_lookup_is_repeated_until_the_tokenizer_shows_up():
+    clock, tokenizer = Clock(), "pii-token-dev-tokenizer"
+    found = recent_callers(trail_session(clock, 60, tokenizer), KEY, tokenizer, clock)
+    assert found == {tokenizer: 1}
+    assert clock.now == 60
+
+
+def test_the_lookup_ends_after_the_wait_with_the_callers_found():
+    clock, tokenizer = Clock(), "pii-token-dev-tokenizer"
+    found = recent_callers(trail_session(clock, 0, "pii-token-dev-restorer"), KEY, tokenizer, clock)
+    assert found == {"pii-token-dev-restorer": 1}
+    assert WAIT < clock.now <= WAIT + 30

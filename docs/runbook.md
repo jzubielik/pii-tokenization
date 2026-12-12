@@ -55,8 +55,8 @@ on the command line overrides the selection.
 | `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy` |
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
 | `RESTORE_PROFILE_<account>` | `restore` |
-| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `verify-role-separation`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `whoami`, `model-route` |
-| `PROFILE=<profile>` of the person who erases | `erase`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS_<account>` names it |
+| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `test-env`; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `whoami`, `model-route` |
+| `PROFILE=<profile>` of the person who erases | `erase`, `test-erasure`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS_<account>` names it |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
 keys or roles, or search the entire account. The pipeline is not permitted to perform these
@@ -112,7 +112,7 @@ Account table `[account.<name>]` (`<name>` is chosen by the operator, for exampl
 | `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
 | `ERASER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
 | `INVOCATION_LOG_RETENTION_DAYS` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account, not per environment. |
-| `SEPARATION_PROFILES` | Profiles of the identities that `make verify-role-separation` tries against every account role, separated by spaces (section 5.1). Optional. |
+| `SEPARATION_PROFILES` | Profiles of the identities that `make test-account` tries against every account role, separated by spaces (section 5.1). Optional. |
 
 The principal lists implement the separation of duties between key administration, deployment,
 backup administration and restore. The separation is effective only if the lists name different
@@ -294,16 +294,16 @@ active session for each of these profiles.
 
 | Step | Command | Executed by | Expected result |
 | --- | --- | --- | --- |
-| 1 | `make verify-role-separation ACCOUNT=<name>` | account administrator | One row for each profile and role with the expected and the actual outcome; `problems: 0`. |
+| 1 | `make test-account ACCOUNT=<name>` | account administrator | Three tests passed. A failed test lists each profile and role whose outcome differs from the expected one. |
 
 Each profile calls `sts:AssumeRole` on every account role; the session obtained is not used.
 The outcome is compared with the principals settings: allowed where the setting of the role
-names the identity, denied elsewhere. The check reports a problem in two further cases: an
-identity is let into more than one role, or a role lets in none of the profiles tried. A
-listed identity that is denied is reported as a mismatch; it means that its permission set
-lacks `sts:AssumeRole` on the role. On an account where every setting names the same identity the check fails by design: it
-states that the duties are not separated. The result is written to
-`results/role-separation.json`.
+names the identity, denied elsewhere. Two further tests fail when an identity is let into more
+than one role, and when a role lets in none of the profiles tried. A listed identity that is
+denied is reported as a mismatch; it means that its permission set lacks `sts:AssumeRole` on
+the role. On an account where every setting names the same identity the second test fails by
+design: it states that the duties are not separated. The record of the run is written to
+`docs/evidence/account-tests.json` with the number of pairs tried (section 8.5).
 
 ## 6. Deployment
 
@@ -394,7 +394,8 @@ container before the script runs.
 | 6 | `make run ENV=<env> USER=intern MODE=scripted` | account administrator | HTTP 403: the user is not a member of the adjusters' group. The tokenizer refuses the question before tokenizing it; its log entry has `error` `CallerNotInGroup`. |
 | 7 | `make run-direct ENV=<env> USER=adjuster` | account administrator | HTTP 401: the Runtime is reachable only through the entry gateway. |
 
-An expired login is renewed with `make refresh-login ENV=<env> USER=<user>`.
+An expired login is renewed with `make refresh-login ENV=<env> USER=<user>`. The expectations
+of steps 4 to 7 are also tests of `make test-env` (section 8.5).
 
 `make run` prints the session id it used. `make run ENV=<env> USER=adjuster MODE=model
 SESSION=<id> PROMPT='<question>'` asks a further question in that session: the agent reads the
@@ -414,27 +415,23 @@ other separators, has the same token as the spelling seen first, which is the on
 
 **Purpose:** confirm the security properties of a deployed environment.
 
-**Prerequisites:** section 7 completed. The checks read logs, keys and roles that the pipeline is
-not permitted to read; they run with the account administrator's profile (section 2.1).
-Checks 3, 6, 7 and 10 assume the reader roles of the environment with that profile, so its role
-is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
-`AUDITOR_PRINCIPALS_<name>` of an account on which they run.
+**Prerequisites:** steps 1 to 3 of section 7 completed. The checks read logs, keys and roles
+that the pipeline is not permitted to read; they run with the account administrator's profile
+(section 2.1). Check 3 assumes the reader roles of the environment with that profile, so its
+role is named in `DEVELOPER_PRINCIPALS_<name>`, `GW_OPERATOR_PRINCIPALS_<name>` and
+`AUDITOR_PRINCIPALS_<name>` of an account on which it runs.
 
 | Order | Command | Verifies |
 | --- | --- | --- |
 | 1 | `make verify-regex-engines ENV=<env>` | CloudWatch masking covers every identifier that the tokenizer replaces, written together or with separators, and no digit outside a run of 11 digits. |
 | 2 | `make eval-detector ENV=<env>` | Evaluates the tokenizer's detector on the labeled English and Polish samples and on the attack and benign texts (section 8.2, docs/evaluation.md). Fails on a gate: the protection recall of a type below its minimum, more than 3 benign test texts taken for an attack, an answer without proof of assessment, findings that cannot be placed, or a finding in a sample without personal data or with tokens only. |
-| 3 | `make verify-gateway-logs ENV=<env>` | The logs of both gateways contain no request or response bodies. |
+| 3 | `make test-env ENV=<env>` | The acceptance tests of the environment (section 8.5): the answers to the users' questions, the access matrix, the keys, the logs and the alerts. Performs up to six paid model invocations; `PAID=0` leaves out the tests that make them. |
 | 4 | `make verify-client-id ENV=<env>` | Cedar evaluates `client_id`. Redeploys the Gateway stack. |
 | 5 | `make verify-policy-order ENV=<env>` | Policy evaluates the restored value. Redeploys the Gateway stack. |
-| 6 | `make verify-read-access ENV=<env>` | Read access of users, operator roles and the agent role; each gateway refuses the token of the other side. |
-| 7 | `make verify-model-log ENV=<env>` | Spans, invocation log and Memory contain no plain values. Requires a prior `make run ... MODE=model`. |
-| 8 | `make verify-key ENV=<env>` | Only the tokenizer, and the eraser for `make erase`, perform `GenerateMac` with the HMAC key. |
-| 9 | `make verify-kms-deny ENV=<env>` | The Runtime role cannot use the project key or the Memory key outside the services it calls through (IAM policy simulator). |
-| 10 | `make verify-span-values ENV=<env>` | Spans are masked: a national ID that the model writes into a tool call's argument from digits spelled as words in the question. Performs up to three paid model invocations; execute last. |
+| 6 | `make test-erasure ENV=<env> PROFILE=<profile>` | The eraser role deletes the vault entries of a value, and a second erasure finds none (section 8.5). Executed by a principal of `ERASER_PRINCIPALS_<name>` (section 18.2), after check 3. |
 
 Checks 4 and 5 deploy rule variants of the Gateway stack and restore the production variant on
-completion. Each check writes a file in `results/` (counts, statuses and the texts of the
+completion. Checks 1, 4 and 5 write a file in `results/` (counts, statuses and the texts of the
 synthetic test samples; never the contents of log events). The exit code is non-zero if a
 defect is found, if the result is inconclusive or if an AWS call fails.
 
@@ -619,6 +616,59 @@ checks.
 **Committing the evidence:** the probe writes the file in the working tree; it is committed with
 the change it supports. A new record replaces the previous one; the history of the file keeps
 the earlier runs.
+
+### 8.5 Acceptance tests
+
+**Purpose:** confirm with one command that a deployed environment answers, refuses, logs and
+alerts as designed.
+
+The acceptance tests are pytest tests in `acceptance/`. They call the deployed environment
+only: every expectation is a status, a count or a decision that AWS returns. A question to the
+agent, or a read that several tests need, is made once per run. The unit tests of `make test`
+do not include them; `tests/test_acceptance_run.py` runs them against a stand-in for AWS, which
+checks the tests themselves and not an environment.
+
+| Command | Executed by | Tests |
+| --- | --- | --- |
+| `make test-env ENV=<env>` | account administrator | Every file of the table below except `test_erasure.py` and `test_account_roles.py`. |
+| `make test-erasure ENV=<env> PROFILE=<profile>` | a principal of `ERASER_PRINCIPALS_<name>` | `test_erasure.py`. |
+| `make test-account ACCOUNT=<name>` | account administrator | `test_account_roles.py` (section 5.1). |
+
+| File | Verifies |
+| --- | --- |
+| `test_invocation.py` | The adjuster's scripted question is answered with plain values and the session id sent. The model's answer contains no token. The question of a user outside the adjusters' group is refused with HTTP 403 and logged by the tokenizer with `error` `CallerNotInGroup`. A national ID written together and in groups reaches the agent as the same token (read from Memory). |
+| `test_conversation.py` | A second question with the same session id is stored in the same Memory session. The model answers a further question from the earlier messages of the session ([ADR 0013](adr/0013-conversation-history-from-memory.md)). |
+| `test_injection_barriers.py` | A tool result that holds an instruction is withheld (`outcome` `result_withheld`, `error` `PromptAttack`). A question that holds an instruction is refused with HTTP 400. |
+| `test_access.py` | Each cell of the access matrix as one test: the requests of `adjuster`, `intern` and a caller without a token to both gateways, the Runtime and the token endpoint; the read access of the roles `developer`, `gw-operator` and `auditor`; the agent's role in the IAM policy simulator. Each decision of the Runtime role on the project key and the Memory key outside the services it calls through (IAM policy simulator). |
+| `test_hmac_key.py` | The HMAC key is an enabled `HMAC_256` key. Only the tokenizer, and the eraser for `make erase`, performed `GenerateMac` with it (CloudTrail, awaited for up to 15 minutes). |
+| `test_logs.py` | The application logs of both gateways have entries for the run, none with a request or response body and none with a plain value. The agent's log group, the model invocation log and Memory hold no plain value after a question answered by the model, and each holds the token of the run. A national ID that the model writes into a tool call's argument is masked in the spans for a reader without `logs:Unmask`. |
+| `test_alerts.py` | Every alarm of section 8.1 exists and notifies the alerts topic; the rule `pii-token-<env>-key-changes` is enabled and has the topic as its only target; a withheld tool result is counted by the metric `ResultWithheld`. |
+| `test_erasure.py` | The eraser role deletes the index entry and the tokens of the example's name; a second erasure of the same value deletes nothing. |
+| `test_account_roles.py` | Each account role admits exactly the identities named in its principals setting; no identity is admitted to two roles; every role admits one of the identities tried. |
+
+**Prerequisites of `make test-env`:** sections 6 and 7 (steps 1 to 3) completed. The target
+refreshes both logins first. A missing stack or login, or a profile of another account, stops
+the run before any test with the command that corrects it (exit code 2).
+
+**Effects on the environment:** the questions are written to Memory and their values to the
+vault, as for any question. The tests of `test_injection_barriers.py` raise the alarms
+`pii-token-<env>-result-withheld` and `pii-token-<env>-prompt-attack`, which notify the
+subscribers of the alerts topic; the alarms return to `OK` at their next evaluation.
+`make test-erasure` deletes the vault entries of the example's name (`Jane Doe`); the next
+question that returns the name creates them again. It fails when the vault holds no such
+entry, so it is executed after `make test-env`.
+
+**Cost:** `make test-env` performs up to six model invocations: one question answered by the
+model, one further question in its session, and up to three attempts until the model writes
+the national ID of `test_logs.py`. `PAID=0` leaves these tests out; the tests marked `paid`
+in `acceptance/` are the ones left out.
+
+**Results:** each target writes the record of its run to `docs/evidence/<name>-tests.json`
+(`environment`, `erasure`, `account`): every test with its outcome and what it measured, as
+counts, statuses and error codes. The record holds no response body, no log event and no
+message of AWS, and is committed with the change it supports. The JUnit report in
+`results/<name>-tests.xml` quotes the messages of failed assertions, which can contain an ARN
+with the account ID; `results/` is not committed. The exit code is non-zero if a test fails.
 
 ## 9. Removal
 
@@ -978,7 +1028,7 @@ conditions of docs/threat-model.md, section 7.
 | The execution role can list resource names account-wide (user pool domains, log groups, log deliveries, scalable targets). | These list and describe actions support no resource restriction in IAM. | Names and configuration only; no data and no change. |
 | The pipeline can invoke the interceptor functions of pull request environments directly, bypassing the gateways' authorization. | Vault values of pull request environments can be restored by the pipeline through the restorer. The functions do not check the signature of the caller's token, which the gateways' authorizers check, so a direct invocation can state any groups; the smoke test does so with an unsigned token (`scripts/caller.py`). | Pull request environments contain synthetic data only and are deleted with the pull request. The interceptor functions of any other environment cannot be invoked by the pipeline. Post-deployment checks of `prod` are performed through the gateways by an operator. |
 | The tokenizer's role can write any entry of the vault. | One transaction writes a token entry and its index entry, and DynamoDB authorizes each item as a `PutItem`, so the role's `PutItem` cannot be limited to one kind of key. The code writes each entry with `attribute_not_exists`, but code running with the role could overwrite a token entry and make that token restore another value. | The role cannot read a value (`GetItem` on index entries only) and is used by the tokenizer function only; a replaced token entry can be recovered from the table's point-in-time recovery (ADR 0002). |
-| The two gateways have not yet run on an account. | One policy engine associated with two gateways, the authorizer of each gateway, a `RESPONSE` interceptor configuration without request headers and the `dynamodb:LeadingKeys` conditions of the two interceptor roles follow the documentation and the resource schemas only. | The next deployment measures them: `make smoke-interceptor` (the restorer reads what the tokenizer wrote), `make run`, `make verify-read-access` (each gateway refuses the token of the other side) and `make verify-key` (only the tokenizer and the eraser compute MACs). |
+| The two gateways have not yet run on an account. | One policy engine associated with two gateways, the authorizer of each gateway, a `RESPONSE` interceptor configuration without request headers and the `dynamodb:LeadingKeys` conditions of the two interceptor roles follow the documentation and the resource schemas only. | The next deployment measures them: `make smoke-interceptor` (the restorer reads what the tokenizer wrote), `make run` and `make test-env` (each gateway refuses the token of the other side; only the tokenizer and the eraser compute MACs). |
 | The HMAC key cannot be rotated. | KMS provides no rotation for HMAC keys. A new key does not find the tokens already issued: until the index entries of the vault are rebuilt with the new key, a value seen before receives a second token. No command for the rebuild is provided. | Tokens are random and restoring them needs no MAC, so tokens already issued remain valid after a replacement of the key; only the index entries (`mac:` keys) change. |
 | The account administrator can bypass the separation of duties by modifying IAM. | For example, the administrator can add itself to the trust policy of `pii-token-key-admin`. | On production accounts in an AWS Organization, service control policies and IAM Identity Center assignments restrict the account administrator. This is outside the scope of the project. |
 | The CI workflow of the repository runs `make check` only. | No environment is deployed or removed by CI, and the account preparation creates no pipeline role for GitHub OIDC. `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and `make users` search or modify the entire account and are not suitable for a pipeline role. | Environments are deployed and removed by an operator with the pipeline's profile. |
@@ -1011,8 +1061,9 @@ conditions of docs/threat-model.md, section 7.
 | Each gateway runs the request interceptor before the policy engine. | Without a check of their own, the tokenizer would tokenize the question of any signed-in user (detector, KMS, a write to the vault) and the restorer would restore the tool arguments of any caller before Cedar refuses them; an answer of the interceptor (HTTP 400, 403 or 503) skips Policy altogether. | The `REQUEST` configuration of each gateway passes the request headers (`passRequestHeaders`), and the function refuses a caller whose token does not list the group `adjusters` in `cognito:groups`, before any transformation: HTTP 403 `forbidden` for a question, a failed call for a tool. It uses the groups only to refuse; Cedar remains the decision to admit. The token is never logged and never forwarded: the functions return a body only. Not yet measured on an account: the headers in the functions' events and the refusal of `intern` by the tokenizer (section 7, step 6, and the log entry `error` `CallerNotInGroup`). |
 | The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 | On an account in the `test` release stage the CloudFormation execution role can change the key policies. | A template deployed through that role can add a reader to a key policy; narrowing the role's KMS permissions does not protect against such a template. | Keys of production data are kept on an account in the `prod` release stage, where every key policy denies key management to all principals except `pii-token-key-admin` (section 4). |
-| The separation of duties holds only where the principal lists of the account roles differ. | One principal named in the lists of two roles holds both duties; the validation of `local.toml` does not detect it. | `make verify-role-separation` (section 5.1) reports every profile that can assume a role other than its own. |
-| The detector and KMS receive plain values. | `InvokeGuardrailChecks` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; the documentation does not state whether the checks process it outside the Region of the call. `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser for `make erase` only (`make verify-key`). The detector is called by the tokenizer and, for the checks of section 8, by the `probe` role; the action has no resource, so IAM cannot limit it to a configuration ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). The guardrail trace of the agent's model calls is disabled. |
+| The separation of duties holds only where the principal lists of the account roles differ. | One principal named in the lists of two roles holds both duties; the validation of `local.toml` does not detect it. | `make test-account` (section 5.1) reports every profile that can assume a role other than its own. |
+| The acceptance tests have not yet run on an account. | The tests that existed as separate checks keep their measurements. The tests added with them follow the code and the documentation only: the conversation in Memory, the national ID in both spellings, the records of the tokenizer's log, the alarms and the metric of a withheld result. A failure of the first run can be a defect of the test. | The next deployment runs `make test-env`, `make test-erasure` and `make test-account`; this row is removed when their records are committed. |
+| The detector and KMS receive plain values. | `InvokeGuardrailChecks` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; the documentation does not state whether the checks process it outside the Region of the call. `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser for `make erase` only (`make test-env`). The detector is called by the tokenizer and, for the checks of section 8, by the `probe` role; the action has no resource, so IAM cannot limit it to a configuration ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). The guardrail trace of the agent's model calls is disabled. |
 | Recovery points hold the plain values of the vault for 35 days. | On an account in the `prod` release stage every recovery point holds the rows of the vault table, including entries erased or expired after the backup. | The recovery points are encrypted with the backup key; the backup administrator is denied restore and copy, and a restore is performed only by `pii-token-restore` (section 11). |
 | Personal data detected in the free text of a tool result is not returned to the user. | A name or a phone number in a claim description reaches the user as `{NAME}` or `{PHONE}`; the same values in the user's question become tokens and are restored in the answer. | A value that the user needs is returned by the tool in a field with a kind of its own (section 15). |
 | A result field in no list withholds the whole result of the tool. | A tool extended by a field returns no data until the field is classified. | `make test` fails when a field declared in `outputSchema` is not classified (section 15, step 4). |
@@ -1026,7 +1077,7 @@ conditions of docs/threat-model.md, section 7.
 | A new version of a function receives all requests at once. | CodeDeploy shifts the alias `live` to the new version in one step (`LambdaDeploymentConfig.ALL_AT_ONCE`); a faulty version serves every request until its error alarm triggers the rollback. | With steady traffic, a canary configuration shifts a share of requests first; without traffic a canary measures nothing, which is why it is not used here. |
 | The test users sign in without a second factor, and the user pool has no threat protection. | A stolen password of a test user is enough to sign in, and sign-in attempts are not assessed for risk. Both are deliberate in this project: a second factor at every login slows the checks, and threat protection needs the Plus plan, which is billed per monthly active user with no free tier (0.020 USD per user against 0.015 USD above 10,000 free users on Essentials, Amazon Cognito pricing). | In production, users sign in through the organisation's identity provider, which enforces the second factor; on a pool with its own users, `mfa=REQUIRED` with an authenticator app and the Plus plan with threat protection. |
 | Each function serves at most 10 requests at a time. | The tokenizer, the restorer and the tool function each have a reserved concurrency of 10; further requests are throttled by Lambda; the answer of a gateway to a throttled interceptor function has not been measured. The reservation keeps that capacity for the functions and stops a flood of requests from using the account's concurrency. | Raise `CONCURRENCY` in `infra/stacks/vault.py` with the expected peak; the account's unreserved concurrency must stay at least 100. |
-| Changes to the Runtime role, the function settings and the user pool made for the scanners of `make check` have not yet run on an account. | The Runtime has its own role without the account-wide log permissions of the construct's default role; the functions' environment variables are encrypted with the project key (the execution role uses the key through Lambda); the user pool requires passwords of at least 14 characters of all four classes; CodeDeploy's role names the three functions. | The next deployment measures them (`make run`, `make verify-kms-deny`, CloudTrail for denials). |
+| Changes to the Runtime role, the function settings and the user pool made for the scanners of `make check` have not yet run on an account. | The Runtime has its own role without the account-wide log permissions of the construct's default role; the functions' environment variables are encrypted with the project key (the execution role uses the key through Lambda); the user pool requires passwords of at least 14 characters of all four classes; CodeDeploy's role names the three functions. | The next deployment measures them (`make run`, `make test-env`, CloudTrail for denials). |
 | The alerts (section 8.1) have not yet run on an account. | The execution role's statements for the topic, the rule and the metric filters follow the resource schemas. The project key lets EventBridge publish to the topic only through SNS (`kms:ViaService`); the SNS guide excludes source conditions for this case and does not document the service condition. The rule matches the keys by `detail.resources.ARN` of the CloudTrail event. | The next deployment and the test of delivery in section 8.1 measure them; a denial appears in CloudTrail (section 17). |
 | The alerts topic has no subscription after a deployment. | Alarms and key changes of the environment are published to `pii-token-<env>-alerts` and reach no one until a subscription is confirmed. | The owner of the environment subscribes the people who respond and tests the delivery (section 8.1). |
 | Key changes are reported only from CloudTrail, and only for three operations. | Without a trail with logging enabled, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires; the project creates no trail. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | A trail of the account or of the organisation, outside the scope of the project. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |

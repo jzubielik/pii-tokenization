@@ -27,10 +27,9 @@ BOOTSTRAP_RELEASE_STAGE = "test"
 KEY_ADMIN_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<KeyAdminPermissionSet>_????????????????"
 PIPELINE_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeployPermissionSet>_????????????????"
 # Who may assume each reader role of an environment (pii-token-<env>-developer, -gw-operator,
-# -auditor), read by make deploy: ARN patterns in the same form. No default. The checks of
-# make verify-read-access, verify-model-log, verify-gateway-logs and verify-span-values assume
-# these roles with the account administrator's profile, so on an account where they run each
-# list names that profile's role as well. Only the auditor reads log entries unmasked.
+# -auditor), read by make deploy: ARN patterns in the same form. No default. make test-env
+# assumes these roles with the account administrator's profile, so on an account where it runs
+# each list names that profile's role as well. Only the auditor reads log entries unmasked.
 DEVELOPER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<DeveloperPermissionSet>_????????????????"
 GW_OPERATOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<OperatorPermissionSet>_????????????????"
 AUDITOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AuditorPermissionSet>_????????????????"
@@ -41,7 +40,7 @@ ERASER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWS
 # Optional: days the model invocation log keeps entries, one of the periods CloudWatch Logs
 # accepts; default 1. Read by make account-observability; one group serves every environment.
 # INVOCATION_LOG_RETENTION_DAYS = 1
-# For make verify-role-separation: the profiles of the identities to try against every account
+# For make test-account: the profiles of the identities to try against every account
 # role, separated by spaces: one for each person who holds a role, and the account
 # administrator's. Each must be let in exactly where the settings above name it.
 # SEPARATION_PROFILES = "pii-keys pii-deploy pii-backup pii-restore <aws-cli-profile>"

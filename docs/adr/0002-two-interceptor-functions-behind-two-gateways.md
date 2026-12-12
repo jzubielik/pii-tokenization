@@ -76,7 +76,7 @@ names the entry gateway. The Runtime accepts requests relayed by the entry gatew
 - **The tokenizer can test a guessed value.** With `GenerateMac` and a read of the index, it can
   find whether a value is in the vault and under which token, without reading the value.
 - **Narrower authorizers.** The entry gateway refuses the exchanged token and the tools gateway
-  refuses the login token (`make verify-read-access`). Previously one gateway accepted both
+  refuses the login token (`make test-env`, the access matrix). Previously one gateway accepted both
   clients and both audiences, and only the Cedar rules told the two sides apart.
 - **More resources.** Two gateways, two gateway roles, two application log groups and deliveries,
   one more function with its alias, deployment group and error alarm. The number of calls is

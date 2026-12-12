@@ -1,5 +1,5 @@
-"""Does the data protection policy mask a national ID in the spans the Runtime writes? Run by make
-verify-span-values.
+"""Does the data protection policy mask a national ID in the spans the Runtime writes? What
+acceptance/test_logs.py measures with a question to the model.
 
 verify-regex-engines measured the rules on events written with PutLogEvents; the Runtime sends
 its spans another way, so the rules are checked here on that path. The interceptor replaces
@@ -17,29 +17,19 @@ Then the agent's log group from the run's start, read twice:
 The model does not always write the number, so a question without it in the spans is asked
 again, up to ATTEMPTS paid calls, each in a new session and counted from its own start.
 
-Outcomes: masked (auditor > 0, developer 0); not masked (developer > 0), exit code 1;
-inconclusive (no attempt put the number in a span within WAIT seconds), exit code 1.
-Results: results/span-values.json with counts, never an event.
+Verdicts: masked (auditor > 0, developer 0); not masked (developer > 0); inconclusive (no
+attempt put the number in a span within WAIT seconds).
 """
 
 from __future__ import annotations
 
-import json
-import os
-import sys
 import time
 import uuid
-from datetime import UTC, datetime
-from pathlib import Path
+from collections.abc import Callable
 
-import boto3
-
-from infra.naming import validate_env
-from scripts.mcp_call import TOKENS, gateway_url, post, stack_outputs
 from scripts.run import SESSION_HEADER
 from scripts.verify_gateway_logs import role_session
 
-ROOT = Path(__file__).resolve().parents[1]
 NUMBER = "12345678901"
 DIGIT_WORDS = "zero one two three four five six seven eight nine".split()
 QUESTION = (
@@ -67,55 +57,35 @@ def verdict(auditor: int, developer: int) -> str:
     return "masked" if auditor else "inconclusive"
 
 
-def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    account = session.client("sts").get_caller_identity()["Account"]
-    if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    agent = stack_outputs(session, f"PiiToken-{env}-Agent")
-    url = f"{gateway_url(session, env, 'Entry')}/Agent/invocations"
-    token = json.loads((TOKENS / env / "adjuster.json").read_text())["access_token"]
-    group = agent["AgentLogGroup"]
-
+def measure(
+    session, account: str, env: str, group: str, ask: Callable[[str, dict], dict], clock=time
+) -> dict:
+    """Asks until the number is in a span of group, then counts the events that show it to each
+    reader. ask(question, headers) posts a question to the model as adjuster and returns the
+    reply of scripts.mcp_call.post. A question that is not answered ends the measurement with
+    its status and no counts."""
     auditor = role_session(session, account, env, "auditor").client("logs")
     developer = role_session(session, account, env, "developer").client("logs")
     for attempt in range(1, ATTEMPTS + 1):
-        start_ms = int(time.time() * 1000)
-        reply = post(url, token, {"prompt": QUESTION, "mode": "model"},
-                     {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
-        print(f"attempt {attempt}/{ATTEMPTS}: gateway Agent target: HTTP {reply['status']}")
+        start_ms = int(clock.time() * 1000)
+        reply = ask(QUESTION, {SESSION_HEADER: str(uuid.uuid4())})
         if reply["status"] != 200:
-            print(json.dumps(reply["body"], indent=2))
-            raise SystemExit("the question was not answered; nothing to check")
-        answer = reply["body"].get("answer", "") if isinstance(reply["body"], dict) else ""
-        print(f"  waiting up to {WAIT}s for the number in the agent's spans...", flush=True)
-        deadline = time.monotonic() + WAIT
+            return {"attempts": attempt, "status": reply["status"]}
+        deadline = clock.monotonic() + WAIT
         while True:
             seen = holding(auditor, group, start_ms, unmask=True)
-            if seen or time.monotonic() > deadline:
+            if seen or clock.monotonic() > deadline:
                 break
-            time.sleep(15)
+            clock.sleep(15)
         if seen:
             break
-        print("  the model did not write the number; asking again")
     hidden = holding(developer, group, start_ms, unmask=False)
-    result = verdict(seen, hidden)
-
-    out = ROOT / "results" / "span-values.json"
-    out.write_text(json.dumps({
-        "test": "verify-span-values",
-        "time": datetime.now(UTC).isoformat(timespec="seconds"),
-        "attempts": attempt, "answerHasNumber": NUMBER in answer,
-        "auditorEventsWithNumber": seen, "developerEventsWithNumber": hidden,
-        "verdict": result,
-    }, indent=2) + "\n")  # fmt: skip
-    print(f"  answer has the number: {NUMBER in answer}")
-    print(f"  auditor (unmask): {seen} events with the number")
-    print(f"  developer:        {hidden} events with the number")
-    print(f"verify-span-values: {out.relative_to(ROOT)}; verdict: {result}")
-    return 0 if result == "masked" else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    answer = reply["body"].get("answer", "") if isinstance(reply["body"], dict) else ""
+    return {
+        "attempts": attempt,
+        "status": 200,
+        "answerHasNumber": NUMBER in answer,
+        "auditorEventsWithNumber": seen,
+        "developerEventsWithNumber": hidden,
+        "verdict": verdict(seen, hidden),
+    }

@@ -41,8 +41,8 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	$(if $(strip $(2)),mkdir -p $(2) && )$(if $(strip $(3)),mkdir -m 700 -p $(3) && )\
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
-.PHONY: image lock check secrets lint test test-evals eval-detector eval-agent flow injection synth checkov package regex-ref whoami model-route verify-role-separation \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-read-access verify-model-log verify-key verify-kms-deny verify-span-values verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct verify-gateway-logs probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
+.PHONY: image lock check secrets lint test test-evals eval-detector eval-agent flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -279,34 +279,21 @@ run:
 run-direct:
 	$(call ops,run-direct,results,$(TOKENS))
 
-# Plain values in the gateways' application logs? One scripted run as adjuster, then both logs
-# read by the auditor with unmask (scripts/verify_gateway_logs.py).
-verify-gateway-logs:
-	$(call ops,verify-gateway-logs,results,$(TOKENS))
+# The acceptance tests (acceptance/, docs/runbook.md section 8): pytest against a deployed
+# environment. Each target writes the record of its run to docs/evidence/<name>-tests.json and
+# a JUnit report to results/.
+#
+# test-env: the questions to the agent, the access matrix, the keys, the logs and the alerts,
+# after make deploy, make users and make login of both users. Both logins are refreshed first.
+# Up to six calls to the model; PAID=0 leaves out the tests that make them. Two of its
+# questions raise alarms of the environment, which notify the subscribers of its alerts topic.
+test-env:
+	$(call ops,test-env,docs/evidence results,$(TOKENS))
 
-# verify-read-access: who can do what; users through real requests, people's roles assumed, the
-# agent's role simulated (scripts/verify_read_access.py). Both logins are refreshed first.
-verify-read-access:
-	$(call ops,verify-read-access,results,$(TOKENS))
-
-# The HMAC key in KMS and its callers in CloudTrail (scripts/verify_key.py), after make run.
-verify-key:
-	$(call ops,verify-key,results)
-
-# The Runtime role on the project key and the Memory key outside its services, by the IAM
-# policy simulator (scripts/verify_kms_deny.py); KMS is asked only for the keys' tags.
-verify-kms-deny:
-	$(call ops,verify-kms-deny,results)
-
-# verify-model-log: plain values after make run USER=adjuster MODE=model, in the agent's log group,
-# the invocation log and Memory (scripts/verify_model_log.py); no model call of its own.
-verify-model-log:
-	$(call ops,verify-model-log,results)
-
-# verify-span-values: is a national ID the model writes masked in the Runtime's spans? Up to three paid
-# model calls as adjuster (scripts/verify_span_values.py).
-verify-span-values:
-	$(call ops,verify-span-values,results,$(TOKENS))
+# test-erasure: deletes the vault entries of the example's name as the eraser role, after
+# make test-env; PROFILE names a profile of the eraser's principals.
+test-erasure:
+	$(call ops,test-erasure,docs/evidence results)
 
 # After make destroy: nothing of the environment remains (scripts/verify_clean.py). Lists the
 # whole account, so it runs with the account's admin profile, not the pipeline's.
@@ -318,11 +305,12 @@ verify-destroyed:
 verify-unbootstrapped:
 	$(call ops,verify-unbootstrapped)
 
-# After make bootstrap: every profile of the account's SEPARATION_PROFILES tries to assume every
-# account role; each must be let in exactly where the role's principals setting names it, and
-# into one role at most (scripts/verify_role_separation.py). The sessions obtained are not used.
-verify-role-separation:
-	$(call ops,verify-role-separation,results)
+# test-account, after make bootstrap: every profile of the account's SEPARATION_PROFILES tries
+# to assume every account role; each must be let in exactly where the role's principals setting
+# names it, and into one role at most (scripts/verify_role_separation.py). The sessions
+# obtained are not used.
+test-account:
+	$(call ops,test-account,docs/evidence results)
 
 refresh-login:
 	$(call ops,refresh-login,,$(TOKENS))

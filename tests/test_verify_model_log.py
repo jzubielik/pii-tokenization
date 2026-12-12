@@ -1,4 +1,4 @@
-from scripts.verify_model_log import judge, scan
+from scripts.verify_model_log import judge, scan, usage
 
 
 def test_scan_reports_kinds_never_values():
@@ -31,3 +31,18 @@ def test_no_entries_fails():
 def test_error_fails_with_its_code():
     failures, _ = judge("Memory", {"error": "error: ThrottlingException"}, True)
     assert failures == ["Memory: error: ThrottlingException"]
+
+
+def test_usage_sums_the_model_calls_of_the_run():
+    entries = [
+        {"modelId": "m", "region": "us-east-2", "input": {"inputTokenCount": 100},
+         "output": {"outputTokenCount": 20}},
+        {"modelId": "m", "region": "us-west-2", "input": {"inputTokenCount": 50}, "output": {}},
+    ]  # fmt: skip
+    assert usage(entries) == {
+        "calls": 2,
+        "inputTokens": 150,
+        "outputTokens": 20,
+        "models": ["m"],
+        "regions": ["us-east-2", "us-west-2"],
+    }

@@ -33,7 +33,7 @@ ACCOUNT_TARGETS = frozenset(
         "account-observability",
         "unbootstrap",
         "verify-unbootstrapped",
-        "verify-role-separation",
+        "test-account",
     }
 )
 # Environment targets a person runs, with the admin profile: they create users, read Memory,
@@ -50,14 +50,10 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "run-direct",
     "mcp",
     "verify-regex-engines",
-    "verify-gateway-logs",
     "verify-client-id",
     "verify-policy-order",
-    "verify-read-access",
-    "verify-model-log",
-    "verify-key",
-    "verify-kms-deny",
-    "verify-span-values",
+    "test-env",
+    "test-erasure",
     "probe-patterns",
     "probe-mcp-protocol",
     "probe-guardrail-checks",
@@ -383,8 +379,36 @@ class Aws:
     refresh: tuple[str, ...] = ()
 
 
+# The record of an acceptance run is committed (docs/evidence); the JUnit report quotes the
+# messages of failed assertions, which can hold an ARN with the account ID, and stays in results/.
+ACCEPTANCE_WRITES = ("docs/evidence", "results")
+# Target: the name of its record and the marker expression that selects its tests.
+ACCEPTANCE = {
+    "test-env": ("environment", "not erasure and not account"),
+    "test-erasure": ("erasure", "erasure"),
+    "test-account": ("account", "account"),
+}
+
+
+def acceptance_command(target: str, paid: bool) -> list[str]:
+    name, markers = ACCEPTANCE[target]
+    if not paid:
+        markers += " and not paid"
+    return [
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-v",
+        "acceptance",
+        "-m",
+        markers,
+        f"--evidence=docs/evidence/{name}-tests.json",
+        f"--junitxml=results/{name}-tests.xml",
+    ]
+
+
 AWS = {
-    # Built in aws_spec: whoami, mcp, run, run-direct.
+    # Built in aws_spec: whoami, mcp, run, run-direct and the acceptance tests.
     "whoami": Aws("env"),
     "model-route": Aws("env", tuple(_module("model_route"))),
     "preflight": Aws("account", tuple(_module("bootstrap", "preflight")), writable=("state",)),
@@ -409,35 +433,12 @@ AWS = {
     "destroy": Aws("env", tuple(_module("destroy")), tty=True),
     "import-plan": Aws("env", tuple(_module("adopt", "plan")), writable=("state",)),
     "import": Aws("env", tuple(_module("adopt", "apply")), tty=True),
-    "verify-gateway-logs": Aws(
-        "env",
-        tuple(_module("verify_gateway_logs")),
-        writable=("results",),
-        tokens=True,
-        refresh=("adjuster",),
-    ),
-    "verify-read-access": Aws(
-        "env",
-        tuple(_module("verify_read_access")),
-        writable=("results",),
-        tokens=True,
-        refresh=("adjuster", "intern"),
-    ),
-    "verify-key": Aws("env", tuple(_module("verify_key")), writable=("results",)),
-    "verify-kms-deny": Aws("env", tuple(_module("verify_kms_deny")), writable=("results",)),
-    "verify-model-log": Aws("env", tuple(_module("verify_model_log")), writable=("results",)),
-    "verify-span-values": Aws(
-        "env",
-        tuple(_module("verify_span_values")),
-        writable=("results",),
-        tokens=True,
-        refresh=("adjuster",),
-    ),
+    # The acceptance tests (acceptance/); their commands are built in aws_spec.
+    "test-env": Aws("env", writable=ACCEPTANCE_WRITES, tokens=True, refresh=("adjuster", "intern")),
+    "test-erasure": Aws("env", writable=ACCEPTANCE_WRITES),
+    "test-account": Aws("account", writable=ACCEPTANCE_WRITES),
     "verify-destroyed": Aws("env", tuple(_module("verify_clean", "destroyed"))),
     "verify-unbootstrapped": Aws("account", tuple(_module("verify_clean", "unbootstrapped"))),
-    "verify-role-separation": Aws(
-        "account", tuple(_module("verify_role_separation")), writable=("results",)
-    ),
     "refresh-login": Aws("env", refresh=("USER",)),
     "probe-patterns": Aws("env", tuple(_module("probe_patterns")), writable=("docs/evidence",)),
     "probe-mcp-protocol": Aws(
@@ -522,6 +523,8 @@ def _validate(target: str, request: Request, data: dict, s: Settings) -> None:
     elif target == "eval-agent" and "PILOT" in request.cli:
         if not request.get("PILOT").isdigit() or int(request.get("PILOT")) < 1:
             raise ConfigError("PILOT must be a positive number of samples, e.g. PILOT=20")
+    elif target == "test-env" and "PAID" in request.cli and request.get("PAID") not in ("0", "1"):
+        raise ConfigError("PAID must be 0 (no call to the model) or 1")
     elif target in ("run-direct", "refresh-login") and not user:
         # refresh-login took an empty USER before and failed in scripts/auth.py.
         raise ConfigError(
@@ -568,6 +571,8 @@ def aws_spec(target: str, host: Host, request: Request, data: dict) -> tuple[Spe
         refresh = [user]
     elif target == "eval-agent" and "PILOT" in request.cli:
         extra_env = [f"PILOT={request.get('PILOT')}"]
+    elif target in ACCEPTANCE:
+        command = acceptance_command(target, paid=request.get("PAID") != "0")
     options = aws_docker(host, s, request)
     options += _tty(host, reads_stdin=t.tty)
     if target == "login":

@@ -1,5 +1,5 @@
 """Can the Runtime role use the project key and the Memory key outside the services it goes
-through? Run by make verify-kms-deny.
+through? What acceptance/test_access.py asks the IAM policy simulator.
 
 The Runtime role trusts only bedrock-agentcore, so no real call can be made with it; the IAM
 policy simulator (SimulatePrincipalPolicy) evaluates the role's identity policies with its
@@ -11,25 +11,14 @@ aws:ResourceTag/ context, which KMS supplies live. The simulator makes no reques
 live in CloudTrail (2026-12-07).
 
 Each case is one action on one key with the context a caller could send: the Memory cases on
-the Memory key (the Keys stack), the others on the project key. Exit code 0 only when every
-decision is the expected one. Allowed cases are the control that the simulator sees the
-role's statements. Results: results/kms-deny.json.
+the Memory key (the Keys stack), the others on the project key. Allowed cases are the control
+that the simulator sees the role's statements.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import sys
-from datetime import UTC, datetime
-from pathlib import Path
-
-import boto3
-
-from infra.naming import validate_env
 from scripts.mcp_call import stack_outputs
 
-ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_ROLE = "AgentRoleF4A42D6B"
 
 
@@ -111,12 +100,11 @@ def failures(results: list[dict]) -> list[str]:
     ]
 
 
-def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    account = session.client("sts").get_caller_identity()["Account"]
-    if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+CASE_NAMES = tuple(c["name"] for c in cases("", "", ":log-group:"))
+
+
+def decisions(session, account: str, env: str) -> list[dict]:
+    """Every case with the simulator's decision for the Runtime role of the environment."""
     region = session.region_name
     agent = stack_outputs(session, f"PiiToken-{env}-Agent")
     masking = stack_outputs(session, f"PiiToken-{env}-Masking")
@@ -142,29 +130,4 @@ def main() -> int:
             ContextEntries=context_entries({**tags[case["key"]], **case["context"]}),
         )["EvaluationResults"]
         results.append({**case, **decide(result)})
-
-    found = failures(results)
-    out = ROOT / "results" / "kms-deny.json"
-    out.write_text(
-        json.dumps(
-            {
-                "test": "verify-kms-deny",
-                "time": datetime.now(UTC).isoformat(timespec="seconds"),
-                "role": role_arn,
-                "keys": keys,
-                "results": results,
-                "failures": found,
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-    for r in results:
-        mark = "ok  " if (r["decision"] == "allowed") == r["allowed"] else "FAIL"
-        print(f"{mark} {r['decision']:<13} {r['name']}")
-    print(f"verify-kms-deny: {out.relative_to(ROOT)}; failures: {len(found)}")
-    return 1 if found else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return results

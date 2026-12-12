@@ -59,7 +59,7 @@ What the layer covered was narrow:
 - **A national ID assembled by the model is not masked.** A question that spells the digits as
   words passes the tokenizer, and the model can write the number in its answer. The removed
   guardrail replaced such a run of digits with `{PHONE}`. The same number in a tool argument was
-  never covered by it (`make verify-span-values`).
+  never covered by it (`make test-env`, `acceptance/test_logs.py`).
 - The model calls are no longer billed for a guardrail: 0.10 USD per 1,000 text units, on every
   message of the conversation at each call (Amazon Bedrock pricing).
 

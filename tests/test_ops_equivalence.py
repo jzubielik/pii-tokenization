@@ -160,15 +160,8 @@ SCENARIOS: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
         (),
     ),
     "run-direct": ("run-direct", {**DEV, "USER": "adjuster"}, ()),
-    "verify-gateway-logs": ("verify-gateway-logs", DEV, ()),
-    "verify-read-access": ("verify-read-access", DEV, ()),
-    "verify-key": ("verify-key", DEV, ()),
-    "verify-kms-deny": ("verify-kms-deny", DEV, ()),
-    "verify-model-log": ("verify-model-log", DEV, ()),
-    "verify-span-values": ("verify-span-values", DEV, ()),
     "verify-destroyed": ("verify-destroyed", DEV, ()),
     "verify-unbootstrapped": ("verify-unbootstrapped", SANDBOX, ()),
-    "verify-role-separation": ("verify-role-separation", SANDBOX, ()),
     "refresh-login": ("refresh-login", {**DEV, "USER": "adjuster"}, ()),
     "probe-patterns": ("probe-patterns", DEV, ()),
     "verify-client-id": ("verify-client-id", DEV, ()),
@@ -439,9 +432,7 @@ SAME_CONTAINER = sorted(set(SCENARIOS) - {"synth", "login", "login-print", "refr
 @pytest.mark.parametrize("name", SAME_CONTAINER)
 def test_plan_runs_the_makefiles_container(name):
     target, cli, shell = SCENARIOS[name]
-    # make -n runs a recipe line that calls $(MAKE): the recording of verify-read-access printed
-    # the line, then stopped at the host's session check, the fake profile being unknown there.
-    assert BASELINE[name]["rc"] == (2 if name == "verify-read-access" else 0)
+    assert BASELINE[name]["rc"] == 0
     options, exec_options, steps = split_plan(_plan(target, cli, shell))
     assert options[-2:] == LOGS
     recorded = docker_runs(name)[-1]

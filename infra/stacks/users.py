@@ -127,7 +127,7 @@ class UsersStack(Stack):
         # destroy without PURGE keeps who may use the agent.
         group.apply_removal_policy(retention(n))
 
-        # verify-gateway-logs and verify-policy-order call the tools directly: the role exchanges
+        # The access matrix and verify-policy-order call the tools directly: the role exchanges
         # a token as the gateway does.
         self.tester_role = iam.Role(
             self,

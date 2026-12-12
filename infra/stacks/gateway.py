@@ -464,7 +464,7 @@ class GatewayStack(Stack):
 
 # Every field the gateway's APPLICATION_LOGS template offers (logs describe-configuration-
 # templates, 2026-12-06) except body: body holds requestBody and responseBody, which carry plain
-# values on the tool side of the interceptor (verify-gateway-logs). OWASP Logging Cheat Sheet,
+# values on the tool side of the interceptor (acceptance/test_logs.py). OWASP Logging Cheat Sheet,
 # "Data to exclude": government identifiers and personal data are removed, not logged.
 GATEWAY_LOG_FIELDS = (
     "timestamp", "resource_arn", "gateway_id", "event_timestamp", "account_id", "request_id",

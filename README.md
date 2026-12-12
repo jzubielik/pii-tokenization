@@ -301,9 +301,9 @@ exist.
 Each role that a person assumes trusts its own list of principals, set per account in
 `local.toml`. The same applies to the three roles that read the logs of an environment
 (`developer`, `gw-operator`, `auditor`); only the auditor reads log entries unmasked. The
-check `make verify-role-separation` attempts every account role with every profile listed in
-the account's `SEPARATION_PROFILES` (the holders of the roles and the account administrator),
-and fails when an identity is admitted to more than one role.
+tests of `make test-account` attempt every account role with every profile listed in the
+account's `SEPARATION_PROFILES` (the holders of the roles and the account administrator), and
+fail when an identity is admitted to more than one role.
 
 ## Retention and erasure
 
@@ -339,7 +339,8 @@ the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md
 | `agent/` | The agent, with a scripted model for runs without a model invocation. |
 | `infra/stacks/` | The CDK stacks of an environment: `Keys`, `Masking`, `Users`, `Vault`, `Gateway`, `Agent`, and `Backup` in the `prod` release stage. |
 | `infra/bootstrap/` | The account layer: permissions boundary, account roles and the policies of the deployment role. |
-| `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, and the checks `verify-*`. |
+| `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, the checks `verify-*`, and the measurements of the acceptance tests. |
+| `acceptance/` | The acceptance tests of a deployed environment (pytest), run by `make test-env`, `make test-erasure` and `make test-account`. |
 | `ops/` | The command line behind `make`: the settings of `local.toml`, the `docker run` of each target, and the command log. |
 | `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
 | `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
@@ -407,24 +408,28 @@ step, the identity that performs it and its expected result are in the
 
 ## Verification
 
-The properties of a deployed environment are confirmed by checks against the account; each
-takes `ENV=<env>`, or `ACCOUNT=<name>` for the two account checks. `verify-kms-deny` uses the
-IAM policy simulator; the others call the services. Each check except `verify-destroyed` and
-`verify-unbootstrapped` writes its result to `results/`.
+The properties of a deployed environment are confirmed against the account. The acceptance
+tests (`acceptance/`, pytest) call the environment and compare what AWS returns with what the
+design requires; each target writes the record of its run to `docs/evidence/` and takes
+`ENV=<env>`, or `ACCOUNT=<name>` for the account roles. The runbook lists every test
+([8.5 Acceptance tests](docs/runbook.md#85-acceptance-tests)). The acceptance tests have not
+yet run on an account ([Limitations](docs/runbook.md#16-limitations)).
+
+| Acceptance tests | Confirm |
+| --- | --- |
+| `make test-env` | The adjuster's question is answered with plain values, and the model's answer holds no token; a user outside the adjusters' group is refused. A second question in a session continues its conversation in Memory. A tool result or a question that holds an instruction is withheld or refused. Who may ask the agent, call a tool, use each gateway with the token of the other side, read the agent's and each gateway's log group, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. The Runtime role cannot use a key outside the service it calls through. Only the tokenizer, and the eraser for `make erase`, compute MACs with the HMAC key (CloudTrail). The logs of both gateways hold no request or response body; the agent's log group, the model invocation log and Memory hold no plain value; a national ID that the model assembles by itself is masked in the traces for a reader without `logs:Unmask`. Every alarm notifies the alerts topic. Up to six model invocations; `PAID=0` leaves out the tests that make them. |
+| `make test-erasure` | The eraser role deletes the vault entries of a value; a second erasure finds none. |
+| `make test-account` | Each account role admits only the identities of its own list, and no identity is admitted to two roles. |
+
+The remaining checks run on their own: the evaluations on labeled samples, the checks that
+write prepared input or redeploy a stack, and the checks after a removal.
 
 | Check | Confirms |
 | --- | --- |
-| `make verify-read-access` | Who may ask the agent, call a tool, use each gateway with the token of the other side, read the agent's and each gateway's log group, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. |
-| `make verify-model-log` | The agent's log group, the model invocation log and Memory hold no plain value; the token of the run is required in the agent's log group and in Memory. |
-| `make verify-gateway-logs` | The logs of both gateways hold no request or response body. |
-| `make verify-key` | Only the tokenizer, and the eraser for `make erase`, compute MACs with the HMAC key; a MAC by the restorer or any other role fails the check (CloudTrail). |
-| `make verify-kms-deny` | The Runtime role cannot use a key outside the service it calls through. |
 | `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
 | `make eval-detector` | The detector evaluation of docs/evaluation.md as an Inspect AI task: protection recall per type of personal data on labeled English and Polish samples, attack recall and false positives of the prompt attack check, with its gates; and that it changes no token. |
 | `make eval-agent` | The agent evaluation of docs/evaluation.md as Inspect AI tasks: utility of the protected agent against the same agent without protection on English and Polish questions, barrier violations, false refusals, and the model's compliance with instructions in tool data and questions with and without the detector, with its gates. `PILOT=<n>` first confirms the cost. |
-| `make verify-span-values` | A national ID that the model assembles by itself is masked in the traces for a reader without `logs:Unmask`. |
 | `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the interceptor restored them. |
-| `make verify-role-separation` | Each account role admits only the identities of its own list. |
 | `make verify-destroyed`, `make verify-unbootstrapped` | Nothing of an environment, or of the project, is left in the account. |
 
 ## Limitations

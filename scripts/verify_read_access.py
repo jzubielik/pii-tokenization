@@ -1,5 +1,4 @@
-"""Who can do what (the verify-read-access matrix), run by make
-verify-read-access.
+"""Who can do what: the access matrix that acceptance/test_access.py measures.
 
 Every cell of the matrix is one real call, compared with the expected outcome:
 - users (adjuster, intern, no token): requests to both gateways, the Runtime and the token
@@ -12,29 +11,21 @@ Every cell of the matrix is one real call, compared with the expected outcome:
 The adjuster's question runs first: its session is the one ListEvents reads.
 
 Outcomes: allowed, denied, or an error (any other AWS error), which is recorded in the cell
-and fails the test; the other cells still run. Missing preconditions (stacks, logins) stop the
-script before any call, with the command that fixes them. Exit code 1 when a cell differs from
-the matrix or ends in an error.
-
-Results: results/read-access.json, statuses and error codes only, never a response body.
+and fails its test; the other cells still run. Missing preconditions (stacks, logins) are a
+SystemExit before any call, with the command that fixes them.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import sys
 import urllib.parse
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path
 
-import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from infra.naming import Names, validate_env
+from infra.naming import Names
 from scripts.auth import TokenError, _post_form
 from scripts.exchange import exchange_form, exchanged_token
 from scripts.flow import QUESTION
@@ -42,7 +33,6 @@ from scripts.mcp_call import TOKENS, call_tool, post, stack_outputs
 from scripts.run import SESSION_HEADER
 from scripts.verify_gateway_logs import gateway_groups, role_session
 
-ROOT = Path(__file__).resolve().parents[1]
 USERS = ("adjuster", "intern")
 PEOPLE = ("developer", "gw-operator", "auditor")
 DENIED_CODES = ("AccessDenied", "AccessDeniedException")
@@ -263,51 +253,3 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
         )["EvaluationResults"][0]["EvalDecision"]
         cells[operation, "agent role"] = allowed(result) if result == "allowed" else denied(result)
     return cells
-
-
-def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    account = session.client("sts").get_caller_identity()["Account"]
-    if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    outputs = preconditions(session, env)
-
-    cells, session_id = user_cells(session, account, env, outputs)
-    cells |= role_cells(session, account, env, outputs, session_id)
-
-    rows, mismatches = [], []
-    for operation, expected_row in MATRIX.items():
-        for who, expected in expected_row.items():
-            got = cells[operation, who]
-            ok = compare(expected, got)
-            rows.append({
-                "operation": operation, "identity": who,
-                "expected": "allowed" if expected[0] else "denied", "expectedDetail": expected[1],
-                "actual": {True: "allowed", False: "denied", None: "error"}[got.allowed],
-                "detail": got.detail, "match": ok,
-            })  # fmt: skip
-            if not ok:
-                mismatches.append(f"{operation} / {who}: expected {rows[-1]['expected']}"
-                                  f" {expected[1] or ''}, got {got.detail}")  # fmt: skip
-
-    out = ROOT / "results" / "read-access.json"
-    out.parent.mkdir(exist_ok=True)
-    out.write_text(json.dumps({
-        "test": "verify-read-access",
-        "time": datetime.now(UTC).isoformat(timespec="seconds"),
-        "cells": rows, "mismatches": mismatches,
-    }, indent=2, ensure_ascii=False) + "\n")  # fmt: skip
-    print(f"{'operation':<42} {'identity':<12} {'expected':<9} {'actual':<9} match  detail")
-    for r in rows:
-        mark = "yes" if r["match"] else "NO"
-        print(f"{r['operation']:<42} {r['identity']:<12} {r['expected']:<9} {r['actual']:<9}"
-              f" {mark:<6} {r['detail']}")  # fmt: skip
-    print(f"verify-read-access: {out.relative_to(ROOT)}; mismatches: {len(mismatches)}")
-    for m in mismatches:
-        print(f"  FAIL {m}")
-    return 1 if mismatches else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

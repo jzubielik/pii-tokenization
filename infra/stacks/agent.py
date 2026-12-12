@@ -437,9 +437,10 @@ class AgentStack(Stack):
         gateway_log_groups: list[str],
         principals: dict[str, list[str]],
     ) -> None:
-        """People's roles (verify-read-access): who reads which log group, who unmasks, and
-        who may assume each. The trust names the account and narrows it to the role's own
-        principals, so a permission to assume roles is not enough to read the logs."""
+        """People's roles (the access matrix, acceptance/test_access.py): who reads which log
+        group, who unmasks, and who may assume each. The trust names the account and narrows it
+        to the role's own principals, so a permission to assume roles is not enough to read the
+        logs."""
 
         def group_arn(name: str) -> str:
             return self.format_arn(

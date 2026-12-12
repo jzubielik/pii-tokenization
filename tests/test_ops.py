@@ -150,6 +150,61 @@ def test_eval_agent_passes_pilot_only_from_the_command_line_and_as_a_positive_nu
             _plan("eval-agent", {"ENV": "dev", "PILOT": value})
 
 
+def command_of(argv: list[str]) -> list[str]:
+    return argv[argv.index("--") + 1 :]
+
+
+def marker_of(argv: list[str]) -> str:
+    command = command_of(argv)
+    return command[command.index("-m") + 1]
+
+
+def test_the_tests_of_an_environment_refresh_both_logins_and_write_the_record_and_the_report():
+    argv = _plan("test-env", {"ENV": "dev"})
+    assert command_of(argv) == [
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-v",
+        "acceptance",
+        "-m",
+        "not erasure and not account",
+        "--evidence=docs/evidence/environment-tests.json",
+        "--junitxml=results/environment-tests.xml",
+    ]
+    exec_options = argv[argv.index("exec") : argv.index("--")]
+    assert [exec_options[i + 1] for i, a in enumerate(exec_options) if a == "--refresh"] == [
+        "adjuster",
+        "intern",
+    ]
+    for path in ("docs/evidence", "results"):
+        assert f"/repo/{path}:/work/{path}" in argv
+    assert "AWS_PROFILE=admin" in argv
+
+
+def test_paid_tests_are_left_out_only_on_request():
+    assert marker_of(_plan("test-env", {"ENV": "dev", "PAID": "1"})) == (
+        "not erasure and not account"
+    )
+    assert marker_of(_plan("test-env", {"ENV": "dev", "PAID": "0"})) == (
+        "not erasure and not account and not paid"
+    )
+    for value in ("no", ""):
+        with pytest.raises(ConfigError, match="PAID must be 0"):
+            _plan("test-env", {"ENV": "dev", "PAID": value})
+
+
+def test_erasure_and_the_account_roles_are_runs_of_their_own():
+    erasure = _plan("test-erasure", {"ENV": "dev", "PROFILE": "privacy"})
+    assert marker_of(erasure) == "erasure"
+    assert "AWS_PROFILE=privacy" in erasure
+    assert "--evidence=docs/evidence/erasure-tests.json" in erasure
+    account = _plan("test-account", {"ACCOUNT": "sandbox"})
+    assert marker_of(account) == "account"
+    assert "--evidence=docs/evidence/account-tests.json" in account
+    assert "--refresh" not in erasure + account
+
+
 def test_the_functions_package_holds_their_packages_and_the_pinned_sdk_of_the_agent():
     from infra.stacks.vault import LAMBDA_PACKAGES
     from ops.plan import LAMBDA_PACKAGE_SCRIPT
@@ -309,9 +364,7 @@ def test_exec_refreshes_logins_before_the_command(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "login_endpoints", lambda env: ("https://d", "cid"))
     ran = []
     monkeypatch.setattr(run, "run_step", lambda argv, _log: ran.append(argv) or 0)
-    assert (
-        run.execute("verify-read-access", [["cmd"]], [], False, ["adjuster", "intern"], None) == 0
-    )
+    assert run.execute("test-env", [["cmd"]], [], False, ["adjuster", "intern"], None) == 0
     assert ran[0][:3] == ["python", "scripts/auth.py", "--refresh"]
     assert ran[0][-4:] == ["--env", "dev", "--user", "adjuster"]
     assert "https://pii-token-dev.invalid/agent" in ran[0]

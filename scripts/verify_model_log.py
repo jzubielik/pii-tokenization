@@ -1,8 +1,7 @@
-"""Plain values where a model run leaves a trace, run by make
-verify-model-log after make run USER=adjuster MODE=model.
+"""Plain values where a model run leaves a trace: what acceptance/test_logs.py reads after a
+question answered by the model.
 
-The run's session and start time come from results/run-adjuster-model.json, so the check can be
-repeated without another paid run. Three places are searched:
+Three places are searched:
 - the agent's log group (spans and Runtime logs), read by pii-token-<env>-auditor with unmask;
 - the model invocation log, the same way, only entries of this run (from its start, made by the
   agent's role);
@@ -11,34 +10,25 @@ repeated without another paid run. Three places are searched:
 Expected: no plain value of the example in any place, and the run's NATIONAL_ID_ token in every
 place (the positive control: zero hits only count when the search finds what is there).
 
-Outcomes per place: a plain value or a missing control is a failure (exit code 1); so is an
-error of AWS, recorded in the place. The invocation log missing the token while the spans have it
-is a result (geographic inference profile), exit code 0, with the regions of the
-entries recorded. Missing invocation log entries after WAIT seconds are a failure.
-
-Results: results/model-log.json with counts, kinds of value and token usage; never an entry.
+Outcomes per place: a plain value or a missing control is a failure; so is an error of AWS,
+recorded in the place. The invocation log missing the token while the spans have it is a result
+(geographic inference profile), noted with the regions of the entries. Missing invocation log
+entries after WAIT seconds are a failure.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import sys
 import time
-from datetime import UTC, datetime
-from pathlib import Path
 
-import boto3
 from botocore.exceptions import ClientError
 
-from infra.naming import INVOCATION_LOG_GROUP, validate_env
-from scripts.mcp_call import stack_outputs
+from infra.naming import INVOCATION_LOG_GROUP
 from scripts.run import readable, session_events
 from scripts.verify_gateway_logs import role_session
 
-ROOT = Path(__file__).resolve().parents[1]
-RUN = ROOT / "results" / "run-adjuster-model.json"
 WAIT = 300
+PLACES = ("agent log group", "invocation log", "Memory")
 TOKEN_MARK = "NATIONAL_ID_"  # noqa: S105 - the prefix of a vault token
 PLAIN = {
     "name": "Jane Doe",
@@ -104,83 +94,43 @@ def guarded(fn) -> dict:
         return {"error": f"error: {e.response['Error']['Code']}"}
 
 
-def main() -> int:
-    env = validate_env(os.environ["ENV"])
-    session = boto3.Session()
-    account = session.client("sts").get_caller_identity()["Account"]
-    if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
-    try:
-        run = json.loads(RUN.read_text())
-    except (OSError, ValueError):
-        run = {}
-    if run.get("status") != 200 or run.get("mode") != "model":
-        raise SystemExit(
-            f"no answered model run in {RUN.relative_to(ROOT)}: "
-            f"make run ENV={env} USER=adjuster MODE=model"
-        )
-    session_id = run["sessionIdSent"]
-    start_ms = int(datetime.fromisoformat(run["start"]).timestamp() * 1000)
-    agent = stack_outputs(session, f"PiiToken-{env}-Agent")
+def usage(entries: list[dict]) -> dict:
+    """The model calls of the run as the invocation log counts them."""
+    return {
+        "calls": len(entries),
+        "inputTokens": sum(e.get("input", {}).get("inputTokenCount", 0) for e in entries),
+        "outputTokens": sum(e.get("output", {}).get("outputTokenCount", 0) for e in entries),
+        "models": sorted({e.get("modelId", "") for e in entries}),
+        "regions": sorted({e.get("region", "") for e in entries}),
+    }
+
+
+def places_of_run(
+    session, account: str, env: str, agent: dict, session_id: str, start_ms: int
+) -> dict[str, dict]:
+    """What each place holds of the run: scan() of its texts, or the error of AWS. agent is the
+    outputs of the Agent stack. The invocation log also gets the usage of its entries."""
     runtime_id = agent["RuntimeArn"].rsplit("/", 1)[1]
     role_arn = session.client("bedrock-agentcore-control").get_agent_runtime(
         agentRuntimeId=runtime_id
     )["roleArn"]
     role_name = role_arn.rsplit("/", 1)[1]
-
     auditor = role_session(session, account, env, "auditor").client("logs")
     memory = role_session(session, account, env, "developer").client("bedrock-agentcore")
 
-    places: dict[str, dict] = {}
-    places["agent log group"] = guarded(
-        lambda: scan(log_texts(auditor, agent["AgentLogGroup"], start_ms))
-    )
-    print(f"waiting up to {WAIT}s for the invocation log...", flush=True)
-    usage: dict = {}
-
     def invocation_log() -> dict:
         entries = invocation_entries(auditor, start_ms, role_name)
-        usage.update(
-            calls=len(entries),
-            inputTokens=sum(e.get("input", {}).get("inputTokenCount", 0) for e in entries),
-            outputTokens=sum(e.get("output", {}).get("outputTokenCount", 0) for e in entries),
-            models=sorted({e.get("modelId", "") for e in entries}),
-            regions=sorted({e.get("region", "") for e in entries}),
-        )
-        return scan([json.dumps(e, ensure_ascii=False) for e in entries])
-
-    places["invocation log"] = guarded(invocation_log)
+        found = scan([json.dumps(e, ensure_ascii=False) for e in entries])
+        return {**found, "usage": usage(entries)}
 
     def memory_events() -> dict:
         events = session_events(memory, agent["MemoryId"], session_id)
         return scan([readable(ev) for ev in events])
 
-    places["Memory"] = guarded(memory_events)
-
-    spans_have_token = bool(places["agent log group"].get("withToken"))
-    failures, notes = [], []
-    for place, found in places.items():
-        f, n = judge(place, found, spans_have_token)
-        failures += f
-        notes += n
-
-    out = ROOT / "results" / "model-log.json"
-    out.write_text(json.dumps({
-        "test": "verify-model-log",
-        "time": datetime.now(UTC).isoformat(timespec="seconds"),
-        "sessionId": session_id, "places": places, "usage": usage,
-        "notes": notes, "failures": failures,
-    }, indent=2, ensure_ascii=False) + "\n")  # fmt: skip
-    for place, found in places.items():
-        print(f"  {place:<16} {json.dumps(found)}")
-    print(f"  usage            {json.dumps(usage)}")
-    for n in notes:
-        print(f"  NOTE {n}")
-    print(f"verify-model-log: {out.relative_to(ROOT)}; failures: {len(failures)}")
-    for f in failures:
-        print(f"  FAIL {f}")
-    return 1 if failures else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return {
+        "agent log group": guarded(
+            lambda: scan(log_texts(auditor, agent["AgentLogGroup"], start_ms))
+        ),
+        "invocation log": guarded(invocation_log),
+        "Memory": guarded(memory_events),
+    }

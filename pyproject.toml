@@ -19,3 +19,10 @@ ignore = ["S101"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = ["--strict-markers"]
+# The acceptance tests (acceptance/, outside testpaths) run against a deployed environment.
+markers = [
+    "paid: calls the model",
+    "erasure: deletes vault entries, as the eraser role",
+    "account: reads the account roles, without an environment",
+]
