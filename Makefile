@@ -113,7 +113,7 @@ checkov: synth
 package: build/agent/main.py $(LAMBDA_PACKAGE)
 
 # Rebuilt only when the agent code or its pinned dependencies change.
-build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent/scripted_model.py agent/entry.py
+build/agent/main.py: agent/requirements.txt agent/__init__.py agent/app.py agent/logs.py agent/memory.py agent/scripted_model.py agent/entry.py
 	$(call ops,package,build)
 
 # The interceptor and tools functions with their pinned SDK; rebuilt when a file of piitoken or
@@ -271,7 +271,8 @@ mcp:
 
 # One question to the agent through the entry gateway's Agent target as USER, MODE=scripted|model
 # (scripts/run.py); run-direct sends the same request straight to the Runtime. PROMPT='<question>'
-# asks a question of your own and prints it as the agent received it.
+# asks a question of your own and prints it as the agent received it; SESSION=<id> continues
+# the conversation of an earlier run, which prints its session id.
 run:
 	$(call ops,run,results,$(TOKENS))
 

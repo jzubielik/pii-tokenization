@@ -210,7 +210,7 @@ class AgentStack(Stack):
             CfnOutput(self, name, value=value)
 
     def _agent_role(self) -> iam.Role:
-        """The Runtime's role: the model, writing Memory events, its own log
+        """The Runtime's role: the model, the events of its Memory, its own log
         group and spans, its workload identity and its code package; nothing that holds data.
         Trust: AgentCore in this account, for this Runtime only (runtime-permissions.html)."""
         runtime = self.n.runtime
@@ -246,9 +246,11 @@ class AgentStack(Stack):
         assets = (f"arn:{self.partition}:s3:::cdk-{BOOTSTRAP_QUALIFIER}-assets-"
                   f"{self.account}-{self.region}/*")  # fmt: skip
         statements = [
-            # The actions of Memory.grant_write of the L2 construct; the stack uses CfnMemory.
-            iam.PolicyStatement(actions=["bedrock-agentcore:CreateEvent"],
-                                resources=[self.memory_arn]),
+            # The calls of the session manager for a conversation (agent/memory.py): ListEvents
+            # when the agent starts, CreateEvent for each message.
+            iam.PolicyStatement(
+                actions=["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"],
+                resources=[self.memory_arn]),
             *model_statements(self.model_route),
             memory_key(self, self.memory_key_arn, self.memory_id),
             own_log_group_key(self, self.key.key_arn,

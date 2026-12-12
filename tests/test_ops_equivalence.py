@@ -538,3 +538,10 @@ def test_without_a_terminal_only_targets_that_read_standard_input_keep_it():
         assert "-it" not in _plan(target, cli) and "-i" in _plan(target, cli)
     for target, cli in (("users", DEV), ("lint", {}), ("synth", {})):
         assert "-i" not in _plan(target, cli) and "-it" not in _plan(target, cli)
+
+
+def test_run_passes_the_session_of_the_command_line_only():
+    cli = {**DEV, "USER": "adjuster", "MODE": "model"}
+    with_session = _plan("run", {**cli, "SESSION": "0b6f3c5e-7a1d-4c2b-9e8f-1d2c3b4a5f60"})
+    assert "SESSION=0b6f3c5e-7a1d-4c2b-9e8f-1d2c3b4a5f60" in with_session
+    assert not [a for a in _plan("run", cli) if a.startswith("SESSION")]

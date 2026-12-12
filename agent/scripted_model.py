@@ -2,7 +2,8 @@
 
 The agent loop, tool calls, spans and memory writes stay real; only the decisions are
 scripted: get_claim, then find_by_national_id with the token from the question, then an
-answer built from both results.
+answer built from both results. In a session with earlier questions the plan starts again at
+the latest one.
 """
 
 import json
@@ -40,8 +41,9 @@ class ScriptedModel(Model):
             yield event
 
     def next_events(self, messages: list[dict], tool_specs: list[dict]) -> list[dict]:
-        question = _first_user_text(messages)
-        results = _tool_results(messages)
+        turn = _latest_turn(messages)
+        question = _first_user_text(turn)
+        results = _tool_results(turn)
         if len(results) == 0:
             claim = CLAIM_ID.search(question)
             if claim is None:
@@ -54,6 +56,16 @@ class ScriptedModel(Model):
             args = {"nationalId": national_id.group()}
             return _tool_call(_tool(tool_specs, "find_by_national_id"), args, 2)
         return _text(_answer(results[0], results[1]))
+
+
+def _latest_turn(messages: list[dict]) -> list[dict]:
+    """The messages from the latest question on: a user message with text (a tool result is a
+    user message without)."""
+    for at in range(len(messages) - 1, -1, -1):
+        message = messages[at]
+        if message["role"] == "user" and any("text" in block for block in message["content"]):
+            return messages[at:]
+    return messages
 
 
 def _first_user_text(messages: list[dict]) -> str:

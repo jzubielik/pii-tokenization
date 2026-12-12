@@ -2,8 +2,9 @@
 
 The request reaches the Runtime only through the gateway, after the interceptor has turned
 identifiers into tokens and the gateway has exchanged the user's token for one with the
-internal audience. The agent calls the tools on the same gateway with that token, answers
-without streaming and records the question and answer in Memory.
+internal audience. The agent calls the tools on the tools gateway with that token and answers
+without streaming. The conversation of the user's session is read from Memory before the answer
+and its new messages are written there (agent/memory.py).
 """
 
 import base64
@@ -12,7 +13,6 @@ import logging
 import os
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any
 
 from strands import Agent
@@ -43,7 +43,7 @@ REASONING = re.compile(r"<thinking>.*?(?:</thinking>|\Z)", re.DOTALL)
 
 
 def without_reasoning(text: str) -> str:
-    """The answer without the model's reasoning, which is meant for no user and no record."""
+    """The answer without the model's reasoning, which is meant for no user."""
     return REASONING.sub("", text).strip()
 
 
@@ -73,23 +73,23 @@ def handle(
     *,
     make_model: Callable[[str], Any],
     open_tools: Callable[[str], Any],
-    save_events: Callable[[str, str | None, list[tuple[str, str]]], None],
+    open_session: Callable[[str, str], Any],
 ) -> dict:
     token = bearer(headers)
+    if not isinstance(session_id, str) or not session_id.strip():
+        # Without a session id the history has no key.
+        raise ValueError("no session id in the request")
     prompt, mode = payload["prompt"], payload["mode"]
-    with open_tools(token) as tools:
+    with open_tools(token) as tools, open_session(subject(token), session_id) as session:
         agent = Agent(
             model=make_model(mode),
             tools=tools.list_tools_sync(),
             system_prompt=SYSTEM_PROMPT,
+            # Restores the session's messages into the agent and records each new one.
+            session_manager=session,
             callback_handler=None,
         )
         answer = without_reasoning(str(agent(prompt)))
-    try:
-        save_events(subject(token), session_id, [("USER", prompt), ("ASSISTANT", answer)])
-    except Exception as exc:
-        # Memory keeps the history; the answer does not depend on it.
-        logger.warning(json.dumps({"memory": "not saved", "error": type(exc).__name__}))
     return {"answer": answer, "sessionId": session_id}
 
 
@@ -127,20 +127,10 @@ def open_tools(token: str) -> Any:
     )
 
 
-def save_events(actor_id: str, session_id: str | None, messages: list[tuple[str, str]]) -> None:
-    import boto3
+def open_session(actor_id: str, session_id: str) -> Any:
+    from agent.memory import session_manager
 
-    client = boto3.client("bedrock-agentcore")
-    for role, text in messages:
-        event = {
-            "memoryId": os.environ["MEMORY_ID"],
-            "actorId": actor_id,
-            "eventTimestamp": datetime.now(UTC),
-            "payload": [{"conversational": {"role": role, "content": {"text": text}}}],
-        }
-        if session_id:
-            event["sessionId"] = session_id
-        client.create_event(**event)
+    return session_manager(os.environ["MEMORY_ID"], actor_id, session_id, os.environ["AWS_REGION"])
 
 
 class InvocationFailed(Exception):
@@ -172,7 +162,7 @@ def create_app() -> Any:
                 context.session_id,
                 make_model=make_model,
                 open_tools=open_tools,
-                save_events=save_events,
+                open_session=open_session,
             )
         )
 

@@ -218,7 +218,8 @@ PACKAGE_SCRIPT = (
     "--platform manylinux2014_aarch64 --implementation cp --python-version 3.13 "
     "--only-binary=:all: --require-hashes -r agent/requirements.txt; "
     "mkdir build/agent/agent; "
-    "cp agent/__init__.py agent/app.py agent/scripted_model.py build/agent/agent/; "
+    "cp agent/__init__.py agent/app.py agent/logs.py agent/memory.py agent/scripted_model.py "
+    "build/agent/agent/; "
     "cp agent/entry.py build/agent/main.py; "
     'find build/agent \\( -name __pycache__ -o -name "*.pyc" \\) -prune -exec rm -rf {} +; '
     'size=$(du -sm build/agent | cut -f1); echo "agent package: ${size} MB"; '
@@ -561,8 +562,9 @@ def aws_spec(target: str, host: Host, request: Request, data: dict) -> tuple[Spe
     elif target in ("run", "run-direct"):
         mode, direct = (request.get("MODE"), "0") if target == "run" else ("scripted", "1")
         extra_env = [f"RUN_USER={user}", f"MODE={mode}", f"DIRECT={direct}"]
-        if "PROMPT" in request.cli:
-            extra_env.append(f"PROMPT={request.get('PROMPT')}")
+        for name in ("PROMPT", "SESSION"):
+            if name in request.cli:
+                extra_env.append(f"{name}={request.get(name)}")
         refresh = [user]
     elif target == "eval-agent" and "PILOT" in request.cli:
         extra_env = [f"PILOT={request.get('PILOT')}"]

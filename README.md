@@ -93,7 +93,7 @@ flowchart LR
 | Tools gateway (AgentCore Gateway) | The agent's only way to the tools. Accepts the token exchanged for the agent only, calls the restorer with a tool call and the tokenizer with its result, and evaluates the Cedar rules of the tools. |
 | Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results, and refuses a question or withholds a result in which the detector finds an instruction to the agent. The only function that uses the HMAC key; it reads the vault's index entries only, never a value. |
 | Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, and replaces every link, image and HTML tag of the answer with a notice. Reads the vault's token entries only; computes no MAC and calls no detector. |
-| Agent (`agent/`) | A Strands agent on AgentCore Runtime with a system prompt that treats tool results as data. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. |
+| Agent (`agent/`) | A Strands agent on AgentCore Runtime with a system prompt that treats tool results as data. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. It answers with the earlier messages of the user's session, which it reads from Memory and extends with every new message ([ADR 0013](docs/adr/0013-conversation-history-from-memory.md)). |
 | Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
 | Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
 | HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
@@ -136,7 +136,7 @@ sequenceDiagram
     G-->>A: NAME_… (the same token as before)
     A->>M: tool result (tokens)
     M-->>A: answer with tokens
-    Note over A: Memory and traces<br/>written with tokens
+    Note over A: Memory (session history) and<br/>traces written with tokens
     A-->>E: answer with tokens
     Note over E: restorer: tokens restored
     E-->>U: answer with the name (plain)
@@ -268,7 +268,7 @@ release stage; the account has one more, shared by its environments.
 | --- | --- | --- | --- |
 | HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role, and the eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
 | Vault | The token table with the plain values and the index of issued tokens by MAC | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
-| Memory | Session history, with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
+| Memory | The messages of each session (questions, tool calls, tool results, answers), with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
 | Project | Client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
 | Backup (`prod`) | Recovery points of the token table | The AWS Backup storage service | `pii-token-backup-admin` |

@@ -9,6 +9,8 @@ and make run-direct:
           is printed, which shows what the agent received in place of each value; the checks
           of the built-in question's answer and of its token in the spans are left out, and
           the result goes to results/run-<user>-<mode>-custom.json
+  SESSION the session id of an earlier run, printed by it: the question continues that
+          conversation, and the agent answers with its earlier messages in the model's context
 
 The question carries a plain national ID; the interceptor turns it into a token before the agent
 sees it. Results go to results/run-<user>-<mode>[-direct].json.
@@ -17,8 +19,8 @@ Exit code 0 only for the expected status: DIRECT 401 (the Runtime only through t
 through the gateway 200 for a user in REQUIRED_GROUP, 403 (Cedar) for any other. Any other
 status is a failure. For an answered call
 (200) every check must hold, otherwise exit code 1: the scripted answer, the session id the
-agent got equal to the one sent, two Memory events for the session, a NATIONAL_ID_ token in the
-agent's spans within SPANS_WAIT seconds.
+agent got equal to the one sent, the question and the answer among the session's messages in
+Memory, a NATIONAL_ID_ token in the agent's spans within SPANS_WAIT seconds.
 """
 
 from __future__ import annotations
@@ -54,23 +56,58 @@ def expected_status(user: str, direct: bool) -> int:
     return 200 if USERS.get(user) == REQUIRED_GROUP else 403
 
 
-def memory_texts(session, memory_id: str, session_id: str) -> list[tuple[str, str]]:
-    """(role, text) of the session's events in Memory, oldest first."""
-    client = session.client("bedrock-agentcore")
+def message_texts(events: list[dict]) -> list[tuple[str, str]]:
+    """(role, text) of the text blocks in the messages the session manager stored, oldest
+    first. A message is the JSON of a conversational payload (bedrock-agentcore 1.27.0,
+    bedrock_converter.py); tool calls and tool results have no text block, and the session's
+    and the agent's state are blob payloads."""
+    found = []
+    for event in sorted(events, key=lambda e: e["eventTimestamp"]):
+        for part in event.get("payload", []):
+            if "conversational" not in part:
+                continue
+            message = json.loads(part["conversational"]["content"]["text"])["message"]
+            found += [(message["role"], b["text"]) for b in message["content"] if "text" in b]
+    return found
+
+
+def session_events(client, memory_id: str, session_id: str) -> list[dict]:
+    """Every event of the session, of every actor, with its payloads."""
     actors = client.list_actors(memoryId=memory_id)["actorSummaries"]
-    events = [
+    pages = client.get_paginator("list_events")
+    return [
         event
         for a in actors
-        for event in client.list_events(
+        for page in pages.paginate(
             memoryId=memory_id, actorId=a["actorId"], sessionId=session_id, includePayloads=True
-        )["events"]
+        )
+        for event in page["events"]
     ]
-    return [
-        (part["conversational"]["role"], part["conversational"]["content"]["text"])
-        for event in sorted(events, key=lambda e: e["eventTimestamp"])
-        for part in event.get("payload", [])
-        if "conversational" in part
-    ]
+
+
+def readable(event: dict) -> str:
+    """The event as text in which a value can be searched for: a stored message is JSON inside
+    a JSON string, where characters outside ASCII are escaped."""
+
+    def opened(value):
+        if isinstance(value, dict):
+            return {k: opened(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [opened(v) for v in value]
+        if isinstance(value, str):
+            try:
+                inner = json.loads(value)
+            except ValueError:
+                return value
+            return opened(inner) if isinstance(inner, dict | list) else value
+        return value
+
+    return json.dumps(opened(event), ensure_ascii=False, default=str)
+
+
+def memory_texts(session, memory_id: str, session_id: str) -> list[tuple[str, str]]:
+    client = session.client("bedrock-agentcore")
+    return message_texts(session_events(client, memory_id, session_id))
 
 
 def spans_with_token(session, group: str, start_ms: int) -> int:
@@ -114,7 +151,8 @@ def main() -> int:
         users = stack_outputs(session, f"PiiToken-{env}-Users")
         token = exchanged_token(session, account, env, users, token)
     print(f"token aud: {claims(token).get('aud')}")
-    session_id = str(uuid.uuid4())
+    session_id = os.environ.get("SESSION") or str(uuid.uuid4())
+    print(f"session: {session_id}")
     start_ms = int(time.time() * 1000)
     custom = os.environ.get("PROMPT", "")
     question = custom or QUESTION
@@ -137,13 +175,14 @@ def main() -> int:
         if mode == "scripted" and not custom and answer != SCRIPTED_ANSWER:
             failures.append(f"answer: {answer!r}, expected {SCRIPTED_ANSWER!r}")
         texts = memory_texts(session, agent["MemoryId"], session_id)
-        checks["memoryEvents"] = len(texts)
-        if len(texts) != 2:
-            failures.append(f"Memory events for the session: {len(texts)}, expected 2")
+        checks["memoryTexts"] = len(texts)
+        roles = [role for role, _ in texts]
+        if roles[:1] != ["user"] or roles[-1:] != ["assistant"]:
+            failures.append(f"Memory texts of the session: {roles}, expected question to answer")
         if custom:
-            for role, text in texts:
-                if role == "USER":
-                    print(f"question as the agent received it (Memory): {text}")
+            asked = [text for role, text in texts if role == "user"]
+            if asked:
+                print(f"question as the agent received it (Memory): {asked[-1]}")
         else:
             print(f"waiting up to {SPANS_WAIT}s for spans with {TOKEN_MARK}...", flush=True)
             spans = spans_with_token(session, agent["AgentLogGroup"], start_ms)

@@ -284,3 +284,26 @@ def test_memory_has_no_service_role_and_uses_the_memory_key_of_the_keys_stack(t)
     assert props["EventExpiryDuration"] == 7
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "MemoryServiceRole" in json.dumps(r)]
+
+
+def test_the_runtime_role_reads_and_writes_the_events_of_its_memory_only(t):
+    """What the session manager calls for a conversation: ListEvents when the agent starts,
+    CreateEvent for each message."""
+    found = [
+        s
+        for policy in t.find_resources("AWS::IAM::Policy").values()
+        if "AgentPolicy" in policy["Properties"]["PolicyName"]
+        for s in policy["Properties"]["PolicyDocument"]["Statement"]
+        if any(a.startswith("bedrock-agentcore:") and "Event" in a for a in _actions(s))
+    ]
+    assert len(found) == 1
+    assert sorted(_actions(found[0])) == [
+        "bedrock-agentcore:CreateEvent",
+        "bedrock-agentcore:ListEvents",
+    ]
+    assert found[0]["Resource"] == {"Fn::GetAtt": ["Memory", "MemoryArn"]}
+
+
+def _actions(statement: dict) -> list[str]:
+    action = statement["Action"]
+    return [action] if isinstance(action, str) else action

@@ -33,6 +33,7 @@ from botocore.exceptions import ClientError
 
 from infra.naming import INVOCATION_LOG_GROUP, validate_env
 from scripts.mcp_call import stack_outputs
+from scripts.run import readable, session_events
 from scripts.verify_gateway_logs import role_session
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,16 +152,8 @@ def main() -> int:
     places["invocation log"] = guarded(invocation_log)
 
     def memory_events() -> dict:
-        actors = memory.list_actors(memoryId=agent["MemoryId"])["actorSummaries"]
-        events = [
-            ev
-            for a in actors
-            for ev in memory.list_events(
-                memoryId=agent["MemoryId"], actorId=a["actorId"], sessionId=session_id,
-                includePayloads=True,
-            )["events"]
-        ]  # fmt: skip
-        return scan([json.dumps(ev, ensure_ascii=False, default=str) for ev in events])
+        events = session_events(memory, agent["MemoryId"], session_id)
+        return scan([readable(ev) for ev in events])
 
     places["Memory"] = guarded(memory_events)
 
