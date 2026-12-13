@@ -166,6 +166,8 @@ def test_the_tests_of_an_environment_refresh_both_logins_and_write_the_record_an
         "pytest",
         "-p",
         "no:cacheprovider",
+        "-p",
+        "no:hypothesispytest",
         "-v",
         "acceptance",
         "-m",

@@ -446,10 +446,14 @@ def acceptance_command(target: str, paid: bool) -> list[str]:
     name, markers = ACCEPTANCE[target]
     if not paid:
         markers += " and not paid"
+    # The repository is mounted read-only: no cache, and no hypothesis plugin, which the
+    # acceptance tests do not use and which warns that it cannot write its examples.
     return [
         "pytest",
         "-p",
         "no:cacheprovider",
+        "-p",
+        "no:hypothesispytest",
         "-v",
         "acceptance",
         "-m",
