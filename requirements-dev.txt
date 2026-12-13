@@ -110,10 +110,6 @@ aws-opentelemetry-distro==0.24.0 \
     --hash=sha256:93899d6395dddcc8119a15db3f60dc8fdf996fd278c9a0060927c6e8f6d0619f \
     --hash=sha256:bd61e819aaab495c0721bad4aeef4b6a7a99747c84faafa7078ce9e8848f168e
     # via -r agent/requirements.in
-awscli==1.46.3 \
-    --hash=sha256:94c561c1b1b2cf0978ec8d87d956c26c807555438593eec29ea90602b9518cfb \
-    --hash=sha256:9b1146f4159bdf98688d900e2ffd0ac05c18f7fb28641c6b0817e64574e3ce1f
-    # via -r requirements-dev.in
 bedrock-agentcore==1.30.0 \
     --hash=sha256:37e4084db93a3463f1809e4b7ae622536ecff1ec7394f224b6c0978ce5ac3a82 \
     --hash=sha256:56b54201f4602e0461aee99e150dfbb9ba418930a45dc17df5c42d5ea26ae673
@@ -447,10 +443,6 @@ click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
     # via uvicorn
-colorama==0.4.6 \
-    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
-    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
-    # via awscli
 constructs==10.8.1 \
     --hash=sha256:9f6e4eb1f6b8b1ac8dcbc85457dcbb1e3f9bd93bbeef03154f6cc7fbbba74b06 \
     --hash=sha256:f71297db64723889147c82de46dcacaa76b120f856d5b5ac5f65abb22ea88355
@@ -655,10 +647,6 @@ docstring-parser==0.18.0 \
     --hash=sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015 \
     --hash=sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b
     # via strands-agents
-docutils==0.19 \
-    --hash=sha256:33995a6753c30b7f577febfc2c50411fec6aac7f7ffeb7c4cfe5991072dcf9e6 \
-    --hash=sha256:5e1de4d849fee02c63b040a4a3fd567f4ab104defd8a5511fbbc24a8a017efbc
-    # via awscli
 filelock==4.5.3 \
     --hash=sha256:06886998a31a109eba424856c325ba935bc3a3d4c78e902b64a0179780f33ea9 \
     --hash=sha256:d61a1ef06e7eb38e07eff592fc365bbb57e1811fc3f916cd571518a1f2743f60
@@ -856,7 +844,6 @@ jmespath==1.1.0 \
     --hash=sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d \
     --hash=sha256:a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64
     # via
-    #   awscli
     #   boto3
     #   botocore
 jsii==1.143.0 \
@@ -1722,10 +1709,6 @@ py-serializable==2.2.0 \
     --hash=sha256:2cce775abc5aac12115f9ff572a145c7276d04a770090334bd4e51ed9c782415 \
     --hash=sha256:8e4fa02e8de819c0488ccdb69c2d3109274adcf224c02357fd8729cb12727aab
     # via cyclonedx-python-lib
-pyasn1==0.6.5 \
-    --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587 \
-    --hash=sha256:6b11616a6bcf3a40e635f082bb232fa57b5e0dd7f517bd7ddd69ec3794508a47
-    # via rsa
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
@@ -1909,7 +1892,6 @@ python-dateutil==2.9.0.post0 \
     --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
     # via
     #   aws-opentelemetry-distro
-    #   awscli
     #   botocore
     #   jsii
 python-multipart==0.0.34 \
@@ -1992,7 +1974,6 @@ pyyaml==6.0.3 \
     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
     # via
     #   aws-opentelemetry-distro
-    #   awscli
     #   cfn-lint
     #   strands-agents
 referencing==0.37.0 \
@@ -2262,10 +2243,6 @@ rpds-py==2026.9.1 \
     # via
     #   jsonschema
     #   referencing
-rsa==4.7.2 \
-    --hash=sha256:78f9a9bf4e7be0c5ded4583326e7461e3a3c5aae24073648b4bdfa797d78c9d2 \
-    --hash=sha256:9d689e6ca1b3038bc82bf8d23e944b6b6037bc02301a574935b2dd946e0353b9
-    # via awscli
 ruff==0.17.7 \
     --hash=sha256:07883a843afd3bc75e484363c0ea6d32e983cd87e40c58601f7792c064a9e12e \
     --hash=sha256:21434120bed4413219f624dc04125ba422a9fc9bf4cf1213531b97f1197a3d10 \
@@ -2435,7 +2412,6 @@ urllib3==2.8.0 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63
     # via
     #   aws-opentelemetry-distro
-    #   awscli
     #   bedrock-agentcore
     #   botocore
     #   requests

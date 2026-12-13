@@ -2640,3 +2640,9 @@ zstandard==0.26.0 \
     --hash=sha256:fe34197f93a054e3fd1504bef7cea8f3f2f96322b498b640c1b982044c3d5342 \
     --hash=sha256:ffd9ee6428c49d5fdcc460584114bd52ef84d56897d085d3542d3e91072d283f
     # via inspect-ai
+
+# The following packages are considered to be unsafe in a requirements file:
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb \
+    --hash=sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79
+    # via -r evals.in

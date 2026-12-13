@@ -292,6 +292,19 @@ LOCAL = {
             ["npm", "audit", "--prefix", "cdk-cli", "--package-lock-only", "--no-update-notifier"],
         ],
     ),
+    # Newer releases of every installed package and of the CDK CLI, from the package indexes:
+    # needs the network, like audit. The accepted ones, each with what holds it back, are in
+    # outdated-exceptions.txt.
+    "outdated": (
+        False,
+        (),
+        [
+            ["python", "-m", "scripts.outdated", "tools"],
+            [EVALS_PYTHON, "-m", "scripts.outdated", "evals"],
+            ["/opt/checkov/bin/python", "-m", "scripts.outdated", "checkov"],
+            ["npm", "outdated", "--prefix", "/opt/cdk-cli", "--no-update-notifier"],
+        ],
+    ),
     # The tests of the evaluation tasks, outside testpaths: they need the evals environment.
     "test-evals": (
         True,
@@ -593,12 +606,16 @@ def aws_spec(
     if target == "whoami":
         # The settings in effect, and a check that the profile is in the environment's account.
         command = [
-            "sh",
+            "python",
             "-c",
-            "actual=$(aws sts get-caller-identity --query Account --output text) && "
-            f'if [ "$actual" = "{s["ACCOUNT_ID"]}" ]; then echo "account check: the profile '
-            f'is in {s.account}"; else echo "error: profile {s.profile} is not in {s.account}; '
-            'nothing done" >&2; exit 1; fi',
+            "import sys, boto3\n"
+            "expected, account, profile = sys.argv[1:]\n"
+            "if boto3.client('sts').get_caller_identity()['Account'] != expected:\n"
+            "    sys.exit(f'error: profile {profile} is not in {account}; nothing done')\n"
+            "print(f'account check: the profile is in {account}')",
+            s["ACCOUNT_ID"],
+            s.account,
+            s.profile,
         ]
     elif target == "mcp":
         extra_env = [

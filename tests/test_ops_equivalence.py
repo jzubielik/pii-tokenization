@@ -460,6 +460,12 @@ def test_plan_runs_the_makefiles_container(name):
     at = recorded.index(IMAGE)
     intended = (LOGS, TOKENS_RW, SCRIPTED_MODEL, MODEL, *INTENDED.get(target, ()))
     assert without(options, *intended) == recorded[:at]
+    if target == "whoami":
+        # The Makefile asked the AWS CLI for the account; the plan asks the SDK, with the same
+        # three values.
+        assert steps[0][:2] == ["python", "-c"]
+        assert steps[0][3:] == ["111111111111", "sandbox", "admin-sandbox"]
+        return
     assert steps == [recorded[at + 1 :]]
 
 

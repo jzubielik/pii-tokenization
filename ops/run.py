@@ -112,6 +112,10 @@ def run_pipe(argv: list[str], log: Log) -> int:
                 log.write(data)
         child.wait()
     finally:
+        selector.close()
+        for pipe in (child.stdout, child.stderr):
+            if pipe is not None:
+                pipe.close()
         for sig, handler in forwarded.items():
             signal.signal(sig, handler)
     return 128 - child.returncode if child.returncode < 0 else child.returncode

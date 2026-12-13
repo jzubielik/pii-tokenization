@@ -53,6 +53,14 @@ disallow_untyped_decorators = false
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = ["--strict-markers"]
+# A warning fails the run. The three ignored ones are raised inside bedrock-agentcore 1.30.0,
+# the newest release, by its own imports of Strands and its Pydantic model.
+filterwarnings = [
+    "error",
+    "ignore:Support for class-based `config` is deprecated:DeprecationWarning:bedrock_agentcore.runtime.context",
+    "ignore:strands.experimental.bidi is deprecated:DeprecationWarning:bedrock_agentcore.memory.integrations.strands.session_manager",
+    "ignore:strands.experimental.hooks.multiagent is deprecated:DeprecationWarning:strands.experimental.hooks.multiagent",
+]
 # The acceptance tests (acceptance/, outside testpaths) run against a deployed environment.
 markers = [
     "paid: calls the model",

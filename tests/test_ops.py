@@ -314,6 +314,8 @@ def test_log_names_do_not_collide_and_omit_an_invalid_env(monkeypatch, tmp_path)
     first = log.Log("lint", "", "", "", "")
     second = log.Log("lint", "", "", "", "")
     third = log.Log("deploy", "../x", "", "", "")
+    for opened in (first, second, third):
+        opened.close(0)
     assert first.path != second.path
     assert third.path.name.endswith("-deploy.log")
 
@@ -337,15 +339,16 @@ def test_exec_without_a_terminal_logs_both_streams_and_stops_at_a_failure(
     monkeypatch, tmp_path, capfd
 ):
     text = _logged(monkeypatch, tmp_path)
-    monkeypatch.setattr(sys, "stdin", open(os.devnull))  # noqa: SIM115
-    code = run.execute(
-        "flow",
-        [["sh", "-c", "echo out; echo err >&2; exit 3"], ["sh", "-c", "echo never"]],
-        ["said"],
-        False,
-        [],
-        None,
-    )
+    with open(os.devnull) as no_terminal:
+        monkeypatch.setattr(sys, "stdin", no_terminal)
+        code = run.execute(
+            "flow",
+            [["sh", "-c", "echo out; echo err >&2; exit 3"], ["sh", "-c", "echo never"]],
+            ["said"],
+            False,
+            [],
+            None,
+        )
     captured = capfd.readouterr()
     assert code == 3
     assert "said\nout\n" in captured.out and "err\n" in captured.err

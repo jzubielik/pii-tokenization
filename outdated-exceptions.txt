@@ -1,0 +1,46 @@
+# Packages that make outdated accepts below their newest release: environment, package, and
+# in the comment the release that holds the package back. make outdated fails on every other
+# package with a newer release, and on an entry here that no longer has one.
+#
+# Environments of the tools image (Dockerfile): tools (requirements-dev.txt, which includes
+# the agent's and the infrastructure's packages), evals (evals.txt), checkov (checkov.txt).
+
+# aws-opentelemetry-distro 0.24.0, the newest, pins the OpenTelemetry packages at 1.45.2 and
+# with them protobuf, and pins pyyaml==6.0.3 and cachetools below 7.
+tools opentelemetry-api
+tools opentelemetry-exporter-otlp-proto-common
+tools opentelemetry-exporter-otlp-proto-grpc
+tools opentelemetry-exporter-otlp-proto-http
+tools opentelemetry-propagator-b3
+tools opentelemetry-propagator-jaeger
+tools opentelemetry-proto
+tools opentelemetry-sdk
+tools protobuf
+tools pyyaml
+tools cachetools
+
+# cfn-lint from 1.62.0 needs pyyaml>=6.0.4, which the pin above excludes.
+tools cfn-lint
+
+# aws-cdk-lib 2.279.0 and jsii, the newest, need the schema below 56 and typeguard 2.13.
+tools aws-cdk-cloud-assembly-schema
+tools typeguard
+
+# sympy (a dependency of cfn-lint) needs mpmath below 1.4; strands-agents 1.69.0 needs watchdog
+# below 7; botocore needs python-dateutil below 3.
+tools mpmath
+tools watchdog
+tools python-dateutil
+evals watchdog
+evals python-dateutil
+
+# aiobotocore 3.10.0, the newest and a dependency of inspect-ai, accepts botocore 1.43 only
+# (evals.in), and with it s3fs and fsspec of the same release.
+evals boto3
+evals botocore
+evals s3fs
+evals fsspec
+
+# checkov pins the exact version of most of its dependencies, in its newest release too
+# (audit-exceptions.txt names the ones with advisories). The environment holds checkov alone.
+checkov *

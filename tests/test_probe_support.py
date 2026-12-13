@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -64,8 +65,8 @@ def test_a_probe_resource_belongs_to_its_environment_only(component):
 def test_the_probes_name_their_resources_with_the_probe_components():
     from scripts import probe_mcp_protocol, probe_patterns
 
-    mcp = (probe_mcp_protocol.__doc__ or "") + open(probe_mcp_protocol.__file__).read()
-    patterns = open(probe_patterns.__file__).read()
+    mcp = (probe_mcp_protocol.__doc__ or "") + Path(probe_mcp_protocol.__file__).read_text()
+    patterns = Path(probe_patterns.__file__).read_text()
     assert 'f"{PREFIX}-{env}-mcp-probe"' in mcp and "mcp-probe" in PROBE_COMPONENTS
     assert 'f"{PREFIX}-{env}-pattern-probe"' in patterns
     assert {"pattern-probe-candidate", "pattern-probe-control"} <= set(PROBE_COMPONENTS)
