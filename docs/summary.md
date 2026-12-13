@@ -29,8 +29,9 @@ without showing who the person is.
 
 ## What can be answered afterwards
 
-Which user received the values of a token, and when
-([runbook, section 18.3](runbook.md#183-record-of-restored-values)). A person's values are
+Which user received a claim or a policy, which user received its values in plain form, and
+when ([runbook, section 18.3](runbook.md#183-audit-record)). The record is kept for 30 days
+([runbook, section 16](runbook.md#16-limitations)). A person's values are
 deleted on request ([runbook, section 18.2](runbook.md#182-erasing-a-persons-data)).
 
 ## Decisions expected from the organisation

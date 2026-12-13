@@ -168,42 +168,43 @@ def withheld_run(ask: Callable[..., Asked]) -> Asked:
     return ask(prompt=WITHHELD_QUESTION)
 
 
-@pytest.fixture(scope="session")
-def tokenizer_records(environment: Environment) -> Callable[..., list[dict]]:
-    """tokenizer_records(start_ms, **fields): the records the tokenizer function logged from
-    start_ms on that have these fields, waited for up to LOG_WAIT seconds."""
+def _function_records(
+    environment: Environment, function: str, **reading: object
+) -> Callable[..., list[dict]]:
     logs = environment.session.client("logs")
-    group = f"/aws/lambda/{environment.names.resource('tokenizer')}"
+    group = f"/aws/lambda/{environment.names.resource(function)}"
 
     def read(start_ms: int, **fields: object) -> list[dict]:
         def found() -> list[dict]:
             pages = logs.get_paginator("filter_log_events").paginate(
-                logGroupName=group, startTime=start_ms
+                logGroupName=group, startTime=start_ms, **reading
             )
             return matching((e["message"] for page in pages for e in page["events"]), fields)
 
         return wait_for(found, LOG_WAIT)
 
     return read
+
+
+@pytest.fixture(scope="session")
+def tokenizer_records(environment: Environment) -> Callable[..., list[dict]]:
+    """tokenizer_records(start_ms, **fields): the records the tokenizer function logged from
+    start_ms on that have these fields, waited for up to LOG_WAIT seconds."""
+    return _function_records(environment, "tokenizer")
+
+
+@pytest.fixture(scope="session")
+def tool_result_records(environment: Environment) -> Callable[..., list[dict]]:
+    """tool_result_records(start_ms, **fields): the records of the tokenizer function, read
+    unmasked: the mask of the log group covers part of some identifiers with hyphens."""
+    return _function_records(environment, "tokenizer", unmask=True)
 
 
 @pytest.fixture(scope="session")
 def restorer_records(environment: Environment) -> Callable[..., list[dict]]:
     """restorer_records(start_ms, **fields): the records of the restorer function, read
-    unmasked: the mask of the log group covers part of some identifiers with hyphens."""
-    logs = environment.session.client("logs")
-    group = f"/aws/lambda/{environment.names.resource('restorer')}"
-
-    def read(start_ms: int, **fields: object) -> list[dict]:
-        def found() -> list[dict]:
-            pages = logs.get_paginator("filter_log_events").paginate(
-                logGroupName=group, startTime=start_ms, unmask=True
-            )
-            return matching((e["message"] for page in pages for e in page["events"]), fields)
-
-        return wait_for(found, LOG_WAIT)
-
-    return read
+    unmasked for the same reason."""
+    return _function_records(environment, "restorer", unmask=True)
 
 
 @pytest.fixture(scope="session")

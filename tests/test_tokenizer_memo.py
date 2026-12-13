@@ -35,7 +35,7 @@ def test_a_value_repeated_in_one_tool_result_is_tokenized_once():
     vault = CountingVault()
     text = json.dumps([{"claimantName": "Jane Doe"}, {"claimantName": "Jane Doe"}])
     answer = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}}
-    out, replacements = tokenizer(vault).tokenize_tool_result(answer, set())
+    out, replacements, _ = tokenizer(vault).tokenize_tool_result(answer, set())
     first, second = json.loads(out["result"]["content"][0]["text"])
     assert vault.calls == [("NAME", "Jane Doe")]
     assert first == second

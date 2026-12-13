@@ -31,6 +31,9 @@ PROTOCOL_ERROR = "Tool call failed."
 DENIAL = "policy enforcement"
 POLICY_DENIED = "Tool call denied by policy enforcement."
 DENIED_BY_POLICY = "denied_by_policy"
+# The rule of a field that identifies a record (identifiers.json recordIdFields), followed by
+# the field's name. No kind of token has a colon in its name.
+RECORD = "record:"
 
 
 def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict[str, Any]:
@@ -117,6 +120,8 @@ class _Call:
     def __init__(self) -> None:
         self.replacements = 0
         self.issued: dict[tuple[str, str], str] = {}
+        # The record identifiers of the result, by field, each once in the order met.
+        self.records: dict[str, list[str]] = {}
 
 
 class Tokenizer:
@@ -150,8 +155,11 @@ class Tokenizer:
         call = _Call()
         return self._data(node, None, call), call.replacements
 
-    def tokenize_tool_result(self, answer: Any, fields: set[str]) -> tuple[dict[str, Any], int]:
-        """A tools/call answer of the gateway. A result's text must be a JSON object or list
+    def tokenize_tool_result(
+        self, answer: Any, fields: set[str]
+    ) -> tuple[dict[str, Any], int, dict[str, list[str]]]:
+        """A tools/call answer of the gateway, the number of replacements and the identifiers
+        of the records in it, by field. A result's text must be a JSON object or list
         and is tokenized as the tool's data. The text of a failed call (isError, or a JSON-RPC
         error) is no data with fields and can quote an argument, which the request interceptor
         restored to its value: it is replaced by describe_error, fields being the names in the
@@ -169,7 +177,7 @@ class Tokenizer:
             new["error"] = {**error, "message": POLICY_DENIED if denied else PROTOCOL_ERROR}
         if "result" in answer:
             new["result"] = self._result(answer["result"], fields, call)
-        return new, call.replacements
+        return new, call.replacements, call.records
 
     def _result(self, result: Any, fields: set[str], call: _Call) -> dict[str, Any]:
         if not isinstance(result, dict) or not set(result) <= RESULT:
@@ -286,6 +294,8 @@ class Tokenizer:
             return node
         if rule is None:
             raise ValueError("a value of the result is under no field")
+        if rule.startswith(RECORD):
+            return self._record(node, rule.removeprefix(RECORD), call)
         if isinstance(node, int | float):
             return self._number(node, rule, call)
         if rule not in ("plain", "free"):
@@ -310,7 +320,18 @@ class Tokenizer:
             return "free"
         if found is None:
             raise ValueError("a field of the result is not classified")
-        return "plain"
+        return RECORD + field if field in self.identifiers.record_ids else "plain"
+
+    def _record(self, node: Any, field: str, call: _Call) -> str:
+        """The identifier of a record, which passes as it is and is noted for the log of the
+        call. Any value that has not the form configured for the field stops the result: the
+        field passes untokenized and its value is written to the log."""
+        if not isinstance(node, str) or not self.identifiers.record_ids[field].fullmatch(node):
+            raise ValueError("a record identifier has not the form of its field")
+        found = call.records.setdefault(field, [])
+        if node not in found:
+            found.append(node)
+        return node
 
     def _number(self, number: int | float, rule: str, call: _Call) -> Any:
         """A number is its digits: below a tokenized field a token of them, elsewhere what the

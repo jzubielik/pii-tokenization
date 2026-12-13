@@ -121,6 +121,12 @@ class Identifiers:
         self.free_text_fields: list[str] = config["freeTextFields"]
         # Fields of a tool result that hold no personal data and pass as they are.
         self.plain_fields: list[str] = config.get("plainFields", [])
+        # Plain fields that identify a record of a tool, each with the form of its value. The
+        # interceptor logs them as the record a caller received (runbook, section 18.3); a
+        # value of another form stops the result, so nothing else is ever logged.
+        self.record_ids: dict[str, re.Pattern[str]] = {
+            name: re.compile(form) for name, form in config.get("recordIdFields", {}).items()
+        }
         # Arguments of the tools that take a value, and the kinds of token restored in each.
         # In any other argument a token is refused: a value goes only where it is meant to.
         self.argument_kinds: dict[str, list[str]] = config.get("argumentKinds", {})

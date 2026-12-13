@@ -12,7 +12,7 @@ from aws_cdk import aws_sns as sns
 from constructs import Construct
 
 from infra.config import REQUIRED_GROUP, SCRIPTED_MODEL_SETTING
-from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, Names
+from infra.naming import AUDITED_FUNCTIONS, BOOTSTRAP_QUALIFIER, PROJECT, Names
 from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import notify
 from infra.stacks.encryption import (
@@ -460,10 +460,14 @@ class AgentStack(Stack):
         agent = group_arn(agent_log_group)
         gateway_groups = [group_arn(g) for g in gateway_log_groups]
         probe, invocations = group_arn(self.n.probe_group), group_arn(self.n.invocation_log_group)
+        # The audit record (runbook, section 18.3): the entries of the two interceptor functions.
+        functions = [
+            group_arn(f"/aws/lambda/{self.n.resource(function)}") for function in AUDITED_FUNCTIONS
+        ]
         roles = {
             "developer": ([agent, probe], False),
             "gw-operator": (gateway_groups, False),
-            "auditor": ([agent, *gateway_groups, invocations, probe], True),
+            "auditor": ([agent, *gateway_groups, *functions, invocations, probe], True),
         }
         for name, (groups, unmask) in roles.items():
             role = iam.Role(

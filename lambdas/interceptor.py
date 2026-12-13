@@ -293,18 +293,24 @@ def _tool_event(
             )
         new_body, count = response["body"], 0
         if is_call:
+            name = body.get("params", {}).get("name")
+            # The caller, the tool, the records of the result and the tokens issued in it: who
+            # received which record, and which tokens stand for its values (runbook, 18.3).
+            caller, tool = caller_id(mcp["gatewayRequest"]), logged_tool(name)
             try:
-                new_body, count = tokenizer.tokenize_tool_result(
-                    response["body"], argument_fields(body.get("params", {}).get("name"))
+                new_body, count, records = tokenizer.tokenize_tool_result(
+                    response["body"], argument_fields(name)
                 )
             except Exception as exc:
                 new_body = _tool_error(body.get("id"), WITHHELD)
                 # The outcome is a fixed category: the metric filter of infra/stacks/alerts.py
                 # counts it by equality.
                 _log(request_id, "tool-response", 0, error=type(exc).__name__,
-                     outcome=RESULT_WITHHELD, reasons=getattr(exc, "reasons", None))  # fmt: skip
+                     outcome=RESULT_WITHHELD, reasons=getattr(exc, "reasons", None),
+                     tool=tool, caller=caller)  # fmt: skip
             else:
-                _log(request_id, "tool-response", count)
+                _log(request_id, "tool-response", count, tool=tool, caller=caller,
+                     records=records, tokens=_TOKEN.findall(json.dumps(new_body)))  # fmt: skip
         return _output(
             "mcp",
             "transformedGatewayResponse",
@@ -403,10 +409,12 @@ def _log(
     tool: str | None = None,
     caller: str | None = None,
     tokens: list[str] | None = None,
+    records: dict[str, list[str]] | None = None,
 ) -> None:
-    """One record per event. caller and tokens are written where tokens were restored to
-    values: who received the values of which tokens (runbook, section 18.3). A token is no
-    value; the values stay in the vault."""
+    """One record per event. The record of a tool result names the caller, the records of
+    the result and the tokens issued in it; the record of a restore names the caller and the
+    tokens restored (runbook, section 18.3). A token is no value; the values stay in the
+    vault."""
     record: dict[str, Any] = {
         "requestId": request_id,
         "direction": direction,
@@ -414,6 +422,8 @@ def _log(
     }
     if caller is not None:
         record["caller"] = caller
+    if records:
+        record["records"] = records
     if tokens:
         record["tokens"] = sorted(set(tokens))
     if tool is not None:

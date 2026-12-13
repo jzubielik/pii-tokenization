@@ -19,6 +19,10 @@
     "validUntil",
     "error"
   ],
+  "recordIdFields": {
+    "claimId": "CLM-[0-9]{4}",
+    "policyId": "POL-[0-9]{2,3}"
+  },
   "argumentKinds": {
     "nationalId": [
       "NATIONAL_ID"

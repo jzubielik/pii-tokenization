@@ -109,7 +109,7 @@ Account table `[account.<name>]` (`<name>` is chosen by the operator, for exampl
 | `RESTORE_PRINCIPALS` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
 | `DEVELOPER_PRINCIPALS` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
 | `GW_OPERATOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
-| `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked, in the same form. Mandatory; there is no default value. |
+| `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked and the only reader role of the audit record (section 18.3), in the same form. Mandatory; there is no default value. |
 | `ERASER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
 | `INVOCATION_LOG_RETENTION_DAYS` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account, not per environment. |
 | `SEPARATION_PROFILES` | Profiles of the identities that `make test-account` tries against every account role, separated by spaces (section 5.1). Optional. |
@@ -466,6 +466,7 @@ and the subscription is confirmed from the message that SNS sends.
 | Alarm `pii-token-<env>-result-withheld` | The tokenizer withheld a tool result (log entry `direction` `tool-response`, `outcome` `result_withheld`). | At least 1 in 5 minutes: a released tool never produces it; it indicates an unclassified field, a failed detector, or an instruction detected in the result (log entry `error` `PromptAttack`, docs/threat-model.md, T1). |
 | Alarm `pii-token-<env>-prompt-attack` | The tokenizer refused a question with HTTP 400 because the detector found an instruction in it (log entry `direction` `agent-reply`, `status` 400, `error` `PromptAttack`). | At least 1 in 5 minutes: an attempt to override the agent's instructions (T7). |
 | Alarm `pii-token-<env>-links-removed` | The restorer replaced a link, an image, a URL or an HTML tag of an answer with a notice (log entry `direction` `agent-response`, `outcome` `links_removed`). | At least 1 in 5 minutes: the agent has no task that needs a link, so the model followed an instruction in its data (T5); the instruction reached the model, so the source of the conversation's tool data is examined. |
+| Alarm `pii-token-<env>-restores-unusual` | The restorer restored more than 20 tokens in one answer (log entry `direction` `agent-response`, `replacements` above 20). | At least 1 in 5 minutes: one answer returned more personal values than the bound allows; the entry names the caller and the tokens (section 18.3). The bound is `RESTORES_IN_ONE_ANSWER` in `infra/stacks/alerts.py` (section 16). |
 | Alarm `pii-token-<env>-arguments-refused` | The restorer refused a tool call for its arguments (log entry `direction` `tool-request`, `error` `ArgumentsRefused`). | At least 5 in 5 minutes: the agent corrects a single refusal itself; a sustained rate indicates a schema mismatch or tokens sent to arguments that do not accept them. |
 | Alarm `pii-token-<env>-answer-unavailable` | The restorer replaced the agent's answer with HTTP 502 (log entry `direction` `agent-reply`, `status` 502). | At least 1 in 5 minutes: the vault could not be read; the function answers instead of failing, so its error alarm does not see it. |
 | Rule `pii-token-<env>-key-changes` | `PutKeyPolicy`, `ScheduleKeyDeletion` or `DisableKey` on the vault, HMAC or Memory key of the environment. | Every call. CloudTrail delivers these events to EventBridge only if the account has a trail that logs management events; `make bootstrap` creates one on an account without it (section 5). |
@@ -683,7 +684,7 @@ checks the tests themselves and not an environment.
 | `test_injection_barriers.py` | A tool result that holds an instruction is withheld (`outcome` `result_withheld`, `error` `PromptAttack`). A question that holds an instruction is refused with HTTP 400. |
 | `test_access.py` | Each cell of the access matrix as one test: the requests of `adjuster`, `intern` and a caller without a token to both gateways, the Runtime and the token endpoint; the read access of the roles `developer`, `gw-operator` and `auditor`; the agent's role in the IAM policy simulator. Each decision of the Runtime role on the project key and the Memory key outside the services it calls through (IAM policy simulator). |
 | `test_hmac_key.py` | The HMAC key is an enabled `HMAC_256` key. Only the tokenizer, and the eraser for `make erase`, performed `GenerateMac` with it (CloudTrail, awaited for up to 15 minutes). |
-| `test_logs.py` | The application logs of both gateways have entries for the run, none with a request or response body and none with a plain value. The agent's log group, the model invocation log and Memory hold no plain value after a question answered by the model, and each holds the token of the run. A national ID that the model writes into a tool call's argument is masked in the spans for a reader without `logs:Unmask`. |
+| `test_logs.py` | The application logs of both gateways have entries for the run, none with a request or response body and none with a plain value. The agent's log group, the model invocation log and Memory hold no plain value after a question answered by the model, and each holds the token of the run. A national ID that the model writes into a tool call's argument is masked in the spans for a reader without `logs:Unmask`. The tokenizer's entry of the claim's result names the user, the claim number and the tokens issued; the restorer's entries name the user and the tokens restored (section 18.3). |
 | `test_alerts.py` | Every alarm of section 8.1 exists and notifies the alerts topic; the rule `pii-token-<env>-key-changes` is enabled and has the topic as its only target; a withheld tool result is counted by the metric `ResultWithheld`. A notification of an alarm and one of a key policy change reach a queue subscribed to the topic for the run (section 8.1). |
 | `test_vault_table.py` | Time to Live of the vault table is enabled on `expiresAt`, the attribute the tokenizer writes. On a table of the test's own with the key of the vault (`pii-token-<env>-vault-writers-test`, deleted afterwards), a writer whose index entry another writer bound first is told so by DynamoDB in the form the store reads and leaves no token; a writer that replaces the token it read succeeds; a token that is taken is refused ([ADR 0004](adr/0004-vault-in-dynamodb-with-hmac-index.md)). |
 | `test_erasure.py` | The eraser role deletes the index entry and the tokens of the example's name; a second erasure of the same value deletes nothing. |
@@ -1065,8 +1066,9 @@ schemas are in `lambdas/tools.py`.
 | 1 | Declare every argument in the tool's `inputSchema` and every field of its result, at any depth, in its `outputSchema`. A tool returns a JSON object. | `lambdas/tools.py` |
 | 2 | Classify every field of the result in exactly one list: `fields` (the value becomes a token of the stated kind, with everything below the field), `freeTextFields` (the text goes through the detector), or `plainFields` (the value holds no personal data and passes unchanged, except that a valid national ID inside it still becomes a token and a run of 11 digits that fails the check digit becomes `{INVALID_NATIONAL_ID}`). | `piitoken/identifiers.json` |
 | 3 | For every argument that must receive a personal value, state the kinds of token that are restored in it in `argumentKinds`. An argument that is not listed receives no restored value. | `piitoken/identifiers.json` |
-| 4 | Run `make test`. The tests fail if a declared field is not classified, if a tool returns a field it does not declare, or if `argumentKinds` names an argument or a kind that does not exist. | |
-| 5 | Deploy (section 6) and call the tool: `make mcp ENV=<env> USER=adjuster TOKEN=exchanged TOOL=<target>___<tool> ARGS='<json>'`. | |
+| 4 | If the result has a field that identifies its record (a claim number, a policy number), add the field to `recordIdFields` with the regular expression of its values, in addition to `plainFields`. The interceptor writes the value of such a field to the access record (section 18.3), so the expression admits the identifier only and no free text. | `piitoken/identifiers.json` |
+| 5 | Run `make test`. The tests fail if a declared field is not classified, if a field of `recordIdFields` is not a plain field or a value of the tools' data does not have its form, if a tool returns a field it does not declare, or if `argumentKinds` names an argument or a kind that does not exist. | |
+| 6 | Deploy (section 6) and call the tool: `make mcp ENV=<env> USER=adjuster TOKEN=exchanged TOOL=<target>___<tool> ARGS='<json>'`. | |
 
 Behaviour that results from an omission:
 
@@ -1074,6 +1076,8 @@ Behaviour that results from an omission:
 | --- | --- |
 | A result field in no list | The interceptor withholds the whole result; the agent receives `{"error": "result_withheld"}`. |
 | A result that is not a JSON object or list | The same. |
+| A value of a `recordIdFields` field that does not have the form of the field | The same: a value of another form is neither passed to the agent nor written to the log. |
+| A record identifier that is not listed in `recordIdFields` | The result passes, and its entry in the access record names no record: the question of who received the record cannot be answered from the log. |
 | An argument outside `inputSchema` | The call is refused before the tool runs; the agent receives `{"error": "invalid_arguments", "allowed": [...]}`. |
 | A token in an argument that does not accept its kind | The call is refused and nothing is read from the vault; the agent receives `{"error": "invalid_arguments", "token_not_accepted": [...]}`. |
 
@@ -1147,8 +1151,10 @@ conditions of docs/threat-model.md, section 7.
 | A session keeps an instruction that reached the model. | A tool result with an instruction the prompt attack check did not detect stays in the context of every later question of that session, for that user. | The controls on tool calls and on the answer apply to every turn (docs/threat-model.md, T9); a new session id starts without the history; the events expire with `MEMORY_EXPIRY_DAYS`. |
 | Two answers of the tools gateway are recognised by their wording. | A call refused by the policy engine is recognised by the words `policy enforcement`, which the AgentCore guide shows in a failed result ([Policy responses](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/use-gateway-with-policy.html#policy-responses)) and which an account returned in a JSON-RPC error with code -32002; both forms are read. Arguments that do not fit a tool's input schema are recognised by the gateway's sentences for a missing field and for a wrong type, which were measured on an account and are not in the guide (`piitoken/tokenizer.py`). After a change of the wording the agent receives a general failure in place of the denial, and an `invalid_arguments` error becomes `tool_failed`; no text of the gateway is passed on in either case, so no value is disclosed. | The policy engine's decision does not depend on the wording: a refused call stays refused. `make verify-client-id` and `make verify-policy-order` read the denial through the interceptor and report an unexpected outcome when it is no longer recognised. |
 | The check of the tools image has dependencies with known vulnerabilities. | `make audit` accepts seven advisories for packages that checkov requires (asteval, ecdsa, orjson): checkov pins the affected version of one, and no release fixes the others. Each is listed with its reason in `audit-exceptions.txt`. | The packages are installed only in checkov's own environment of the tools image and are in no deployed package; `make checkov` runs without network and without AWS credentials on the templates of the repository. `make audit` fails on every advisory not listed. |
-| The record of restored values starts from a token, not from a value. | The restorer's log names the caller and the tokens of every restore (section 18.3). The tokens of a value are found through its index entry, which needs the HMAC key; no role other than the tokenizer and the eraser computes a MAC, and no command prints the tokens of a value. The question "who received the data of this person" is therefore answered from the tokens found in the person's conversations or tool results, not from the value alone. | A command for the data controller that prints the tokens of a value, run by a role with `kms:GenerateMac` and read access to index entries only; not part of the project. |
-| The caller in the record of restored values has not yet been read on an account. | The AgentCore guide shows the request headers in the event of a response interceptor of an MCP target; for the HTTP target of the entry gateway it shows the request without them. Whether `passRequestHeaders` adds them there is established by `make test-env` (`test_logs.py`). In a pull request environment the pipeline can invoke the functions directly with an unsigned token (see above), so a `caller` there is not proof of identity. | Without the headers the entry of an answer has `tokens` and no `caller`; the entries of tool calls name the caller. |
+| The audit record is kept in the log groups of the two interceptor functions. | The entries exist for the retention of the log groups, 30 days by default, and are not in immutable storage: a principal permitted to delete a log stream or a log group, such as the account administrator, removes them. | A limit of the demonstration. A production deployment sets the retention from its audit requirements and copies the entries to storage that its administrators cannot change (section 19). |
+| The audit record is searched by the number of a record, not by a person. | The entry of a tool result names the claim and policy numbers of the result (section 18.3). The question of who received the data of a person is answered through the numbers of the person's records, which the system that owns the records provides. A result of a tool whose record identifier is not listed in `recordIdFields` is logged without a record. | Every tool lists the field that identifies its record (section 15). |
+| The bound of the alarm `restores-unusual` is not measured. | More than 20 tokens restored in one answer was chosen for the tools of the demonstration. An answer that legitimately holds more raises the alarm, and a series of answers that each stay within the bound raises none. | The bound is set from the `replacements` of the environment's own `agent-response` entries. An alarm on the rate of one caller is not part of the project. |
+| The caller in the audit record has not yet been read on an account. | The AgentCore guide shows the request headers in the event of a response interceptor of an MCP target, which covers the entries of tool results; for the HTTP target of the entry gateway it shows the request without them. Whether `passRequestHeaders` adds them there is established by `make test-env` (`test_logs.py`). In a pull request environment the pipeline can invoke the functions directly with an unsigned token (see above), so a `caller` there is not proof of identity. | Without the headers the entry of an answer has `tokens` and no `caller`; the entries of tool calls and of tool results name the caller. |
 | Access to claims is not authorised per record. | Every member of the adjusters' group can retrieve any claim with `get_claim`; the rules decide by group, audience and client, not by the claim. | In production, the tool checks the assignment of the user to the claim, with the user's identity taken from the exchanged token, or a rule of the policy engine reads an attribute of the claim. |
 | A new version of a function receives all requests at once. | CodeDeploy shifts the alias `live` to the new version in one step (`LambdaDeploymentConfig.ALL_AT_ONCE`); a faulty version serves every request until its error alarm triggers the rollback. | With steady traffic, a canary configuration shifts a share of requests first; without traffic a canary measures nothing, which is why it is not used here. |
 | The test users sign in without a second factor, and the user pool has no threat protection. | A stolen password of a test user is enough to sign in, and sign-in attempts are not assessed for risk. Both are deliberate in this project: a second factor at every login slows the checks, and threat protection needs the Plus plan, which is billed per monthly active user with no free tier (0.020 USD per user against 0.015 USD above 10,000 free users on Essentials, Amazon Cognito pricing). | In production, users sign in through the organisation's identity provider, which enforces the second factor; on a pool with its own users, `mfa=REQUIRED` with an authenticator app and the Plus plan with threat protection. |
@@ -1289,34 +1295,63 @@ which also returns every other erased value.
 A question that contains the value after the erasure tokenizes it again and creates a new entry;
 an erasure removes the entries that exist at its time.
 
-### 18.3 Record of restored values
+### 18.3 Audit record
 
-**Purpose:** establish which user received the values of a token, and when.
+**Purpose:** establish which user received a record of a tool, and which user received the
+plain values of its tokens, and when.
 
-The restorer function writes one log entry for each event in which it restored tokens to
-values, in the log group `/aws/lambda/pii-token-<env>-restorer`:
+A value leaves the vault at two points only: the restorer writes it into the answer for the
+user, or into the arguments of a tool call. A token enters a conversation at the tokenizer,
+from a question or from a tool result. The two interceptor functions write one log entry per
+event, and three kinds of entry form the audit record:
+
+| Entry (`direction`) | Log group | Written when | States |
+| --- | --- | --- | --- |
+| `tool-response` | `/aws/lambda/pii-token-<env>-tokenizer` | The result of a tool call was tokenized for the agent. | Access to a record: `caller`, `tool`, `records`, `tokens`. |
+| `agent-response` | `/aws/lambda/pii-token-<env>-restorer` | The tokens of an answer were restored for the user. | A restore: `caller`, `tokens`, `replacements`. |
+| `tool-request` | `/aws/lambda/pii-token-<env>-restorer` | The tokens of the arguments of a tool call were restored for the tool. | A restore: `caller`, `tool`, `tokens`, `replacements`. |
 
 | Field | Content |
 | --- | --- |
-| `direction` | `agent-response`: the answer restored for the user. `tool-request`: the arguments of a tool call restored for the tool. |
 | `caller` | The `sub` claim of the caller's token: the identifier the user pool assigns to a user, a UUID without a name. Absent when the event carried no readable token or the claim is not a UUID. |
-| `tokens` | The tokens of the answer or of the arguments, each once. No value is written. |
-| `requestId` | The request of the function; the time of the entry is the time of the restore. |
+| `tool` | The tool, as `<target>___<tool>`. |
+| `records` | For each field of `recordIdFields` (section 15), the values of the field in the result, each once, for example `{"claimId": ["CLM-1001"]}`. Absent when the result has no such field. A value is written only when it has the form of its field; a result with a value of another form is withheld. |
+| `tokens` | The tokens issued in the result, or restored in the answer or the arguments, each once. No value is written. |
+| `replacements` | The number of values replaced with tokens, or of tokens restored. |
+| `requestId` | The request of the function; the time of the entry is the time of the event. |
+
+The entries are linked by their tokens: the tokens of a `tool-response` entry are those that
+later `agent-response` and `tool-request` entries restore.
+
+**A. Who received a record**
 
 | Step | Action | Executed by | Expected result |
 | --- | --- | --- | --- |
-| 1 | Search the log group for the token: filter pattern `"<token>"` (the token in double quotes) over the period in question. | auditor (`pii-token-<env>-auditor`) | The entries in which the token was restored, each with `caller` and its time. |
-| 2 | Resolve each `caller` to a user of the user pool (`sub` attribute). | account administrator | The user of each entry. |
+| 1 | Search the tokenizer's log group for the number of the record: filter pattern `"<number>"` (the number in double quotes, for example `"CLM-1001"`) over the period in question. | auditor (`pii-token-<env>-auditor`) | The `tool-response` entries of the record, each with `caller`, its time and the tokens issued for the values of the record. |
+| 2 | To establish whether the values were shown in plain form, search the restorer's log group for the `caller` of an entry of step 1, and keep the entries whose `tokens` include a token of that entry. | auditor | The `agent-response` entries in which the user received the values, and the `tool-request` entries in which a tool received them. |
+| 3 | Resolve each `caller` to a user of the user pool (`sub` attribute). | account administrator | The user of each entry. |
+
+**B. Review of restores**
+
+| Step | Action | Executed by | Expected result |
+| --- | --- | --- | --- |
+| 1 | After the alarm `pii-token-<env>-restores-unusual` (section 8.1), or for a periodic review, search the restorer's log group: filter pattern `{ $.direction = "agent-response" && $.replacements > 20 }`, or `{ $.caller = "<sub>" }` for the restores of one user. | auditor | The entries, each with `caller`, its time and the tokens restored. |
+| 2 | Search the tokenizer's log group for a token of an entry: filter pattern `"<token>"`. | auditor | The `tool-response` entry that issued the token, with the record it belongs to. |
+| 3 | Resolve each `caller` to a user of the user pool (`sub` attribute). | account administrator | The user of each entry. |
 
 Step details:
 
 1. The auditor reads the entries unmasked. For other readers the data protection policy of the
-   log group masks part of some identifiers with hyphens (section 16), which can cover part of
-   a `caller` or of a token.
-2. The entries exist for the retention of the log group, `LOG_RETENTION_DAYS_<env>`
-   (section 18.1). A longer period requires a longer retention or an export of the log group.
-3. The record starts from a token. Section 16 states what the project does not provide for
-   starting from a value.
+   log groups masks part of some identifiers with hyphens (section 16), which can cover part
+   of a `caller` or of a token.
+2. A token that no `tool-response` entry of the period names was issued for a value of a
+   question: the user supplied the value.
+3. The entries exist for the retention of the log groups, `LOG_RETENTION_DAYS_<env>`
+   (section 18.1), and are not in immutable storage (section 16).
+4. A search of the audit record is itself recorded: CloudTrail logs the calls
+   `FilterLogEvents`, `GetLogEvents` and `GetQueryResults` with the identity of the reader
+   (CloudWatch Logs User Guide, "Logging CloudWatch Logs API and console operations in AWS
+   CloudTrail").
 
 ## 19. Production deployment
 
@@ -1337,3 +1372,4 @@ adds. Every row refers to the section that describes the provided part or the li
 | Gradual release of a function | CodeDeploy shifts all requests at once and rolls back on the error alarm (section 16). | A canary configuration, once traffic is steady (section 16). |
 | Retention | Settings per environment for the vault, Memory and the log groups, and per account for the model invocation log (section 18.1). | Values from the retention schedule of the organisation. |
 | Erasure of a person's data | `make erase` by the eraser role, and the procedure of section 18.2. | The controller's register of requests; the repetition of erasures after a restore (section 18.2). |
+| An audit record that outlasts its administrators | Log entries that name the user, the record and the tokens of every tool result and of every restore, and an alarm on an answer that restores more than 20 tokens (section 18.3). The entries are in log groups with a retention of 30 days (section 16). | Storage of the entries that the account administrator cannot change, with the retention of the audit requirements; a bound of the alarm set from measured traffic. |

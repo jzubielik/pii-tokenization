@@ -26,7 +26,7 @@ from typing import Any
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from infra.naming import Names
+from infra.naming import AUDITED_FUNCTIONS, Names
 from scripts.auth import TokenError, _post_form
 from scripts.exchange import exchange_form, exchanged_token
 from scripts.flow import QUESTION
@@ -110,6 +110,11 @@ MATRIX: dict[str, dict[str, tuple[bool, str | None]]] = {
         "developer": (False, None), "gw-operator": (True, None),
         "auditor": (True, None), "agent role": (False, None),
     } for kind in ("entry", "tools")},
+    # The audit record (runbook, section 18.3), which its reader searches unmasked.
+    **{f"{function} function log group, unmasked": {
+        "developer": (False, None), "gw-operator": (False, None),
+        "auditor": (True, None), "agent role": (False, None),
+    } for function in AUDITED_FUNCTIONS},
     "vault GetItem": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "vault Scan": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "key GenerateMac": {p: (False, None) for p in (*PEOPLE, "agent role")},
@@ -202,6 +207,7 @@ def role_cells(
     n = Names(env, account, region, "")
     agent_group = agent["AgentLogGroup"]
     gw_groups = {k.lower(): g for k, g in gateway_groups(session.client("logs"), env).items()}
+    function_groups = {f: f"/aws/lambda/{n.resource(f)}" for f in AUDITED_FUNCTIONS}
     table = n.resource("vault")
     memory_id = agent["MemoryId"]
     actors = session.client("bedrock-agentcore").list_actors(memoryId=memory_id)["actorSummaries"]
@@ -220,6 +226,10 @@ def role_cells(
             **{f"{kind} gateway log group": (
                 lambda group=group: logs.filter_log_events(logGroupName=group, limit=1))
                for kind, group in gw_groups.items()},
+            **{f"{function} function log group, unmasked": (
+                lambda group=group: logs.filter_log_events(
+                    logGroupName=group, limit=1, unmask=True))
+               for function, group in function_groups.items()},
             "vault GetItem": lambda: ddb.get_item(
                 TableName=table, Key={"token": {"S": "NATIONAL_ID_0"}}),
             "vault Scan": lambda: ddb.scan(TableName=table, Limit=1),
@@ -241,6 +251,9 @@ def role_cells(
         "agent log group, unmasked": ("logs:Unmask", f"{logs_arn}{agent_group}:*"),
         **{f"{kind} gateway log group": ("logs:FilterLogEvents", f"{logs_arn}{group}:*")
            for kind, group in gw_groups.items()},
+        **{f"{function} function log group, unmasked": (
+            "logs:FilterLogEvents", f"{logs_arn}{group}:*")
+           for function, group in function_groups.items()},
         "vault GetItem": ("dynamodb:GetItem", f"arn:aws:dynamodb:{region}:{account}:table/{table}"),
         "vault Scan": ("dynamodb:Scan", f"arn:aws:dynamodb:{region}:{account}:table/{table}"),
         "key GenerateMac": ("kms:GenerateMac", key_arn),

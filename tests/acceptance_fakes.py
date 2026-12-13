@@ -46,6 +46,13 @@ TOKENIZER_RECORDS = (
     {"direction": "tool-response", "outcome": "result_withheld", "error": "PromptAttack"},
     {"direction": "tool-request", "caller": SUBJECT, "tokens": [TOKEN]},
     {"direction": "agent-response", "caller": SUBJECT, "tokens": [TOKEN]},
+    {
+        "direction": "tool-response",
+        "caller": SUBJECT,
+        "tool": "Claims___get_claim",
+        "records": {"claimId": ["CLM-1001"]},
+        "tokens": [TOKEN],
+    },
 )
 
 MEMORY_KEY = f"arn:aws:kms:us-east-2:{ACCOUNT}:key/memory"

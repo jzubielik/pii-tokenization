@@ -134,6 +134,12 @@ def test_readers(t):
     assert unmask == {"pii-token-test-auditor"}
     assert "bedrock-agentcore:ListEvents" in json.dumps(statements["pii-token-test-developer"])
     assert "regex-probe" not in json.dumps(statements["pii-token-test-gw-operator"])
+    # The audit record, the log groups of the two interceptor functions: the auditor only.
+    for reader in ("gw-operator", "auditor", "developer"):
+        text = json.dumps(statements[f"pii-token-test-{reader}"])
+        for function in ("tokenizer", "restorer"):
+            group = f"log-group:/aws/lambda/pii-token-test-{function}:*"
+            assert (group in text) is (reader == "auditor"), (reader, function)
     # The application logs of both gateways, imported from the Gateway stack.
     for reader, reads in (("gw-operator", True), ("auditor", True), ("developer", False)):
         text = json.dumps(statements[f"pii-token-test-{reader}"])

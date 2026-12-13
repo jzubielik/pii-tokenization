@@ -186,10 +186,14 @@ def test_logs_contain_no_plain_values(handler, vault, caplog):
         handler(request_event(body), CONTEXT)
     assert len(caplog.records) == 2
     assert not [v for v in PLAIN if v in caplog.text]
-    assert json.loads(caplog.records[0].getMessage()) == {
+    logged = json.loads(caplog.records[0].getMessage())
+    assert len(logged.pop("tokens")) == 3
+    assert logged == {
         "requestId": "req-1",
         "direction": "tool-response",
         "replacements": 3,
+        "tool": "Claims___get_claim",
+        "records": {"claimId": ["CLM-1001"]},
     }
 
 
@@ -402,8 +406,8 @@ def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
 
 def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
-    out, _ = tokenizer.tokenize({"claimId": "Call 12025550143"})
-    assert out["claimId"] == "Call {INVALID_NATIONAL_ID}"
+    out, _ = tokenizer.tokenize({"status": "Call 12025550143"})
+    assert out["status"] == "Call {INVALID_NATIONAL_ID}"
     assert guardrail.seen == []
 
 
@@ -572,11 +576,11 @@ def test_a_tokenized_field_covers_everything_below_it(vault, guardrail):
 
 def test_a_number_that_is_an_identifier_is_tokenized_like_its_digits(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
-    out, _ = tokenizer.tokenize({"deductible": 12345678903, "policyId": 500, "claimId": 1.5})
+    out, _ = tokenizer.tokenize({"deductible": 12345678903, "status": 500, "currency": 1.5})
     assert out == {
         "deductible": vault.tokenize("NATIONAL_ID", "12345678903"),
-        "policyId": 500,
-        "claimId": 1.5,
+        "status": 500,
+        "currency": 1.5,
     }
 
 
@@ -589,7 +593,7 @@ def test_a_whole_number_written_as_a_float_is_its_digits(vault, guardrail):
 
 def test_a_number_with_a_fraction_is_no_identifier(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
-    document = {"deductible": 12345678.903, "policyId": 1234.5678901}
+    document = {"deductible": 12345678.903, "amountClaimed": 1234.5678901}
     assert tokenizer.tokenize(document) == (document, 0)
 
 
@@ -616,6 +620,68 @@ def test_structured_content_that_is_no_object_withholds_the_result(vault, guardr
         tokenizer.tokenize_tool_result(answer, set())
 
 
+SUB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+
+def tool_result_record(handler, caplog, name: str, data: dict, sub=SUB) -> tuple[dict, dict]:
+    """The result the agent receives for this data of a tool, and the record logged for it."""
+    event = response_event(call_body(1, name, {}), text_result(json.dumps(data)))
+    event["mcp"]["gatewayRequest"]["headers"] = headers([REQUIRED_GROUP], sub)
+    with caplog.at_level(logging.INFO):
+        result = returned_result(handler(event, CONTEXT))
+    return result, json.loads(caplog.records[0].getMessage())
+
+
+def test_a_tool_result_is_logged_with_its_caller_its_record_and_its_tokens(handler, caplog):
+    claim = {**CLAIM, "policyId": "POL-77"}
+    result, logged = tool_result_record(handler, caplog, "Claims___get_claim", claim)
+    shown = json.loads(result["content"][0]["text"])
+    assert (logged["direction"], logged["caller"]) == ("tool-response", SUB)
+    assert logged["tool"] == "Claims___get_claim"
+    assert logged["records"] == {"claimId": ["CLM-1001"], "policyId": ["POL-77"]}
+    assert {shown["claimantName"], shown["claimantAddress"]} <= set(logged["tokens"])
+    assert not any(value in caplog.text for value in PLAIN)
+
+
+def test_every_record_of_a_list_is_logged_once(handler, caplog):
+    found = {"policies": [
+        {"policyId": "POL-101", "holderName": "Jane Doe"},
+        {"policyId": "POL-102", "holderName": "Jane Doe"},
+        {"policyId": "POL-101", "holderName": "Jane Doe"},
+    ]}  # fmt: skip
+    _, logged = tool_result_record(handler, caplog, "Policies___find_by_national_id", found)
+    assert logged["records"] == {"policyId": ["POL-101", "POL-102"]}
+    assert len(logged["tokens"]) == 1
+
+
+@pytest.mark.parametrize(
+    "claim_id", ["Jane Doe", "CLM-1001 Jane Doe", "clm-1001", "CLM-10011", 1001, ["Jane Doe"]]
+)
+def test_a_record_identifier_of_another_form_withholds_the_result(handler, caplog, claim_id):
+    result, logged = tool_result_record(
+        handler, caplog, "Claims___get_claim", {**CLAIM, "claimId": claim_id}
+    )
+    assert result == WITHHELD_RESULT
+    assert (logged["outcome"], logged["error"]) == ("result_withheld", "ValueError")
+    assert "records" not in logged and "Jane Doe" not in caplog.text
+
+
+def test_a_result_without_a_record_is_logged_without_records(handler, caplog):
+    _, logged = tool_result_record(handler, caplog, "Claims___get_claim", {"error": "not found"})
+    assert logged["caller"] == SUB and "records" not in logged and "tokens" not in logged
+
+
+def test_the_record_fields_are_plain_fields_with_the_form_of_the_tools_data():
+    from lambdas.tools import CLAIMS, POLICIES
+
+    ids = Identifiers.load()
+    assert set(ids.record_ids) <= set(ids.plain_fields)
+    for record in [*CLAIMS.values(), *POLICIES]:
+        for field, form in ids.record_ids.items():
+            if field in record:
+                assert form.fullmatch(record[field]), (field, record[field])
+
+
 def test_a_list_of_objects_and_an_empty_list_pass(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     assert tokenizer.tokenize([{"policyId": "POL-77"}, []]) == ([{"policyId": "POL-77"}, []], 0)
@@ -625,7 +691,7 @@ def test_a_list_of_objects_and_an_empty_list_pass(vault, guardrail):
 def test_a_field_on_no_list_stops_the_tokenizer(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     for document in ({"note": "x"}, {"policies": [{"policyId": "POL-77", "phone": "x"}]},
-                     {"claimId": json.dumps({"note": "x"})}):  # fmt: skip
+                     {"status": json.dumps({"note": "x"})}):  # fmt: skip
         with pytest.raises(ValueError, match="not classified"):
             tokenizer.tokenize(document)
 

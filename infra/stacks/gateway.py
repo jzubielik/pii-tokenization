@@ -296,17 +296,15 @@ class GatewayStack(Stack):
                         pass_request_headers=True
                     ),
                 ),
-                # A response checks no group: the request it answers was checked. The entry
-                # gateway's response restores the answer for the user, and the function names
-                # the caller in its record of the restored tokens, so it reads the headers too.
+                # A response checks no group: the request it answers was checked. Its function
+                # names the caller in its record, of the tokens restored in an answer or of the
+                # records and tokens of a tool result, so it reads the headers too.
                 G.GatewayInterceptorConfigurationProperty(
                     interception_points=["RESPONSE"],
                     interceptor=interceptor(response),
                     input_configuration=G.InterceptorInputConfigurationProperty(
                         pass_request_headers=True
-                    )
-                    if kind == "Entry"
-                    else None,
+                    ),
                 ),
             ],
             policy_engine_configuration=G.GatewayPolicyEngineConfigurationProperty(

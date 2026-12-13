@@ -208,7 +208,7 @@ class VaultStack(Stack):
                 f"{outcome.metric}Filter",
                 log_group=self.log_groups[outcome.function.capitalize()],
                 filter_name=self.n.resource(outcome.alarm),
-                filter_pattern=filter_pattern(outcome.fields),
+                filter_pattern=filter_pattern(outcome),
                 metric_namespace=metric_namespace(self.n),
                 metric_name=outcome.metric,
                 metric_value="1",

@@ -65,6 +65,12 @@ def test_matrix_covers_each_gateway_with_the_token_of_the_other_side():
         assert all(want is False for want, _ in MATRIX[operation].values()), operation
 
 
+def test_matrix_gives_the_audit_record_to_the_auditor_only():
+    for function in ("tokenizer", "restorer"):
+        row = MATRIX[f"{function} function log group, unmasked"]
+        assert {p for p, (want, _) in row.items() if want} == {"auditor"}
+
+
 def test_matrix_covers_the_log_group_of_each_gateway():
     for kind in ("entry", "tools"):
         row = MATRIX[f"{kind} gateway log group"]

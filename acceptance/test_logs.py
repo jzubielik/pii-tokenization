@@ -58,6 +58,24 @@ def test_restorer_records_who_received_the_values_of_which_tokens(
     assert calls and all("caller" in r for r in calls)
 
 
+def test_tokenizer_records_who_received_which_record_under_which_tokens(
+    scripted_run: Asked,
+    tool_result_records: Callable[..., list[dict]],
+    adjuster_subject: str,
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The access record of section 18.3 of the runbook: the result of the claim the scripted
+    question names is logged with the user it was fetched for, the number of the claim and
+    the tokens issued for its values."""
+    results = tool_result_records(
+        scripted_run.start_ms, direction="tool-response", caller=adjuster_subject
+    )
+    claims = [r for r in results if "CLM-1001" in r.get("records", {}).get("claimId", [])]
+    record_property("resultsWithCaller", len(results))
+    record_property("resultsOfTheClaim", len(claims))
+    assert claims and all(r.get("tokens") for r in claims)
+
+
 def test_gateway_logs_hold_no_request_or_response_body(gateway_entries: list[dict]) -> None:
     if not gateway_entries:
         pytest.skip("no entries to read")

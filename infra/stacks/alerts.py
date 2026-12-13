@@ -3,14 +3,15 @@ key, that every alarm of the environment and the rule on changes of its data key
 stack creates no subscription; the owner of the environment subscribes the people who answer.
 
 Interceptor outcomes are counted by metric filters on the categories the interceptor already
-logs (direction, status, error type, outcome), never on a value. CloudWatch filter patterns
-cannot test that a field exists (CloudWatch Logs guide, "Filter pattern syntax": EXISTS is not
-supported), so each outcome is an equality of fields with a fixed value.
+logs (direction, status, error type, outcome) and on its count of replacements, never on a
+value. CloudWatch filter patterns cannot test that a field exists (CloudWatch Logs guide,
+"Filter pattern syntax": EXISTS is not supported), so each outcome is an equality of fields
+with a fixed value, and one of them also a count above a bound.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aws_cdk import ArnFormat, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
@@ -30,7 +31,13 @@ class Outcome:
     fields: dict[str, str | int]
     threshold: int
     reason: str
+    # Numeric fields that must be above a bound for the entry to count.
+    above: dict[str, int] = field(default_factory=dict)
 
+
+# Tokens restored in one answer above which the answer is reported. Chosen for the demo's
+# tools and not measured on traffic (runbook, section 16).
+RESTORES_IN_ONE_ANSWER = 20
 
 OUTCOMES = (
     Outcome(
@@ -90,6 +97,17 @@ OUTCOMES = (
         "An answer held a link, an image, a URL or an HTML tag, which the restorer replaced "
         "with a notice: the model followed an instruction in its data. One occurrence alarms.",
     ),
+    Outcome(
+        "RestoresUnusual",
+        "restores-unusual",
+        "restorer",
+        {"direction": "agent-response"},
+        1,
+        f"One answer restored more than {RESTORES_IN_ONE_ANSWER} tokens to their values: more "
+        "personal data than an answer about one claim holds. The record of the answer names "
+        "the caller and the tokens. One occurrence alarms.",
+        {"replacements": RESTORES_IN_ONE_ANSWER},
+    ),
 )
 
 # Every alarm of the environment, by the component of its name (pii-token-<env>-<component>):
@@ -121,14 +139,15 @@ def alarm_arns(stack: Stack, n: Names) -> list[str]:
     ]
 
 
-def filter_pattern(fields: dict[str, str | int]) -> logs.IFilterPattern:
+def filter_pattern(outcome: Outcome) -> logs.IFilterPattern:
     return logs.FilterPattern.all(
         *(
             logs.FilterPattern.number_value(f"$.{k}", "=", v)
             if isinstance(v, int)
             else logs.FilterPattern.string_value(f"$.{k}", "=", v)
-            for k, v in fields.items()
-        )
+            for k, v in outcome.fields.items()
+        ),
+        *(logs.FilterPattern.number_value(f"$.{k}", ">", v) for k, v in outcome.above.items()),
     )
 
 
