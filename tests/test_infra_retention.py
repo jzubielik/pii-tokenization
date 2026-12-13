@@ -39,12 +39,12 @@ def memory_expiry(ts: dict[str, Template]) -> int:
 
 def test_the_demo_values_are_the_defaults():
     ts = templates()
-    assert log_retentions(ts) == {1}
+    assert log_retentions(ts) == {30}
     assert memory_expiry(ts) == 7
     assert runtime(ts) == {"IdleRuntimeSessionTimeout": 300, "MaxLifetime": 28800}
     assert DEFAULTS == Retention(
         memory_expiry_days=7,
-        log_retention_days=1,
+        log_retention_days=30,
         vault_retention_days=30,
         runtime_idle_seconds=300,
         runtime_max_lifetime_seconds=28800,

@@ -139,7 +139,7 @@ def test_functions(app):
             "AWS::Logs::LogGroup",
             {
                 "LogGroupName": f"/aws/lambda/{name}",
-                "RetentionInDays": 1,
+                "RetentionInDays": 30,
                 # The functions log no values; the mask covers a value that gets in anyway.
                 "DataProtectionPolicy": Match.object_like({"Name": "pii-token"}),
             },

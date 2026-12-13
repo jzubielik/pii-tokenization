@@ -199,7 +199,7 @@ def test_application_logs_of_both_gateways(t):
     groups = resources(t, "AWS::Logs::LogGroup").values()
     assert len(groups) == 2
     for group in groups:
-        assert group["Properties"]["RetentionInDays"] == 1
+        assert group["Properties"]["RetentionInDays"] == 30
         policy = json.dumps(group["Properties"]["DataProtectionPolicy"])
         assert all(json.dumps(r["regex"])[1:-1] in policy for r in cloudwatch_identifiers())
     sources = resources(t, "AWS::Logs::DeliverySource").values()

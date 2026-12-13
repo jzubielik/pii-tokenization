@@ -61,7 +61,7 @@ LOGIN_SUFFIX = "<8-hex-characters>"
 # Optional retention periods; the values below are the defaults, chosen for a demo. Limits and
 # the rule that the vault outlives Memory: infra/retention.py.
 # MEMORY_EXPIRY_DAYS = 7
-# LOG_RETENTION_DAYS = 1
+# LOG_RETENTION_DAYS = 30
 # VAULT_RETENTION_DAYS = 30
 # RUNTIME_IDLE_SECONDS = 300
 # RUNTIME_MAX_LIFETIME_SECONDS = 28800

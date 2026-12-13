@@ -30,7 +30,7 @@ def test_the_stack_has_no_guardrail(template):
 def test_probe_group_masks_the_same_patterns(template):
     [group] = template.find_resources("AWS::Logs::LogGroup").values()
     props = group["Properties"]
-    assert props["RetentionInDays"] == 1
+    assert props["RetentionInDays"] == 30
     assert group["DeletionPolicy"] == "Delete"
     policy = json.dumps(props["DataProtectionPolicy"])
     for rule in cloudwatch_identifiers():

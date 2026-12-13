@@ -25,7 +25,7 @@ class Retention:
     # AWS::BedrockAgentCore::Memory EventExpiryDuration: 3 to 3650 days.
     memory_expiry_days: int = 7
     # CloudWatch Logs: one of LOG_PERIODS, for every log group of the environment.
-    log_retention_days: int = 1
+    log_retention_days: int = 30
     # The vault's entries, from their creation; longer than the reissue window.
     vault_retention_days: int = 30
     # AgentCore Runtime on microVMs: 60 to 28800 seconds, idle not above the lifetime.
