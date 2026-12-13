@@ -2,10 +2,18 @@ import json
 
 import pytest
 
+from infra.config import DEFAULT_MODEL, model
 from infra.stacks.agent import model_statements
 from scripts.model_route import route
 
 MODEL = "amazon.nova-micro-v1:0"
+
+
+def test_the_model_is_the_environments_setting_or_the_default():
+    assert model({"MODEL": "amazon.nova-lite-v1:0"}) == "amazon.nova-lite-v1:0"
+    assert model({"MODEL": ""}) == model({}) == DEFAULT_MODEL == MODEL
+
+
 FM = "arn:aws:bedrock:{}::foundation-model/amazon.nova-micro-v1:0"
 
 

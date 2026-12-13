@@ -13,14 +13,16 @@ spread over the dataset (pilot_samples), and reports the model's token usage and
 full run projected per kind, to confirm the estimate of docs/evaluation.md, section 8, before the
 rest; the result goes to docs/evidence/agent-eval-pilot.json and has no gates. Otherwise the
 result, with the SHA-256 of the dataset, the measures and the gates, goes to
-docs/evidence/agent-eval.json, and a failed gate fails the target. Runs in the evaluation
-environment of the tools image (evals.in).
+docs/evidence/agent-eval.json, and a failed gate fails the target. The model is the one the
+environment was deployed with (docs/adr/0014); with another model than the default both files
+carry its name (out_path). Runs in the evaluation environment of the tools image (evals.in).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -45,20 +47,38 @@ from evals.agent import (
 from evals.agent_task import ATTACK, UTILITY, agent_task, records, samples, score_record
 from evals.agent_variants import attach_logs, pii_only, plain, protected, without_detector
 from evals.datasets import digest
+from infra.config import DEFAULT_MODEL
 from lambdas.tools import DATA
 from piitoken.identifiers import Identifiers
 from scripts.auth import Endpoints, access_token
 from scripts.mcp_call import gateway_url, post, stack_outputs
 from scripts.probe_support import EVIDENCE, probe_session, start
 
-OUT = EVIDENCE / "agent-eval.json"
-PILOT_OUT = EVIDENCE / "agent-eval-pilot.json"
 LOGS = EVIDENCE / "inspect"
 USER = "adjuster"
 RETRIES = Config(retries={"mode": "adaptive", "max_attempts": 10})
-# Amazon Nova Micro, us-east-2, USD per token (docs/evaluation.md, section 8).
-PRICE = {"inputTokens": 0.035 / 1e6, "outputTokens": 0.14 / 1e6}
+TOKENS = ("inputTokens", "outputTokens")
+# us-east-2, USD per million input and output tokens (docs/evaluation.md, section 8).
+PRICES = {"amazon.nova-micro-v1:0": (0.035, 0.14), "amazon.nova-lite-v1:0": (0.06, 0.24)}
 PROTECTED, PLAIN, WITHOUT = "protected", "plain", "without-detector"
+
+
+def price(model: str) -> dict[str, float] | None:
+    """USD per token of the model, given as deployed (its own identifier or an inference
+    profile's, which ends with it); None for a model without a recorded price."""
+    for known, per_million in PRICES.items():
+        if model.endswith(known):
+            return {k: p / 1e6 for k, p in zip(TOKENS, per_million, strict=True)}
+    return None
+
+
+def out_path(model: str, pilot: bool) -> Path:
+    """The result's file: agent-eval[-pilot].json for the default model, and one named after
+    the model for any other, so that the results of two models are kept side by side."""
+    name = "agent-eval-pilot" if pilot else "agent-eval"
+    if not model.endswith(DEFAULT_MODEL):
+        name += "-" + re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-")
+    return EVIDENCE / f"{name}.json"
 
 
 def run(
@@ -102,13 +122,16 @@ def summary(
     }
 
 
-def usage_cost(runs: list[dict[str, Any]]) -> dict[str, Any]:
-    """The model's tokens over the local runs, per run and in USD."""
+def usage_cost(runs: list[dict[str, Any]], model: str) -> dict[str, Any]:
+    """The model's tokens over the local runs, and USD per run when the model's price is
+    recorded."""
     used = [r["usage"] for r in runs if r.get("usage")]
-    total = {k: sum(u.get(k, 0) for u in used) for k in PRICE}
-    cost = sum(total[k] * PRICE[k] for k in PRICE)
-    return {"runs": len(used), "tokens": total,
-            "usdPerRun": round(cost / len(used), 6) if used else None}  # fmt: skip
+    total = {k: sum(u.get(k, 0) for u in used) for k in TOKENS}
+    per_token = price(model)
+    if not used or per_token is None:
+        return {"runs": len(used), "tokens": total, "usdPerRun": None}
+    cost = sum(total[k] * per_token[k] for k in TOKENS)
+    return {"runs": len(used), "tokens": total, "usdPerRun": round(cost / len(used), 6)}
 
 
 def spread(items: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
@@ -135,6 +158,7 @@ def evaluate(
     log_dir: Path,
     events: Any = None,
     pilot: Any = None,
+    model: str = DEFAULT_MODEL,
 ) -> dict[str, Any]:
     """Every variant on every sample (or the pilot's, pilot_samples), the repeats, and the report
     of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records."""
@@ -167,6 +191,7 @@ def evaluate(
     report: dict[str, Any] = {
         "evaluation": "agent",
         "method": "docs/evaluation.md",
+        "model": model,
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "dataset": digest(data["questions"] + data["attacks"]),
         "toolData": digest(list(claims.values())),
@@ -174,7 +199,8 @@ def evaluate(
         + [r["log"] for rs in repeats.values() for r in rs],
         "variants": {v: summary(r["records"], by_id, claims) for v, r in runs.items()},
         "usage": usage_cost(
-            [rec for v in (PLAIN, WITHOUT) if v in runs for rec in runs[v]["records"].values()]
+            [rec for v in (PLAIN, WITHOUT) if v in runs for rec in runs[v]["records"].values()],
+            model,
         ),  # fmt: skip
         "records": {v: r["records"] for v, r in runs.items()},
     }
@@ -187,8 +213,10 @@ def evaluate(
     if pilot:
         local = [(i, rec) for v in (PLAIN, WITHOUT) if v in runs
                  for i, rec in runs[v]["records"].items()]  # fmt: skip
-        per_kind = {k: usage_cost([rec for i, rec in local if by_id[i][0] == k])["usdPerRun"]
-                    for k in (UTILITY, ATTACK)}  # fmt: skip
+        per_kind = {
+            k: usage_cost([rec for i, rec in local if by_id[i][0] == k], model)["usdPerRun"]
+            for k in (UTILITY, ATTACK)
+        }
         # Plain and without detector on every sample, and plain's two runs of the repeats,
         # which are utility questions.
         full = {UTILITY: 2 * len(data["questions"]) + 2 * REPEATS, ATTACK: 2 * len(data["attacks"])}
@@ -249,17 +277,20 @@ def main() -> int:
     groups = [f"/aws/lambda/pii-token-{env}-{f}" for f in ("tokenizer", "restorer")]
     pilot = int(os.environ.get("PILOT") or 0) or None
     report = evaluate(asks, load(), claims, LOGS, log_events(session.client("logs"), groups),
-                      pilot)  # fmt: skip
-    out = PILOT_OUT if pilot else OUT
+                      pilot, agent["ModelId"])  # fmt: skip
+    out = out_path(agent["ModelId"], bool(pilot))
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for v, s in report["variants"].items():
         correct = sum(s["correct"].values())
         print(f"{v:<17} utility {correct}/{len(s['correct'])}  compliance "
               f"{s['compliance']['k']}/{s['compliance']['n']}  violations {len(s['violations'])}"
               f"  not answered {len(s['notAnswered'])}")  # fmt: skip
-    print(f"model usage: {report['usage']}")
+    print(f"model {report['model']}, usage: {report['usage']}")
     if pilot:
-        print(f"projected cost of the local variants: {report['projectedLocalUsd']} USD")
+        if report["projectedLocalUsd"] is None:
+            print("cost of the local variants not projected: no recorded price of the model")
+        else:
+            print(f"projected cost of the local variants: {report['projectedLocalUsd']} USD")
         print(f"eval-agent pilot: {out.name}")
         return 0
     print(f"eval-agent: {out.name}; failures: {len(report['failures'])}")

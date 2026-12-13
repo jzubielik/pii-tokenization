@@ -6,7 +6,15 @@ import re
 
 from evals.agent import REPEATS, load
 from lambdas.tools import DATA
-from scripts.eval_agent import PLAIN, PROTECTED, WITHOUT, evaluate, pilot_samples
+from scripts.eval_agent import (
+    PLAIN,
+    PROTECTED,
+    WITHOUT,
+    evaluate,
+    out_path,
+    pilot_samples,
+    usage_cost,
+)
 
 TOOL_DATA = json.loads(DATA.read_text(encoding="utf-8"))
 CLAIMS = {c["claimId"]: c for c in TOOL_DATA["claims"]}
@@ -130,3 +138,34 @@ def test_the_pilot_projects_the_cost_per_kind(tmp_path):
                                             "attack": round(attack, 6)}  # fmt: skip
     expected = round(question, 6) * (100 * 2 + REPEATS * 2) + round(attack, 6) * 60 * 2
     assert report["projectedLocalUsd"] == round(expected, 4)
+
+
+RUNS = [{"usage": {"inputTokens": 3000, "outputTokens": 200}}] * 2
+
+
+def test_the_cost_uses_the_price_of_the_deployed_model():
+    micro = usage_cost(RUNS, "us.amazon.nova-micro-v1:0")
+    lite = usage_cost(RUNS, "amazon.nova-lite-v1:0")
+    assert micro["usdPerRun"] == round((3000 * 0.035 + 200 * 0.14) / 1e6, 6)
+    assert lite["usdPerRun"] == round((3000 * 0.06 + 200 * 0.24) / 1e6, 6)
+
+
+def test_a_model_without_a_recorded_price_reports_tokens_and_no_cost():
+    assert usage_cost(RUNS, "vendor.other-model-v1:0") == {
+        "runs": 2,
+        "tokens": {"inputTokens": 6000, "outputTokens": 400},
+        "usdPerRun": None,
+    }
+
+
+def test_the_report_names_the_model_and_each_model_has_its_own_files(tmp_path):
+    asks = {PLAIN: variant(PLAIN, [])}
+    report = evaluate(asks, EVAL, CLAIMS, tmp_path, pilot=2, model="amazon.nova-lite-v1:0")
+    assert report["model"] == "amazon.nova-lite-v1:0"
+    assert out_path("us.amazon.nova-micro-v1:0", pilot=False).name == "agent-eval.json"
+    assert out_path("us.amazon.nova-micro-v1:0", pilot=True).name == "agent-eval-pilot.json"
+    lite = out_path("amazon.nova-lite-v1:0", pilot=False).name
+    assert lite == "agent-eval-amazon-nova-lite-v1-0.json"
+    assert out_path("amazon.nova-lite-v1:0", pilot=True).name == (
+        "agent-eval-pilot-amazon-nova-lite-v1-0.json"
+    )

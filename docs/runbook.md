@@ -132,6 +132,7 @@ hyphens, starting with a letter, maximum 15 characters):
 | `LOG_RETENTION_DAYS` | Optional. Retention of every log group of the environment in days, one of the periods CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90 and longer); default 1. |
 | `VAULT_RETENTION_DAYS` | Optional. Days a vault entry is kept from its creation; default 30. Must exceed the Memory retention plus the runtime lifetime, so that a token outlives every Memory event that can hold it. |
 | `SCRIPTED_MODEL` | Optional. `1` deploys the environment with the scripted model, which answers the example question without a model invocation; required by `make run ... MODE=scripted` and by the acceptance tests (section 8.5). Default: off; a request for the scripted model is then refused with HTTP 400, and a request without `mode` is always answered by the model. |
+| `MODEL` | Optional. The identifier of the Amazon Bedrock foundation model the agent calls; default `amazon.nova-micro-v1:0`. `make deploy` finds how the model is reached from the Region and stops when it is neither available in the Region nor through a geographic inference profile. A change of model is followed by the evaluation of the agent (section 8.3, [ADR 0014](adr/0014-the-agents-model-is-a-setting-admitted-by-the-evaluation.md)). |
 | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` | Optional. The Runtime's idle timeout and maximum instance lifetime in seconds, 60–28800, the idle timeout not above the lifetime; defaults 300 and 28800. |
 
 All the defaults are the values of a demo. `make deploy` refuses a value outside its limits
@@ -608,6 +609,23 @@ answered and the flip rate; the utility comparison; the model's token usage of t
 variants; `passed` and `failures`; and the record of every run. The Inspect AI logs are in
 `docs/evidence/inspect/`. The files hold the synthetic questions, the sample tool data and the
 answers to them.
+
+**Changing the model**
+([ADR 0014](adr/0014-the-agents-model-is-a-setting-admitted-by-the-evaluation.md)):
+
+1. Set `MODEL` in the environment's table of `local.toml` (section 3.2).
+2. Run `make deploy ENV=<env> STACK=Agent`. The Runtime and the probe role receive the new
+   model and the permissions for it.
+3. Run `make eval-agent ENV=<env> PILOT=20`, then `make eval-agent ENV=<env>`. The evaluation
+   uses the deployed model in all three variants, and its gates decide whether the model is
+   kept.
+
+The report names the model (`model`). For the default model the files are
+`agent-eval.json` and `agent-eval-pilot.json`; for another model the identifier is added to
+the name, for example `agent-eval-amazon-nova-lite-v1-0.json`, so the results of two models
+are kept side by side. The cost of the local variants is reported for the models whose price
+`scripts/eval_agent.py` records (Amazon Nova Micro and Amazon Nova Lite); for another model
+the tokens are reported without a cost.
 
 ### 8.4 Probes
 

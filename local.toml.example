@@ -68,3 +68,5 @@ LOGIN_SUFFIX = "<8-hex-characters>"
 # The scripted model answers the example question without a model call. An environment accepts
 # a request for it (make run MODE=scripted, the acceptance tests) only when deployed with 1.
 # SCRIPTED_MODEL = 1
+# The Bedrock model the agent calls (docs/adr/0014); the value below is the default.
+# MODEL = "amazon.nova-micro-v1:0"

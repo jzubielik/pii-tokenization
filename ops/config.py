@@ -47,8 +47,9 @@ RETENTION_VARS = (
     "RUNTIME_MAX_LIFETIME_SECONDS",
 )
 # SCRIPTED_MODEL = 1 deploys the environment with the scripted model, which answers without a
-# model call; without it a request for that mode is refused.
-ENV_VARS = ("ACCOUNT", "LOGIN_SUFFIX", *RETENTION_VARS, "SCRIPTED_MODEL")
+# model call; without it a request for that mode is refused. MODEL is the Bedrock model the
+# agent calls; without it the default of infra/config.py.
+ENV_VARS = ("ACCOUNT", "LOGIN_SUFFIX", *RETENTION_VARS, "SCRIPTED_MODEL", "MODEL")
 # Variables a shell environment commonly sets for other tools: they must never pick the target
 # account, so make reports them (by name only) and the guards refuse them.
 GUARDED_SHELL_VARS = ("ENV", "ACCOUNT", "PROFILE")

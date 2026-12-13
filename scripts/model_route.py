@@ -12,12 +12,13 @@ and the model in every destination Region with the condition bedrock:InferencePr
 """
 
 import json
+import os
 import sys
 from typing import Any
 
 import boto3
 
-from infra.config import MODEL
+from infra.config import model
 
 
 def in_region(bedrock: Any, model: str) -> dict[str, Any] | None:
@@ -56,5 +57,5 @@ def route(bedrock: Any, model: str) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(route(boto3.client("bedrock"), MODEL)))
+    print(json.dumps(route(boto3.client("bedrock"), model(os.environ))))
     sys.exit(0)

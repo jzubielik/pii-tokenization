@@ -41,7 +41,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	$(if $(strip $(2)),mkdir -p $(2) && )$(if $(strip $(3)),mkdir -m 700 -p $(3) && )\
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
-.PHONY: image lock check secrets lint types testtest-evals eval-detector eval-agent flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
+.PHONY: image lock check secrets lint types test test-evals eval-detector eval-agent flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:

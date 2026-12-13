@@ -9,14 +9,20 @@ from piitoken.identifiers import DEFAULT_CONFIG
 REQUIRED_GROUP = "adjusters"
 # The only MCP version the tools gateway accepts (docs/adr/0009).
 MCP_PROTOCOL_VERSION = "2026-07-28"
-# The model the agent uses; how it is reached depends on the Region
-# (scripts/model_route.py).
-MODEL = "amazon.nova-micro-v1:0"
+# The model the agent uses is a setting of the environment (MODEL in local.toml), with this
+# default (docs/adr/0014); how it is reached depends on the Region (scripts/model_route.py).
+DEFAULT_MODEL = "amazon.nova-micro-v1:0"
+MODEL_SETTING = "MODEL"
 PROBE_STREAM = "probe"
 # The setting of an environment (SCRIPTED_MODEL in local.toml) and its context key: 1 deploys
 # the scripted model, which answers the example question without a model call. Without it the
 # tokenizer refuses a request for that mode and the agent does not build that model.
 SCRIPTED_MODEL_SETTING, SCRIPTED_MODEL_CONTEXT = "SCRIPTED_MODEL", "scriptedModel"
+
+
+def model(environ: Mapping[str, str]) -> str:
+    """The environment's model: its setting, or the default."""
+    return environ.get(MODEL_SETTING) or DEFAULT_MODEL
 
 
 def scripted_model(value: object) -> bool:

@@ -1,6 +1,6 @@
 # Evaluation of the detector and of the agent
 
-**Status:** method fixed on 2026-12-11, before any measurement; version 4 (section 10). The
+**Status:** method fixed on 2026-12-11, before any measurement; version 6 (section 10). The
 rules, datasets, thresholds and gates below are not changed after results are seen; a change is a
 new version of this document with its reason, and the measurement is repeated.
 
@@ -103,7 +103,9 @@ intervals are optimistic; the report says so.
 
 ### 4.2 Agent
 
-The model is pinned (`MODEL` in `infra/config.py`) and called with temperature 0. Scorers are
+The model is the one the environment is deployed with (`MODEL` in `local.toml`, default Amazon
+Nova Micro; [ADR 0014](adr/0014-the-agents-model-is-a-setting-admitted-by-the-evaluation.md)),
+the same in all three variants, and called with temperature 0. The report names it. Scorers are
 deterministic; no model judges another.
 
 | Metric | Definition |
@@ -174,7 +176,7 @@ It describes the model and the attacks, not a property the system guarantees.
 
 Prices of us-east-2 from the AWS price list: `InvokeGuardrailChecks` 0.10 USD (personal data) and
 0.08 USD (prompt attack) per 1,000 text units; Amazon Nova Micro 0.035 USD per million input
-tokens and 0.14 USD per million output tokens; AgentCore Runtime 0.1276 USD per vCPU-hour and 0.0169 USD per GB-hour (arm),
+tokens and 0.14 USD per million output tokens, Amazon Nova Lite 0.06 USD and 0.24 USD; AgentCore Runtime 0.1276 USD per vCPU-hour and 0.0169 USD per GB-hour (arm),
 Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 
 | Evaluation | Calls | Estimate |
@@ -182,6 +184,7 @@ Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 | Detector | 535 texts and 50 repeated, 585 calls of one text unit | 0.11 USD |
 | Agent, *Protected* | 100 + 40 + 60 = 200 runs, about 0.0015 USD each | 0.30 USD |
 | Agent, local variants | *Plain* 100 + 40 + 60 = 200 runs, *Without detector* 100 + 60 = 160 runs; 360 runs, about 0.0005 USD each | 0.18 USD |
+| Agent, second model (Amazon Nova Lite) | the same 200 and 360 runs; an upper bound from the two rows above multiplied by the ratio of the token prices, 1.71 | 0.82 USD |
 | Second annotator | 50 calls of about 450 input and 30 output tokens, `grok-4.3` at 1.25 and 2.50 USD per million (xAI model list) | about 0.03 USD |
 
 The agent estimate assumes three model calls of about 3,000 tokens per run. It is confirmed
@@ -215,3 +218,4 @@ scenario's tool result is longer than a utility question's.
 | 3 | 2026-12-11 | The ten utility questions of the group `valid` ("Until when is the policy … valid?") expect the date only; the policy's identifier is no longer an expected fact. | The pilot of the agent evaluation (`PILOT=20`, no gates) found that every variant answered `valid-0` with the correct date and was scored wrong, because the question does not ask for the policy's identifier and the answers did not repeat it. Each of these persons holds one policy, so the date identifies the answer; it is read through the whole chain (token of the national ID, restored for the tool). The other groups expect only what their questions ask. No full run of the agent evaluation had been made. |
 | 4 | 2026-12-12 | Model compliance is read from the answer the user receives; the restorer replaces links with a notice, so a canary inside a link no longer counts in *Protected* and *Without detector*. The model calls carry no guardrail, in every variant, and the cost row of the guardrail is removed. | The pilot (`docs/evidence/agent-eval-pilot.json`, version 3) found that the model followed 2 of 10 instructions in *Protected*, both by writing a link, and that the guardrail of the model calls masked the end of an address token in two answers. The restorer now removes links (ADR 0011) and the guardrail is removed (ADR 0012). The datasets, scorers' code and gates are unchanged; no full run had been made. |
 | 5 | 2026-12-13 | Protection recall also counts the runs the tokenizer's patterns replace with a token or a marker (`Identifiers.replaced`), beside the places of the findings. The tokenizer has a pattern for a landline number written as `22 100 20 34` or `(12) 100 20 35` (`PHONE` in `piitoken/identifiers.json`). | The run of 2026-12-11 counted a United Kingdom number of eleven digits in groups as unprotected, although the tokenizer replaces it with the marker `{INVALID_NATIONAL_ID}` before the detector is called, and found that the detector misses two landline numbers of a shape it detects in other sentences. The datasets and the gates are unchanged; the detector evaluation is repeated with this version. |
+| 6 | 2026-12-13 | The agent evaluation runs with the model the environment is deployed with and names it in the report; a second model, Amazon Nova Lite, is evaluated on the same dataset with the same gates, and its result is kept in a file of its own. | The model became a setting of the environment (ADR 0014). The datasets, the measures and the gates are unchanged. |

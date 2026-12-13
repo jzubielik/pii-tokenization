@@ -31,7 +31,7 @@ import boto3
 from botocore.exceptions import ClientError, WaiterError
 
 from infra.bootstrap_template import role_principals
-from infra.config import MODEL, READER_PRINCIPALS, scripted_model_context
+from infra.config import READER_PRINCIPALS, model, scripted_model_context
 from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, Names, names
 from infra.retention import retention_context
 from scripts.model_route import route
@@ -175,7 +175,7 @@ def reader_context(account: str) -> list[str]:
 
 def synth(session: Any, n: Any, out: str, variant: str | None = None) -> None:
     """The CDK app synthesized into out with the model route found in the Region."""
-    model_route = route(session.client("bedrock"), MODEL)
+    model_route = route(session.client("bedrock"), model(os.environ))
     print(f"--- model route: {model_route['modelId']}")
     extra = reader_context(n.account) + (["-c", f"policyVariant={variant}"] if variant else [])
     extra += retention_context(os.environ)
