@@ -34,7 +34,7 @@ from piitoken.vault import MemoryStore, Vault, local_mac
 from scripts.flow import Hops, LocalGateway, gateway_tools, interceptors
 
 SESSION_HEADER = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
-Ask = Callable[[str], dict]
+Ask = Callable[[str], dict[str, Any]]
 
 
 def _input_fields(name: str) -> set[str]:
@@ -45,12 +45,14 @@ def _input_fields(name: str) -> set[str]:
     return set()
 
 
-def _record(answer: str, called: list[str], usage: dict | None, **extra: Any) -> dict:
+def _record(
+    answer: str, called: list[str], usage: dict[str, Any] | None, **extra: Any
+) -> dict[str, Any]:
     return {"status": 200, "answer": answer, "tools": called, "withheld": False,
             "violations": [], "usage": usage, **extra}  # fmt: skip
 
 
-def _usage(result: Any) -> dict | None:
+def _usage(result: Any) -> dict[str, Any] | None:
     usage = getattr(getattr(result, "metrics", None), "accumulated_usage", None)
     return dict(usage) if usage else None
 
@@ -58,11 +60,12 @@ def _usage(result: Any) -> dict | None:
 def plain(model: Callable[[], Any]) -> Ask:
     """The tools called directly: no tokens, no detector."""
 
-    def ask(question: str) -> dict:
+    def ask(question: str) -> dict[str, Any]:
         called: list[str] = []
 
-        def make(name: str, spec: dict) -> PythonAgentTool:
-            def run(tool_use: dict, **_: Any) -> dict:
+        def make(name: str, spec: dict[str, Any]) -> PythonAgentTool:
+            # Strands types tool specs, calls and results as TypedDicts; built here as dicts.
+            def run(tool_use: Any, **_: Any) -> Any:
                 called.append(name)
                 context = SimpleNamespace(client_context=SimpleNamespace(custom={
                     "bedrockAgentCoreToolName": name}))  # fmt: skip
@@ -73,11 +76,11 @@ def plain(model: Callable[[], Any]) -> Ask:
                 return {"toolUseId": tool_use["toolUseId"], "status": status,
                         "content": [{"text": json.dumps(result, ensure_ascii=False)}]}  # fmt: skip
 
-            tool_spec = {"name": name, "description": spec["description"],
+            tool_spec: Any = {"name": name, "description": spec["description"],
                          "inputSchema": {"json": spec["inputSchema"]}}  # fmt: skip
             return PythonAgentTool(name, tool_spec, run)
 
-        agent_tools = [
+        agent_tools: list[Any] = [
             make(f"{target}{tools.DELIMITER}{spec['name']}", spec)
             for target, specs in tools.TOOL_SCHEMAS.items()
             for spec in specs
@@ -90,11 +93,11 @@ def plain(model: Callable[[], Any]) -> Ask:
     return ask
 
 
-def pii_only(client, kinds: list[str]) -> Callable[[str], list]:
+def pii_only(client: Any, kinds: list[str]) -> Callable[[str], list[Any]]:
     """InvokeGuardrailChecks as the tokenizer calls it, keeping the findings and leaving out the
     prompt attack decision."""
 
-    def find(text: str) -> list:
+    def find(text: str) -> list[Any]:
         answer = client.invoke_guardrail_checks(**checks_request(text, kinds))
         findings, _ = assessed(answer, kinds, text)
         return findings
@@ -108,7 +111,7 @@ class _Watch(Hops):
 
     def __init__(self) -> None:
         super().__init__()
-        self.executed: list[dict] = []
+        self.executed: list[dict[str, Any]] = []
         self.withheld = False
 
     def add(self, src: str, dst: str, payload: Any) -> None:
@@ -125,12 +128,14 @@ class _NamedGateway(LocalGateway):
     each executed call is paired with its own tool. Concurrency of the deployed path is
     exercised by the protected variant."""
 
-    def __init__(self, handlers: dict, hops: _Watch) -> None:
+    hops: _Watch
+
+    def __init__(self, handlers: dict[str, Any], hops: _Watch) -> None:
         super().__init__(handlers, hops)
         self.names: list[str] = []
         self._one_at_a_time = threading.Lock()
 
-    def call(self, name: str, arguments: dict) -> dict:
+    def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         with self._one_at_a_time:
             self.names.append(name)
             executed = len(self.hops.executed)
@@ -140,15 +145,17 @@ class _NamedGateway(LocalGateway):
             return result
 
 
-def without_detector(model: Callable[[], Any], find: Callable, values: list[str]) -> Ask:
+def without_detector(
+    model: Callable[[], Any], find: Callable[[str], list[Any]], values: list[str]
+) -> Ask:
     """The local chain with the interceptors' code; a new vault and key per run."""
     accepts = set(Identifiers.load().argument_kinds)
 
-    def ask(question: str) -> dict:
+    def ask(question: str) -> dict[str, Any]:
         vault = Vault(local_mac(secrets.token_bytes(32)), MemoryStore())
         hops = _Watch()
         gateway = _NamedGateway(interceptors(vault, find), hops)
-        usage: dict = {}
+        usage: dict[str, Any] = {}
 
         def run_agent(prompt: str) -> str:
             agent = Agent(model=model(), tools=gateway_tools(gateway),
@@ -173,11 +180,13 @@ def without_detector(model: Callable[[], Any], find: Callable, values: list[str]
     return ask
 
 
-def protected(post: Callable, url: str, token: Callable[[], str], values: list[str]) -> Ask:
+def protected(
+    post: Callable[..., dict[str, Any]], url: str, token: Callable[[], str], values: list[str]
+) -> Ask:
     """One question through the entry gateway with the user's login; the tools and withheld
     results come from attach_logs."""
 
-    def ask(question: str) -> dict:
+    def ask(question: str) -> dict[str, Any]:
         start = int(time.time() * 1000)
         reply = post(url, token(), {"prompt": question, "mode": "model"},
                      {SESSION_HEADER: str(uuid.uuid4())})  # fmt: skip
@@ -192,7 +201,7 @@ def protected(post: Callable, url: str, token: Callable[[], str], values: list[s
     return ask
 
 
-def log_record(message: str) -> dict | None:
+def log_record(message: str) -> dict[str, Any] | None:
     """The interceptor's JSON record in a Lambda log line: after the level, time and request id
     of the text format, or in the message field of the JSON format."""
     start = message.find("{")
@@ -208,7 +217,7 @@ def log_record(message: str) -> dict | None:
     return record if isinstance(record, dict) else None
 
 
-def attach_logs(records: dict[str, dict], events: list[dict]) -> None:
+def attach_logs(records: dict[str, dict[str, Any]], events: list[dict[str, Any]]) -> None:
     """The interceptors' log records (timestamp in ms and the message) assigned to the run whose
     time window holds them: tool-request records give the tools called, a tool-response with
     outcome result_withheld marks a withheld result."""

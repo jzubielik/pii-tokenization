@@ -97,12 +97,14 @@ def run_pipe(argv: list[str], log: Log) -> int:
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     }
     selector = selectors.DefaultSelector()
-    selector.register(child.stdout, selectors.EVENT_READ, False)
-    selector.register(child.stderr, selectors.EVENT_READ, True)
+    for pipe, is_stderr in ((child.stdout, False), (child.stderr, True)):
+        if pipe is None:
+            raise RuntimeError("the child was started without a pipe")
+        selector.register(pipe.fileno(), selectors.EVENT_READ, is_stderr)
     try:
         while selector.get_map():
             for key, _ in selector.select():
-                data = os.read(key.fileobj.fileno(), 65536)
+                data = os.read(key.fd, 65536)
                 if not data:
                     selector.unregister(key.fileobj)
                     continue

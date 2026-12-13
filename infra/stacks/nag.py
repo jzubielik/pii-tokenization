@@ -3,6 +3,8 @@ A wildcard is acknowledged by its exact finding ID, so a new wildcard still fail
 
 from __future__ import annotations
 
+from typing import Any
+
 from aws_cdk import Acknowledgment, Stack, Validations
 from constructs import IConstruct
 
@@ -16,7 +18,7 @@ def nag_text(scope: IConstruct, value: str) -> str:
     """A value as cdk-nag prints it in a finding ID: a Ref as <LogicalId>, a GetAtt as
     <LogicalId.Attribute>, an import by its export name."""
 
-    def render(part) -> str:
+    def render(part: Any) -> str:
         if isinstance(part, str):
             return part
         if "Ref" in part:
@@ -25,7 +27,7 @@ def nag_text(scope: IConstruct, value: str) -> str:
             return "<" + ".".join(part["Fn::GetAtt"]) + ">"
         if "Fn::Join" in part:
             separator, parts = part["Fn::Join"]
-            return separator.join(render(p) for p in parts)
+            return str(separator).join(render(p) for p in parts)
         if "Fn::ImportValue" in part:
             return render(part["Fn::ImportValue"])
         raise ValueError(f"cannot render {part}")

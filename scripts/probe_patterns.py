@@ -20,6 +20,8 @@ import secrets
 import string
 import sys
 import time
+from functools import partial
+from typing import Any
 
 from botocore.exceptions import ClientError
 
@@ -61,7 +63,7 @@ def python_matches(text: str) -> list[str]:
     return [m.group(0) for m in pattern.regex.finditer(text)]
 
 
-def make_guardrail(bedrock, name: str, patterns: dict[str, str]) -> str:
+def make_guardrail(bedrock: Any, name: str, patterns: dict[str, str]) -> str:
     out = bedrock.create_guardrail(
         name=name,
         blockedInputMessaging="blocked",
@@ -83,7 +85,7 @@ def make_guardrail(bedrock, name: str, patterns: dict[str, str]) -> str:
             ]
         },
     )
-    gid = out["guardrailId"]
+    gid = str(out["guardrailId"])
     for _ in range(30):
         if bedrock.get_guardrail(guardrailIdentifier=gid)["status"] == "READY":
             return gid
@@ -91,7 +93,7 @@ def make_guardrail(bedrock, name: str, patterns: dict[str, str]) -> str:
     raise SystemExit(f"guardrail {gid} not READY")
 
 
-def guardrail_matches(runtime, gid: str, text: str) -> tuple[list[str], str]:
+def guardrail_matches(runtime: Any, gid: str, text: str) -> tuple[list[str], str]:
     out = runtime.apply_guardrail(
         guardrailIdentifier=gid,
         guardrailVersion="DRAFT",
@@ -122,7 +124,7 @@ def protection_policy(patterns: dict[str, str]) -> str:
     })  # fmt: skip
 
 
-def masked_events(logs, group: str, samples: list[dict]) -> dict[str, str]:
+def masked_events(logs: Any, group: str, samples: list[dict[str, Any]]) -> dict[str, str]:
     nonce = "".join(secrets.choice(string.ascii_lowercase) for _ in range(12))
     logs.create_log_stream(logGroupName=group, logStreamName="probe")
     now = int(time.time() * 1000)
@@ -146,7 +148,7 @@ def masked_events(logs, group: str, samples: list[dict]) -> dict[str, str]:
         time.sleep(5)
 
 
-def mask_verdict(text: str, masked: str) -> dict:
+def mask_verdict(text: str, masked: str) -> dict[str, Any]:
     if len(masked) != len(text):
         return {"verdict": "length changed", "masked": masked}
     stars = {i for m in STARS.finditer(masked) for i in range(*m.span())}
@@ -173,7 +175,7 @@ def main() -> int:
     samples = json.loads(SAMPLES.read_text()) + EXTRA
 
     gids: dict[str, str] = {}
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     guardrail_error = None
     groups = {"candidate": group, "control": f"{group}-control"}
     with Cleanup() as cleanup:
@@ -187,11 +189,11 @@ def main() -> int:
                 continue
             cleanup.add(
                 f"guardrail {gid}",
-                lambda gid=gid: bedrock.delete_guardrail(guardrailIdentifier=gid),
+                partial(bedrock.delete_guardrail, guardrailIdentifier=gid),
             )
         for kind, g in groups.items():
             logs.create_log_group(logGroupName=g)
-            cleanup.add(f"log group {g}", lambda g=g: logs.delete_log_group(logGroupName=g))
+            cleanup.add(f"log group {g}", partial(logs.delete_log_group, logGroupName=g))
             logs.put_retention_policy(logGroupName=g, retentionInDays=1)
             patterns = CLOUDWATCH_PATTERNS if kind == "candidate" else CONTROL_PATTERNS
             logs.put_data_protection_policy(
@@ -217,9 +219,9 @@ def main() -> int:
     for r in rows:
         print(f"{r['id']}: python {r['python']}")
         for kind in groups:
-            g = r.get(f"guardrail-{kind}")
-            if g:
-                print(f"    guardrail-{kind:<10} {g['matches']}  {g['output']!r}")
+            applied = r.get(f"guardrail-{kind}")
+            if applied:
+                print(f"    guardrail-{kind:<10} {applied['matches']}  {applied['output']!r}")
         for kind in groups:
             print(f"    logs-{kind:<15} {r[kind]['verdict']:<18} {r[kind]['masked']!r}")
     print(f"evidence: {out.relative_to(ROOT)}")

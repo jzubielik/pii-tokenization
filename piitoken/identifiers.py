@@ -3,6 +3,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from piitoken.vault import TOKEN, set_apart, token_kind
 
@@ -38,7 +39,7 @@ class Match:
     end: int
 
 
-def _pattern(entry: dict) -> Pattern:
+def _pattern(entry: dict[str, Any]) -> Pattern:
     # The regex in the config is the one AWS engines receive; they lack lookaround, so the
     # digit-run boundaries are added only here.
     name, shape, in_logs = entry["name"], entry["regex"], bool(entry.get("cloudwatch"))
@@ -115,7 +116,7 @@ def _merged(group: list[Run], end: int) -> Run:
 
 
 class Identifiers:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict[str, Any]) -> None:
         self.fields: dict[str, str] = config["fields"]
         self.free_text_fields: list[str] = config["freeTextFields"]
         # Fields of a tool result that hold no personal data and pass as they are.

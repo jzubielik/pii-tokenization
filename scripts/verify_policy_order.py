@@ -24,6 +24,7 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import boto3
 
@@ -46,7 +47,7 @@ METRIC_WAIT = 360
 def data_token(url: str, token: str) -> str:
     result = call_tool(url, token, "Claims___get_claim", {"claimId": "CLM-1001"})
     text = json.dumps(result.get("body"))
-    found = [t for t in TOKEN.findall(text) if t.startswith("NATIONAL_ID_")]
+    found: list[str] = [t for t in TOKEN.findall(text) if t.startswith("NATIONAL_ID_")]
     if not found:
         raise SystemExit(f"no NATIONAL_ID_ token in get_claim: HTTP {result['status']}")
     return found[0]
@@ -56,7 +57,7 @@ def data_token(url: str, token: str) -> str:
 SEES_VALUE = "Policy sees the value: it decides after the request interceptor"
 
 
-def verdict(results: dict) -> str:
+def verdict(results: dict[str, Any]) -> str:
     p1, p2 = results["p1"], results["p2"]
     if p1["control"] != "denied":
         return "invalid: the control call was not denied under p1"
@@ -73,7 +74,7 @@ def exit_code(outcome: str) -> int:
     return 0 if outcome == SEES_VALUE else 1
 
 
-def metric_sums(cw, engine_id: str, start: datetime, end: datetime) -> dict:
+def metric_sums(cw: Any, engine_id: str, start: datetime, end: datetime) -> dict[str, Any]:
     """Decisions of the policy engine in [start, end), per minute. The metrics have no ToolName
     dimension (seen 2026-12-06) and CloudWatch publishes each decision under several dimension
     sets, so exactly one set is read: OperationName + PolicyEngine. It counts every tool, so
@@ -100,7 +101,9 @@ def main() -> int:
     login = json.loads((TOKENS / env / f"{USER}.json").read_text())["access_token"]
     token = exchanged_token(session, account, env, users, login)
 
-    results, windows, data = {}, {}, None
+    results: dict[str, dict[str, Any]] = {}
+    windows: dict[str, tuple[datetime, datetime]] = {}
+    data = None
     try:
         for variant in VARIANTS:
             deploy(session, ["Gateway"], variant)

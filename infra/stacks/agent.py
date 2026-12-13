@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from aws_cdk import ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, Stack
 from aws_cdk import aws_bedrockagentcore as agentcore
@@ -21,6 +22,7 @@ from infra.stacks.encryption import (
     use_statement,
 )
 from infra.stacks.keys import retention
+from infra.stacks.l1 import l1
 from infra.stacks.nag import acknowledge, acknowledge_wildcard
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,7 +51,7 @@ def agent_policy(gateway_arn: str, login_client_id: str, audience_external: str)
 INVOKE = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
 
 
-def model_statements(model_route: dict) -> list[iam.PolicyStatement]:
+def model_statements(model_route: dict[str, Any]) -> list[iam.PolicyStatement]:
     """Model access for the route scripts/model_route.py found in the Region: the model itself,
     or the geographic profile plus the model in every destination Region, only through that
     profile (Bedrock guide, geographic cross-Region inference)."""
@@ -88,7 +90,7 @@ class AgentStack(Stack):
         tools_gateway_url: str,
         gateway_log_group_names: list[str],
         policy_engine_id: str,
-        model_route: dict,
+        model_route: dict[str, Any],
         probe_role: iam.IRole,
         reader_principals: dict[str, list[str]],
         key: kms.IKey,
@@ -96,7 +98,7 @@ class AgentStack(Stack):
         alerts: sns.ITopic,
         periods: Retention = DEFAULTS,
         scripted_model: bool = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.key = key
@@ -163,7 +165,7 @@ class AgentStack(Stack):
         # permissions; created before them, it skips both and spans go to aws/spans.
         self.runtime.node.add_dependency(self.agent_policy)
         # Only requests relayed by the entry gateway; the construct has no parameter for it.
-        self.runtime.node.default_child.add_property_override(
+        l1(self.runtime, agentcore.CfnRuntime).add_property_override(
             "AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration",
             {"HostingEnvironments": [{"Arn": entry_gateway.attr_gateway_arn}]},
         )
@@ -294,7 +296,9 @@ class AgentStack(Stack):
                     "PutMetricData is limited to the bedrock-agentcore namespace.")  # fmt: skip
         return role
 
-    def _exchange_provider(self, discovery_url, exchange_client, exchange_secret):
+    def _exchange_provider(
+        self, discovery_url: Any, exchange_client: Any, exchange_secret: Any
+    ) -> agentcore.CfnOAuth2CredentialProvider:
         P = agentcore.CfnOAuth2CredentialProvider
         provider = P(
             self,
@@ -322,7 +326,7 @@ class AgentStack(Stack):
         provider.apply_removal_policy(RemovalPolicy.DESTROY)
         return provider
 
-    def _agent_target(self, gateway, provider):
+    def _agent_target(self, gateway: Any, provider: Any) -> agentcore.CfnGatewayTarget:
         T = agentcore.CfnGatewayTarget
         target = T(
             self,
@@ -360,7 +364,7 @@ class AgentStack(Stack):
         self.target = target
         return target
 
-    def _grant_gateway(self, gateway_role, exchange_secret, provider) -> None:
+    def _grant_gateway(self, gateway_role: Any, exchange_secret: Any, provider: Any) -> None:
         """What the gateway's role needs for the Agent target; the target waits for it."""
 
         def arn(resource: str) -> str:

@@ -29,7 +29,7 @@ DENIAL = "policy enforcement"
 POLICY_DENIED = "Tool call denied by policy enforcement."
 
 
-def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict:
+def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict[str, Any]:
     """What an agent learns from a failed call: the category, and for arguments that do not
     fit which of the tool's fields are at fault, so it can correct the call. fields are the
     names in the tool's input schema, kinds the configured kinds of token.
@@ -51,7 +51,7 @@ def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict:
     return _invalid_arguments({"missing": missing, "invalid": invalid})
 
 
-def _restated(stated: dict, fields: set[str], kinds: set[str]) -> dict:
+def _restated(stated: dict[str, Any], fields: set[str], kinds: set[str]) -> dict[str, Any]:
     """A structured error rebuilt from its parts that are fields and kinds."""
     if stated.get("error") != "invalid_arguments":
         return {"error": "tool_failed"}
@@ -72,7 +72,7 @@ def _restated(stated: dict, fields: set[str], kinds: set[str]) -> dict:
     return _invalid_arguments(parts, keep=("allowed",) if "allowed" in parts else ())
 
 
-def _invalid_arguments(parts: dict, keep: tuple[str, ...] = ()) -> dict:
+def _invalid_arguments(parts: dict[str, Any], keep: tuple[str, ...] = ()) -> dict[str, Any]:
     stated = {key: value for key, value in parts.items() if value or key in keep}
     return {"error": "invalid_arguments", **stated} if stated else {"error": "tool_failed"}
 
@@ -81,7 +81,7 @@ class ArgumentsRefused(ValueError):
     """A call's arguments are not passed on to the tool. reason is the answer for the agent,
     made of the tool's field names and the configured kinds only."""
 
-    def __init__(self, reason: dict) -> None:
+    def __init__(self, reason: dict[str, Any]) -> None:
         super().__init__(reason["error"])
         self.reason = reason
 
@@ -144,7 +144,7 @@ class Tokenizer:
         call = _Call()
         return self._data(node, None, call), call.replacements
 
-    def tokenize_tool_result(self, answer: Any, fields: set[str]) -> tuple[dict, int]:
+    def tokenize_tool_result(self, answer: Any, fields: set[str]) -> tuple[dict[str, Any], int]:
         """A tools/call answer of the gateway. A result's text must be a JSON object or list
         and is tokenized as the tool's data. The text of a failed call (isError, or a JSON-RPC
         error) is no data with fields and can quote an argument, which the request interceptor
@@ -165,7 +165,7 @@ class Tokenizer:
             new["result"] = self._result(answer["result"], fields, call)
         return new, call.replacements
 
-    def _result(self, result: Any, fields: set[str], call: _Call) -> dict:
+    def _result(self, result: Any, fields: set[str], call: _Call) -> dict[str, Any]:
         if not isinstance(result, dict) or not set(result) <= RESULT:
             raise ValueError("unexpected result")
         if result.get("resultType", FINAL) != FINAL:
@@ -180,7 +180,7 @@ class Tokenizer:
             new["structuredContent"] = self._data(result["structuredContent"], None, call)
         return new
 
-    def _block(self, block: Any, failed: bool, fields: set[str], call: _Call) -> dict:
+    def _block(self, block: Any, failed: bool, fields: set[str], call: _Call) -> dict[str, Any]:
         if not isinstance(block, dict) or set(block) != BLOCK or block["type"] != "text":
             raise ValueError("unexpected content block")
         text = block["text"]
@@ -218,7 +218,7 @@ class Tokenizer:
         count = [0]
         return self._walk(node, lambda text: self._detokenize_text(text, count)), count[0]
 
-    def detokenize_arguments(self, arguments: Any, fields: set[str]) -> tuple[dict, int]:
+    def detokenize_arguments(self, arguments: Any, fields: set[str]) -> tuple[dict[str, Any], int]:
         """The arguments of a tool call with tokens restored to values. fields are the names in
         the tool's input schema: an argument outside them refuses the call, because the gateway
         passes on fields its schema does not name. A token is restored only in an argument
@@ -405,7 +405,8 @@ def places(
         else:
             groups.append([f])
     tokens = [m.span() for m in TOKEN.finditer(text)]
-    places = []
+    places: list[tuple[int, int, str]] = []
+    leading = prefixes or {}
     for group in groups:
         start, end = group[0].begin, max(f.end for f in group)
         if any(t_start <= start and end <= t_end for t_start, t_end in tokens):
@@ -413,10 +414,10 @@ def places(
         if any(start < t_end and t_start < end for t_start, t_end in tokens):
             raise ValueError("a place crosses a token")
         lead = max(group, key=lambda f: (f.end - f.begin, f.score, -rank[f.kind]))
-        if (prefixes or {}).get(lead.kind):
+        if leading.get(lead.kind):
             floor = max([places[-1][1]] if places else [0])
             floor = max([floor] + [t_end for _, t_end in tokens if t_end <= start])
-            start = _with_prefix(text, start, floor, prefixes[lead.kind])
+            start = _with_prefix(text, start, floor, leading[lead.kind])
         places.append((start, end, lead.kind))
     return places
 

@@ -14,6 +14,8 @@ A detection is located by its match: every place where that text occurs.
 
 from __future__ import annotations
 
+from typing import Any
+
 
 def _spans(text: str, part: str | None) -> list[tuple[int, int]]:
     found, start = [], 0
@@ -27,7 +29,7 @@ def _overlaps(a: list[tuple[int, int]], b: list[tuple[int, int]]) -> bool:
     return any(s1 < e2 and s2 < e1 for s1, e1 in a for s2, e2 in b)
 
 
-def _rates(c: dict) -> dict:
+def _rates(c: dict[str, Any]) -> dict[str, Any]:
     return {
         **c,
         "recall": c["detected"] / c["expected"] if c["expected"] else None,
@@ -35,7 +37,7 @@ def _rates(c: dict) -> dict:
     }
 
 
-def score(results: list[dict], types: list[str]) -> dict:
+def score(results: list[dict[str, Any]], types: list[str]) -> dict[str, Any]:
     """Recall and precision per type, per language and type, and per expected entity."""
     langs = sorted({r["lang"] for r in results})
     zero = ("expected", "detected", "detections", "matched")

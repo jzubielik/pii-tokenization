@@ -18,7 +18,7 @@ POLICIES = _data["policies"]
 # Tool definitions for the gateway targets (Lambda target tool schema). outputSchema names every
 # field a tool returns: each must be classified in piitoken/identifiers.json, or the interceptor
 # withholds the result (tests/test_tools.py).
-TOOL_SCHEMAS = {
+TOOL_SCHEMAS: dict[str, list[dict[str, Any]]] = {
     "Claims": [
         {
             "name": "get_claim",
@@ -82,14 +82,14 @@ TOOL_SCHEMAS = {
 DELIMITER = "___"
 
 
-def get_claim(args: dict) -> dict:
+def get_claim(args: dict[str, Any]) -> dict[str, Any]:
     # A missing claim is an answer the model can act on, so it is a result, not a failure. The
     # argument is not returned: the interceptor restored the tokens in it, and the result's
     # fields are tokenized by name, so an echo would hand a value back in plain form.
     return CLAIMS.get(args["claimId"]) or {"error": "claim not found"}
 
 
-def find_by_national_id(args: dict) -> dict:
+def find_by_national_id(args: dict[str, Any]) -> dict[str, Any]:
     return {
         "policies": [
             {
@@ -106,7 +106,7 @@ def find_by_national_id(args: dict) -> dict:
 TOOLS = {"get_claim": get_claim, "find_by_national_id": find_by_national_id}
 
 
-def lambda_handler(event: dict, context: Any) -> dict:
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     full_name = context.client_context.custom["bedrockAgentCoreToolName"]
     _, _, name = full_name.partition(DELIMITER)
     tool = TOOLS.get(name)

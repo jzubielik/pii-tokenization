@@ -25,13 +25,14 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError, WaiterError
 
 from infra.bootstrap_template import role_principals
 from infra.config import MODEL, READER_PRINCIPALS, scripted_model_context
-from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, names
+from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, Names, names
 from infra.retention import retention_context
 from scripts.model_route import route
 from scripts.observability import protect_agent_logs, require_account_settings
@@ -44,9 +45,10 @@ def run(cmd: list[str], cwd: Path | None = None) -> None:
     subprocess.run(cmd, check=True, cwd=cwd)  # noqa: S603 - argument list, no shell
 
 
-def need_bootstrap(session) -> str:
+def need_bootstrap(session: Any) -> str:
     try:
-        return session.client("ssm").get_parameter(Name=BOOTSTRAP_PARAMETER)["Parameter"]["Value"]
+        found = session.client("ssm").get_parameter(Name=BOOTSTRAP_PARAMETER)
+        return str(found["Parameter"]["Value"])
     except ClientError as e:
         if e.response["Error"]["Code"] == "ParameterNotFound":
             raise SystemExit(
@@ -71,7 +73,7 @@ CHANGE_SET = "pii-token-deploy"
 NO_CHANGES = ("didn't contain changes", "No updates are to be performed")
 
 
-def replaced_data(changes: list[dict]) -> list[str]:
+def replaced_data(changes: list[dict[str, Any]]) -> list[str]:
     """Data resources the change set would replace (Replacement True or Conditional) or remove."""
     found = []
     for c in changes:
@@ -86,7 +88,7 @@ def replaced_data(changes: list[dict]) -> list[str]:
     return found
 
 
-def execute_checked(cfn, stack: str) -> None:
+def execute_checked(cfn: Any, stack: str) -> None:
     """Waits for the prepared change set CHANGE_SET of the stack, refuses it if it touches
     data resources, otherwise executes it and waits for the stack."""
     try:
@@ -124,17 +126,17 @@ def execute_checked(cfn, stack: str) -> None:
     print(f"{stack}: {'created' if new else 'updated'}")
 
 
-def stack_exists(cfn, stack: str) -> bool:
+def stack_exists(cfn: Any, stack: str) -> bool:
     try:
         status = cfn.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"]
     except ClientError as e:
         if "does not exist" in str(e):
             return False
         raise
-    return status != "REVIEW_IN_PROGRESS"
+    return bool(status != "REVIEW_IN_PROGRESS")
 
 
-def pipeline_parts(cfn, n, parts: list[str]) -> list[str]:
+def pipeline_parts(cfn: Any, n: Any, parts: list[str]) -> list[str]:
     """The parts the pipeline deploys. In the prod release stage the key administrator deploys
     the Keys stack (make keys): it is left out, and must exist before anything else."""
     if n.release_stage != "prod" or "Keys" not in parts:
@@ -148,9 +150,9 @@ def pipeline_parts(cfn, n, parts: list[str]) -> list[str]:
     return [p for p in parts if p != "Keys"]
 
 
-def environment(session):
+def environment(session: Any) -> tuple[dict[str, Any], Names]:
     """The caller and the environment's names; refuses a profile outside ACCOUNT_<env>."""
-    me = session.client("sts").get_caller_identity()
+    me: dict[str, Any] = session.client("sts").get_caller_identity()
     if me["Account"] != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
     region = os.environ["AWS_REGION"]
@@ -171,7 +173,7 @@ def reader_context(account: str) -> list[str]:
     return ["-c", f"readerPrincipals={json.dumps(given)}"]
 
 
-def synth(session, n, out: str, variant: str | None = None) -> None:
+def synth(session: Any, n: Any, out: str, variant: str | None = None) -> None:
     """The CDK app synthesized into out with the model route found in the Region."""
     model_route = route(session.client("bedrock"), MODEL)
     print(f"--- model route: {model_route['modelId']}")
@@ -187,7 +189,7 @@ def synth(session, n, out: str, variant: str | None = None) -> None:
          "-c", f"modelRoute={json.dumps(model_route)}", *extra], cwd=ROOT)  # fmt: skip
 
 
-def deploy_stack(cfn, stack: str, app: str, require_approval: str) -> None:
+def deploy_stack(cfn: Any, stack: str, app: str, require_approval: str) -> None:
     """One stack from the synthesized app through a checked change set."""
     print(f"--- {stack}", flush=True)
     run(["cdk", "deploy", stack, "--app", app, "--exclusively", "--no-notices",
@@ -203,7 +205,7 @@ def deploy_stack(cfn, stack: str, app: str, require_approval: str) -> None:
 
 
 def deploy(
-    session, parts: list[str], variant: str | None = None, require_approval: str = "broadening"
+    session: Any, parts: list[str], variant: str | None = None, require_approval: str = "broadening"
 ) -> None:
     """Each PiiToken-<env>-<part> through a checked change set: Keys, Masking, then the rest.
     variant sets the context policyVariant of the Gateway stack (infra/stacks/gateway.py

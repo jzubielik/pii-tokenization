@@ -5,10 +5,11 @@ uses the groups only to refuse."""
 
 import base64
 import json
+from typing import Any
 
 
 def bearer(groups: list[str]) -> str:
-    def part(document: dict) -> str:
+    def part(document: dict[str, Any]) -> str:
         return base64.urlsafe_b64encode(json.dumps(document).encode()).rstrip(b"=").decode()
 
     return f"Bearer {part({'alg': 'none'})}.{part({'cognito:groups': groups})}.unsigned"

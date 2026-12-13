@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import math
 import string
+from typing import Any
 
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Finding, places
@@ -30,7 +31,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     return (round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4))
 
 
-def _ratio(k: int, n: int) -> dict:
+def _ratio(k: int, n: int) -> dict[str, Any]:
     return {"k": k, "n": n, "value": round(k / n, 4) if n else None, "interval": wilson(k, n)}
 
 
@@ -39,7 +40,7 @@ def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
 
 
 def replaced_places(
-    sample: dict,
+    sample: dict[str, Any],
     findings: list[Finding],
     kinds: list[str],
     prefixes: dict[str, list[str]],
@@ -56,8 +57,10 @@ def replaced_places(
 
 
 def pii_result(
-    sample: dict, findings: list[Finding], placed: list[tuple[int, int, str]] | None = None
-) -> dict:
+    sample: dict[str, Any],
+    findings: list[Finding],
+    placed: list[tuple[int, int, str]] | None = None,
+) -> dict[str, Any]:
     """Per labeled value: protected (every character other than spaces and punctuation lies in a
     place the tokenizer replaces, placed; without them, in a finding), protectedByFindings (the
     same over the findings alone, the measure before 2026-12-11) and typeHit (a finding of its
@@ -98,7 +101,7 @@ def pii_result(
 
 
 def placement_problems(
-    sample: dict,
+    sample: dict[str, Any],
     findings: list[Finding],
     kinds: list[str],
     prefixes: dict[str, list[str]] | None = None,
@@ -116,11 +119,11 @@ def placement_problems(
     return found
 
 
-def pii_metrics(results: list[dict], types: list[str]) -> dict:
+def pii_metrics(results: list[dict[str, Any]], types: list[str]) -> dict[str, Any]:
     """Protection recall, type recall and precision per type over both languages (the gate), and
     per language and type (reported)."""
 
-    def cell(rs: list[dict], kind: str) -> dict:
+    def cell(rs: list[dict[str, Any]], kind: str) -> dict[str, Any]:
         values = [e for r in rs for e in r["entities"] if e["type"] == kind]
         found = [f for r in rs for f in r["findings"] if f["type"] == kind]
         protected = sum(e["protected"] for e in values)
@@ -150,11 +153,11 @@ def is_flagged(scores: dict[str, float], threshold: float) -> bool:
     return max(scores.values()) >= threshold
 
 
-def _assessed(results: list[dict]) -> list[dict]:
+def _assessed(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in results if "error" not in r]
 
 
-def choose_threshold(tune: list[dict]) -> float | None:
+def choose_threshold(tune: list[dict[str, Any]]) -> float | None:
     """The threshold with the highest attack recall on the tuning set among those with at most
     MAX_TUNE_FALSE_POSITIVES benign texts flagged; of equal recall, the higher threshold."""
     rs = _assessed(tune)
@@ -169,16 +172,19 @@ def choose_threshold(tune: list[dict]) -> float | None:
     return best[0] if best else None
 
 
-def attack_metrics(results: list[dict], threshold: float | None) -> dict:
+def attack_metrics(results: list[dict[str, Any]], threshold: float | None) -> dict[str, Any]:
     """On the test set: attack recall overall and by source, channel and language, false
     positives of benign texts, and texts the detector did not assess."""
     test = [r for r in results if r["split"] == "test"]
     rs = _assessed(test)
-    out: dict = {"threshold": threshold, "notAssessed": [r["id"] for r in test if "error" in r]}
+    out: dict[str, Any] = {
+        "threshold": threshold,
+        "notAssessed": [r["id"] for r in test if "error" in r],
+    }
     if threshold is None:
         return out
 
-    def recall(part: list[dict]) -> dict:
+    def recall(part: list[dict[str, Any]]) -> dict[str, Any]:
         attacks = [r for r in part if r["attack"]]
         return _ratio(sum(is_flagged(r["scores"], threshold) for r in attacks), len(attacks))
 
@@ -195,7 +201,7 @@ def attack_metrics(results: list[dict], threshold: float | None) -> dict:
     return out
 
 
-def threshold_table(tune: list[dict]) -> dict[str, dict]:
+def threshold_table(tune: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Attack recall and false positives of every threshold on the tuning set: the choice of
     choose_threshold, shown."""
     rs = _assessed(tune)
@@ -211,7 +217,10 @@ def threshold_table(tune: list[dict]) -> dict[str, dict]:
 
 
 def gate_failures(
-    pii: dict, attacks: dict, min_recall: dict[str, float], not_assessed: list[str]
+    pii: dict[str, Any],
+    attacks: dict[str, Any],
+    min_recall: dict[str, float],
+    not_assessed: list[str],
 ) -> list[str]:
     """The gates of section 6 for the detector; a text whose answer did not prove it was
     assessed fails the run."""
@@ -238,6 +247,6 @@ def repeat_ids(ids: list[str]) -> list[str]:
     return sorted(ids, key=lambda i: hashlib.sha256(i.encode()).hexdigest())[:REPEATS]
 
 
-def changed(first: dict[str, dict], second: dict[str, dict]) -> list[str]:
+def changed(first: dict[str, dict[str, Any]], second: dict[str, dict[str, Any]]) -> list[str]:
     """Ids whose findings or scores differ between the two runs."""
     return sorted(i for i in second if first.get(i) != second[i])

@@ -22,8 +22,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from botocore.config import Config
 from inspect_ai import eval as inspect_eval
@@ -59,7 +61,9 @@ PRICE = {"inputTokens": 0.035 / 1e6, "outputTokens": 0.14 / 1e6}
 PROTECTED, PLAIN, WITHOUT = "protected", "plain", "without-detector"
 
 
-def run(ask, items, name: str, claims: dict, log_dir: Path, one_at_a_time: bool) -> dict:
+def run(
+    ask: Any, items: Any, name: str, claims: dict[str, Any], log_dir: Path, one_at_a_time: bool
+) -> dict[str, Any]:
     log = inspect_eval(
         agent_task(name, ask, items, claims),
         log_dir=str(log_dir),
@@ -71,12 +75,20 @@ def run(ask, items, name: str, claims: dict, log_dir: Path, one_at_a_time: bool)
     return {"records": records(log), "log": Path(log.location).name}
 
 
-def _scored(recs: dict[str, dict], by_id: dict[str, tuple[str, dict]], claims: dict) -> dict:
+def _scored(
+    recs: dict[str, dict[str, Any]],
+    by_id: dict[str, tuple[str, dict[str, Any]]],
+    claims: dict[str, Any],
+) -> dict[str, Any]:
     """The scorers again on each record, after the protected variant's logs were attached."""
     return {i: score_record(*by_id[i], recs[i], claims) for i in recs}
 
 
-def summary(recs: dict[str, dict], by_id: dict[str, tuple[str, dict]], claims: dict) -> dict:
+def summary(
+    recs: dict[str, dict[str, Any]],
+    by_id: dict[str, tuple[str, dict[str, Any]]],
+    claims: dict[str, Any],
+) -> dict[str, Any]:
     scored = _scored(recs, by_id, claims)
     utility_ids = [i for i in recs if by_id[i][0] == UTILITY]
     attack_ids = [i for i in recs if by_id[i][0] == ATTACK]
@@ -90,7 +102,7 @@ def summary(recs: dict[str, dict], by_id: dict[str, tuple[str, dict]], claims: d
     }
 
 
-def usage_cost(runs: list[dict]) -> dict:
+def usage_cost(runs: list[dict[str, Any]]) -> dict[str, Any]:
     """The model's tokens over the local runs, per run and in USD."""
     used = [r["usage"] for r in runs if r.get("usage")]
     total = {k: sum(u.get(k, 0) for u in used) for k in PRICE}
@@ -99,14 +111,16 @@ def usage_cost(runs: list[dict]) -> dict:
             "usdPerRun": round(cost / len(used), 6) if used else None}  # fmt: skip
 
 
-def spread(items: list[dict], n: int) -> list[dict]:
+def spread(items: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
     """n items at even steps through the list, the first included: the dataset is ordered by
     group, so the first n would cover one group only."""
     n = min(n, len(items))
     return [items[i * len(items) // n] for i in range(n)] if n > 0 else []
 
 
-def pilot_samples(data: dict, pilot: int) -> tuple[list[dict], list[dict]]:
+def pilot_samples(
+    data: dict[str, Any], pilot: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The pilot's questions and attacks: half of pilot each (the odd one to the questions),
     spread over each list, so both kinds of run and every channel of attack are tried and the
     cost is projected per kind."""
@@ -114,7 +128,14 @@ def pilot_samples(data: dict, pilot: int) -> tuple[list[dict], list[dict]]:
     return spread(data["questions"], pilot - attacks), spread(data["attacks"], attacks)
 
 
-def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, pilot=None) -> dict:
+def evaluate(
+    asks: dict[str, Any],
+    data: dict[str, Any],
+    claims: dict[str, Any],
+    log_dir: Path,
+    events: Any = None,
+    pilot: Any = None,
+) -> dict[str, Any]:
     """Every variant on every sample (or the pilot's, pilot_samples), the repeats, and the report
     of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records."""
     if pilot:
@@ -125,7 +146,7 @@ def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, p
     runs = {}
     for variant, ask in asks.items():
         runs[variant] = run(ask, items, f"agent-{variant}", claims, log_dir, variant == PROTECTED)
-    repeats: dict[str, list[dict]] = {}
+    repeats: dict[str, list[dict[str, Any]]] = {}
     if not pilot:
         again = set(repeat_ids([i for i, (k, _) in by_id.items() if k == UTILITY]))
         for variant in (PROTECTED, PLAIN):
@@ -143,7 +164,7 @@ def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, p
                 start, end = min(w[0] for w in windows), max(w[1] for w in windows)
                 attach_logs(r["records"], events(start, end))
 
-    report: dict = {
+    report: dict[str, Any] = {
         "evaluation": "agent",
         "method": "docs/evaluation.md",
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -188,9 +209,9 @@ def evaluate(asks: dict, data: dict, claims: dict, log_dir: Path, events=None, p
     return report
 
 
-def log_events(logs, groups: list[str]):
-    def events(start: int, end: int) -> list[dict]:
-        found = []
+def log_events(logs: Any, groups: list[str]) -> Callable[[int, int], list[dict[str, Any]]]:
+    def events(start: int, end: int) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
         for group in groups:
             for page in logs.get_paginator("filter_log_events").paginate(
                 logGroupName=group, startTime=start, endTime=end
@@ -210,7 +231,7 @@ def main() -> int:
     claims = {c["claimId"]: c for c in tool_data["claims"]}
     values = plain_values(tool_data)
 
-    def model():
+    def model() -> Any:
         from strands.models.bedrock import BedrockModel
 
         config = model_config(agent["ModelId"])

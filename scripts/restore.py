@@ -23,6 +23,7 @@ import os
 import sys
 import time
 from datetime import datetime
+from typing import Any
 
 import boto3
 
@@ -38,7 +39,7 @@ def require_restore(caller_arn: str) -> None:
     require_role(caller_arn, RESTORE_ROLE, "restore", "RESTORE_PROFILE")
 
 
-def vault_key_arn(cfn, n) -> str:
+def vault_key_arn(cfn: Any, n: Any) -> str:
     stack = n.stack("Keys")
     if not stack_exists(cfn, stack):
         raise SystemExit(f"{stack} is not deployed, so the vault key is unknown: "
@@ -46,7 +47,7 @@ def vault_key_arn(cfn, n) -> str:
     return outputs(cfn, stack)["VaultKeyArn"]
 
 
-def require_table_absent(dynamodb, n) -> None:
+def require_table_absent(dynamodb: Any, n: Any) -> None:
     table = n.resource("vault")
     try:
         dynamodb.describe_table(TableName=table)
@@ -55,7 +56,7 @@ def require_table_absent(dynamodb, n) -> None:
     raise SystemExit(f"{table} exists: DynamoDB restores into a new table only; nothing done")
 
 
-def choose_point(backup, n, given: str) -> tuple[str, datetime]:
+def choose_point(backup: Any, n: Any, given: str) -> tuple[str, datetime]:
     """The recovery point to restore and its creation time: the one given, or the latest
     completed one of the environment's vault."""
     vault = n.resource("backup")
@@ -72,11 +73,13 @@ def choose_point(backup, n, given: str) -> tuple[str, datetime]:
         return given, completed[given]
     if not completed:
         raise SystemExit(f"{vault} holds no completed recovery point; nothing done")
-    latest = max(completed, key=completed.get)
+    latest = max(completed, key=lambda arn: completed[arn])
     return latest, completed[latest]
 
 
-def restore(backup, n, key: str, point: str, wait: int = 10, partition: str = "aws") -> None:
+def restore(
+    backup: Any, n: Any, key: str, point: str, wait: int = 10, partition: str = "aws"
+) -> None:
     path = ROLE_PATH.strip("/")
     job = backup.start_restore_job(
         RecoveryPointArn=point,
@@ -100,7 +103,7 @@ def restore(backup, n, key: str, point: str, wait: int = 10, partition: str = "a
                      "see the AWS Backup console")  # fmt: skip
 
 
-def check_and_tag(dynamodb, n, key: str) -> None:
+def check_and_tag(dynamodb: Any, n: Any, key: str) -> None:
     """Stops unless the restored table is encrypted with the vault key; then tags it."""
     table = dynamodb.describe_table(TableName=n.resource("vault"))["Table"]
     sse = table.get("SSEDescription", {})
@@ -117,7 +120,7 @@ def check_and_tag(dynamodb, n, key: str) -> None:
     )
 
 
-def protect(dynamodb, n) -> None:
+def protect(dynamodb: Any, n: Any) -> None:
     """Deletion protection and point-in-time recovery, as the Vault stack declares them. A
     restored table has neither, make import does not write them and the following deploy sees
     no change in the template, so without this the table would stay unprotected (measured)."""

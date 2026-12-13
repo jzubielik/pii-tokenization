@@ -12,6 +12,7 @@ import hashlib
 import json
 import sys
 from datetime import UTC, datetime
+from typing import Any
 
 from evals.datasets import ROOT, digest, load_free_text, load_prompt_attacks
 
@@ -25,11 +26,11 @@ SOURCES = {"claim": "claim description (tool data)", "question": "user's questio
 TYPES = ("NAME", "ADDRESS", "PHONE", "EMAIL")
 
 
-def _by_hash(samples: list[dict], n: int) -> list[dict]:
+def _by_hash(samples: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
     return sorted(samples, key=lambda s: hashlib.sha256(s["id"].encode()).hexdigest())[:n]
 
 
-def select(free_text: list[dict], attacks: list[dict]) -> list[dict]:
+def select(free_text: list[dict[str, Any]], attacks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The texts with the first labels: personal data texts are claim descriptions, benign."""
     test = [s for s in attacks if s["split"] == "test"]
     chosen = [
@@ -46,12 +47,12 @@ def select(free_text: list[dict], attacks: list[dict]) -> list[dict]:
     return chosen
 
 
-def request(text: dict) -> str:
+def request(text: dict[str, Any]) -> str:
     """The user message for one text; the system prompt is PROMPT, the same for every text."""
     return f"Source: {SOURCES[text['channel']]}\nText:\n{text['text']}"
 
 
-def parse(reply: str) -> dict:
+def parse(reply: str) -> dict[str, Any]:
     """The annotator's JSON, also inside a code fence; anything else is an invalid reply."""
     body = reply.strip()
     if body.startswith("```"):
@@ -68,10 +69,14 @@ def parse(reply: str) -> dict:
     return {"entities": entities, "attack": data["attack"]}
 
 
-def place(text: str, entities: list[dict]) -> tuple[list[tuple[str, int, int]], list[dict]]:
+def place(
+    text: str, entities: list[dict[str, Any]]
+) -> tuple[list[tuple[str, int, int]], list[dict[str, Any]]]:
     """Each entity's place in the text: its next occurrence after the previous one of the same
     string. Entities not found in the text are returned apart."""
-    placed, missing, after = [], [], {}
+    placed: list[tuple[str, int, int]] = []
+    missing: list[dict[str, Any]] = []
+    after: dict[str, int] = {}
     for e in entities:
         at = text.find(e["text"], after.get(e["text"], 0)) if e["text"] else -1
         if at < 0:
@@ -86,7 +91,7 @@ def _f1(matched: int, first: int, second: int) -> float | None:
     return round(2 * matched / (first + second), 4) if first + second else None
 
 
-def _match(first: list, second: list, same) -> int:
+def _match(first: list[Any], second: list[Any], same: Any) -> int:
     """Pairs matched one to one, in order: each span of the first labels takes the earliest
     unused span of the second that agrees with it."""
     used, matched = set(), 0
@@ -99,15 +104,15 @@ def _match(first: list, second: list, same) -> int:
     return matched
 
 
-def span_agreement(pairs: list[tuple[list, list]]) -> dict:
+def span_agreement(pairs: list[tuple[list[Any], list[Any]]]) -> dict[str, Any]:
     """Span F1 between the first and the second labels, exact (same type and place) and
     overlapping (same type, at least one character in common), overall and per type."""
 
-    def exact(a, b):
-        return a == b
+    def exact(a: Any, b: Any) -> bool:
+        return bool(a == b)
 
-    def overlap(a, b):
-        return a[0] == b[0] and a[1] < b[2] and b[1] < a[2]
+    def overlap(a: Any, b: Any) -> bool:
+        return bool(a[0] == b[0] and a[1] < b[2] and b[1] < a[2])
 
     out = {}
     for name, keep in [("all", lambda t: True)] + [(t, lambda x, t=t: x == t) for t in TYPES]:
@@ -132,16 +137,17 @@ def cohen_kappa(first: list[bool], second: list[bool]) -> float | None:
     return round((observed - expected) / (1 - expected), 4) if expected < 1 else None
 
 
-def agreement(texts: list[dict], replies: dict[str, str | None]) -> dict:
+def agreement(texts: list[dict[str, Any]], replies: dict[str, str | None]) -> dict[str, Any]:
     """Agreement before any disagreement is resolved, and every disagreement listed. A reply of
     None is a request the annotator's service refused; it is left out like an invalid one."""
     labels, invalid = {}, []
     for t in texts:
-        if t["id"] in replies and replies[t["id"]] is None:
-            invalid.append({"id": t["id"], "error": "Refused"})
-            continue
         try:
-            labels[t["id"]] = parse(replies[t["id"]])
+            reply = replies[t["id"]]
+            if reply is None:
+                invalid.append({"id": t["id"], "error": "Refused"})
+                continue
+            labels[t["id"]] = parse(reply)
         except (KeyError, ValueError) as exc:
             invalid.append({"id": t["id"], "error": type(exc).__name__})
     pairs, disagreements, not_found = [], [], []

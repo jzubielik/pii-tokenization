@@ -29,6 +29,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import WaiterError
@@ -64,13 +65,13 @@ def require_key_admin(caller_arn: str) -> None:
     require_role(caller_arn, KEY_ADMIN_ROLE, "keys", "KEY_ADMIN_PROFILE")
 
 
-def require_prod(n) -> None:
+def require_prod(n: Any) -> None:
     if n.release_stage != "prod":
         raise SystemExit(f"{n.env} is in the {n.release_stage} release stage: make deploy "
                          f"deploys its Keys stack; make keys is for prod")  # fmt: skip
 
 
-def principals_for(n, part: str, environ) -> dict[str, list[str]]:
+def principals_for(n: Any, part: str, environ: Any) -> dict[str, list[str]]:
     """The principals of the people's roles for the synthesis of one stack: placeholders for the
     log readers, which neither the Keys nor the Backup stack uses; the eraser's own for the Keys
     stack, whose eraser role trusts them (ERASER_PRINCIPALS_<account>)."""
@@ -85,7 +86,7 @@ def principals_for(n, part: str, environ) -> dict[str, list[str]]:
     return found
 
 
-def stack_template(n, part: str) -> str:
+def stack_template(n: Any, part: str) -> str:
     """The template of one stack, synthesized with a placeholder model route: neither the Keys
     nor the Backup stack uses it, and their administrators have no Bedrock permissions to find
     the real route."""
@@ -99,7 +100,7 @@ def stack_template(n, part: str) -> str:
         return (Path(out) / f"{n.stack(part)}.template.json").read_text()
 
 
-def changes_of(cfn, stack: str) -> list[dict] | None:
+def changes_of(cfn: Any, stack: str) -> list[dict[str, Any]] | None:
     """The change set's changes; None when it has none."""
     try:
         cfn.get_waiter("change_set_create_complete").wait(
@@ -111,10 +112,15 @@ def changes_of(cfn, stack: str) -> list[dict] | None:
             cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
             return None
         raise SystemExit(f"{stack}: change set failed: {found.get('StatusReason')}") from None
-    return cfn.describe_change_set(StackName=stack, ChangeSetName=CHANGE_SET)["Changes"]
+    changes: list[dict[str, Any]] = cfn.describe_change_set(
+        StackName=stack, ChangeSetName=CHANGE_SET
+    )["Changes"]
+    return changes
 
 
-def approved(changes: list[dict], interactive: bool, approve: str, what: str = "the keys") -> bool:
+def approved(
+    changes: list[dict[str, Any]], interactive: bool, approve: str, what: str = "the keys"
+) -> bool:
     for c in changes:
         r = c["ResourceChange"]
         replacement = f" (replacement {r['Replacement']})" if r.get("Replacement") else ""
@@ -124,7 +130,7 @@ def approved(changes: list[dict], interactive: bool, approve: str, what: str = "
     return interactive and input(f"Apply these changes to {what}? (yes) ").strip() == "yes"
 
 
-def apply_as_caller(cfn, n, part: str, what: str) -> None:
+def apply_as_caller(cfn: Any, n: Any, part: str, what: str) -> None:
     """The stack through a change set with the caller's credentials, no CloudFormation service
     role: the changes are printed, a replacement or removal of data (scripts/deploy.py
     replaced_data) is refused, and the rest runs after "yes" (APPROVE=never without asking)."""
@@ -156,7 +162,7 @@ def apply_as_caller(cfn, n, part: str, what: str) -> None:
     print(f"{stack}: {'created' if new else 'updated'}")
 
 
-def check_keys(session, cfn, stack: str) -> list[str]:
+def check_keys(session: Any, cfn: Any, stack: str) -> list[str]:
     """Problems found in the deployed keys; none when all is as designed."""
     kms = session.client("kms")
     found = cfn.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
@@ -180,12 +186,12 @@ def check_keys(session, cfn, stack: str) -> list[str]:
     return problems
 
 
-def stack_keys(cfn, stack: str) -> list[str]:
+def stack_keys(cfn: Any, stack: str) -> list[str]:
     found = cfn.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
     return [o["OutputValue"] for o in found if o["OutputKey"].endswith("KeyArn")]
 
 
-def orphan_keys(kms, env: str) -> list[str]:
+def orphan_keys(kms: Any, env: str) -> list[str]:
     """The environment's keys outside any stack, among those whose tags the key administrator
     may read (the others' policies do not name it: AccessDenied, skipped)."""
     found = []
@@ -203,14 +209,14 @@ def orphan_keys(kms, env: str) -> list[str]:
     return found
 
 
-def destroyed_keys(of_stack: list[str], orphans) -> list[str]:
+def destroyed_keys(of_stack: list[str], orphans: Any) -> list[str]:
     """The keys make keys-destroy schedules for deletion: those in the stack's outputs. A stack
     whose creation failed has no outputs while its keys are retained, so without outputs, as
     without a stack, they are the environment's keys found by tag."""
     return of_stack or orphans()
 
 
-def destroy(session, n) -> None:
+def destroy(session: Any, n: Any) -> None:
     from scripts.destroy import confirmed
 
     cfn, kms = session.client("cloudformation"), session.client("kms")
@@ -244,7 +250,7 @@ def destroy(session, n) -> None:
     print("keys-destroy: done")
 
 
-def adopt_retained_keys(cfn, n) -> None:
+def adopt_retained_keys(cfn: Any, n: Any) -> None:
     """A rebuild: the Keys stack is gone and make import-plan found its retained keys. They are
     imported into a new Keys stack first; the change set that follows writes their policies."""
     from scripts.adopt import import_keys, plan_path

@@ -1,6 +1,8 @@
 """Settings that do not depend on the environment; names are in infra/naming.py."""
 
 import json
+from collections.abc import Mapping
+from typing import Any
 
 from piitoken.identifiers import DEFAULT_CONFIG
 
@@ -25,7 +27,7 @@ def scripted_model(value: object) -> bool:
     raise ValueError(f"{SCRIPTED_MODEL_CONTEXT}: 0 or 1")
 
 
-def scripted_model_context(environ: dict) -> list[str]:
+def scripted_model_context(environ: Mapping[str, str]) -> list[str]:
     """The context argument for an environment deployed with the scripted model."""
     value = environ.get(SCRIPTED_MODEL_SETTING)
     try:
@@ -48,15 +50,17 @@ READER_PRINCIPALS = {
 
 def guardrail_types() -> list[str]:
     """The personal data types the detector is asked for, from identifiers.json."""
-    return json.loads(DEFAULT_CONFIG.read_text())["guardrailTypes"]
+    types: list[str] = json.loads(DEFAULT_CONFIG.read_text())["guardrailTypes"]
+    return types
 
 
-def identifier_patterns() -> list[dict]:
+def identifier_patterns() -> list[dict[str, Any]]:
     """The pattern entries from identifiers.json."""
-    return json.loads(DEFAULT_CONFIG.read_text())["patterns"]
+    patterns: list[dict[str, Any]] = json.loads(DEFAULT_CONFIG.read_text())["patterns"]
+    return patterns
 
 
-def cloudwatch_identifiers() -> list[dict]:
+def cloudwatch_identifiers() -> list[dict[str, Any]]:
     """CloudWatch Logs custom data identifiers: one per position of the number in the event.
 
     CloudWatch forbids parentheses, so a digit-run boundary is a [^0-9] that is part of the
@@ -71,4 +75,5 @@ def cloudwatch_identifiers() -> list[dict]:
 def cloudwatch_managed_identifiers() -> list[str]:
     """CloudWatch Logs managed data identifiers, from identifiers.json: the mask for a name, an
     address, an e-mail address or a phone number that reached a log group in plain form."""
-    return json.loads(DEFAULT_CONFIG.read_text())["cloudwatchManaged"]
+    managed: list[str] = json.loads(DEFAULT_CONFIG.read_text())["cloudwatchManaged"]
+    return managed

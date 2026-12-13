@@ -12,6 +12,7 @@ The functions are called by the acceptance tests (acceptance/test_vault_table.py
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from infra.naming import PROJECT, Names
 from piitoken.vault import EXPIRES_AT, DynamoStore, TokenTaken
@@ -32,7 +33,7 @@ EXPECTED_WRITERS = {
 }
 
 
-def ttl(session, table: str) -> dict:
+def ttl(session: Any, table: str) -> dict[str, Any]:
     found = session.client("dynamodb").describe_time_to_live(TableName=table)
     description = found["TimeToLiveDescription"]
     return {
@@ -41,7 +42,7 @@ def ttl(session, table: str) -> dict:
     }
 
 
-def late_writers(session, names: Names) -> dict:
+def late_writers(session: Any, names: Names) -> dict[str, Any]:
     """What DynamoStore.add returns to each writer of one value, on a table of this account."""
     client = session.client("dynamodb")
     table = names.resource("vault-writers-test")
@@ -61,7 +62,7 @@ def late_writers(session, names: Names) -> dict:
         def add(index: str, token: str, replacing: str | None = None) -> bool:
             return store.add(index, token, KIND, VALUE, expires_at, replacing)
 
-        found = {
+        found: dict[str, Any] = {
             "first": add(INDEX, FIRST),
             "late": add(INDEX, LATE),
             "lateWithStaleToken": add(INDEX, STALE, replacing=LATE),

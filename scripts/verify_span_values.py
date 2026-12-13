@@ -26,6 +26,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable
+from typing import Any
 
 from scripts.run import SESSION_HEADER
 from scripts.verify_gateway_logs import role_session
@@ -41,7 +42,7 @@ WAIT = 180
 ATTEMPTS = 3
 
 
-def holding(logs, group: str, start_ms: int, unmask: bool) -> int:
+def holding(logs: Any, group: str, start_ms: int, unmask: bool) -> int:
     return sum(
         NUMBER in e["message"]
         for page in logs.get_paginator("filter_log_events").paginate(
@@ -58,8 +59,13 @@ def verdict(auditor: int, developer: int) -> str:
 
 
 def measure(
-    session, account: str, env: str, group: str, ask: Callable[[str, dict], dict], clock=time
-) -> dict:
+    session: Any,
+    account: str,
+    env: str,
+    group: str,
+    ask: Callable[[str, dict[str, Any]], dict[str, Any]],
+    clock: Any = time,
+) -> dict[str, Any]:
     """Asks until the number is in a span of group, then counts the events that show it to each
     reader. ask(question, headers) posts a question to the model as adjuster and returns the
     reply of scripts.mcp_call.post. A question that is not answered ends the measurement with

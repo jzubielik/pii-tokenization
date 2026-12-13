@@ -33,6 +33,7 @@ import urllib.parse
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import boto3
 
@@ -56,7 +57,7 @@ def expected_status(user: str, direct: bool) -> int:
     return 200 if USERS.get(user) == REQUIRED_GROUP else 403
 
 
-def message_texts(events: list[dict]) -> list[tuple[str, str]]:
+def message_texts(events: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """(role, text) of the text blocks in the messages the session manager stored, oldest
     first. A message is the JSON of a conversational payload (bedrock-agentcore 1.27.0,
     bedrock_converter.py); tool calls and tool results have no text block, and the session's
@@ -71,7 +72,7 @@ def message_texts(events: list[dict]) -> list[tuple[str, str]]:
     return found
 
 
-def session_events(client, memory_id: str, session_id: str) -> list[dict]:
+def session_events(client: Any, memory_id: str, session_id: str) -> list[dict[str, Any]]:
     """Every event of the session, of every actor, with its payloads."""
     actors = client.list_actors(memoryId=memory_id)["actorSummaries"]
     pages = client.get_paginator("list_events")
@@ -85,11 +86,11 @@ def session_events(client, memory_id: str, session_id: str) -> list[dict]:
     ]
 
 
-def readable(event: dict) -> str:
+def readable(event: dict[str, Any]) -> str:
     """The event as text in which a value can be searched for: a stored message is JSON inside
     a JSON string, where characters outside ASCII are escaped."""
 
-    def opened(value):
+    def opened(value: Any) -> Any:
         if isinstance(value, dict):
             return {k: opened(v) for k, v in value.items()}
         if isinstance(value, list):
@@ -105,12 +106,12 @@ def readable(event: dict) -> str:
     return json.dumps(opened(event), ensure_ascii=False, default=str)
 
 
-def memory_texts(session, memory_id: str, session_id: str) -> list[tuple[str, str]]:
+def memory_texts(session: Any, memory_id: str, session_id: str) -> list[tuple[str, str]]:
     client = session.client("bedrock-agentcore")
     return message_texts(session_events(client, memory_id, session_id))
 
 
-def spans_with_token(session, group: str, start_ms: int) -> int:
+def spans_with_token(session: Any, group: str, start_ms: int) -> int:
     logs = session.client("logs")
     deadline = time.monotonic() + SPANS_WAIT
     while True:

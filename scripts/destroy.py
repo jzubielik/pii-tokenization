@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import sys
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -42,7 +43,7 @@ def confirmed(expected: str, given: str, interactive: bool) -> str:
     return ""
 
 
-def exists(cfn, stack: str) -> bool:
+def exists(cfn: Any, stack: str) -> bool:
     try:
         cfn.describe_stacks(StackName=stack)
     except ClientError as e:
@@ -52,7 +53,7 @@ def exists(cfn, stack: str) -> bool:
     return True
 
 
-def delete(cfn, stack: str) -> None:
+def delete(cfn: Any, stack: str) -> None:
     print(f"--- {stack}", flush=True)
     cfn.delete_stack(StackName=stack)
     cfn.get_waiter("stack_delete_complete").wait(
@@ -100,7 +101,7 @@ def runtime_log_prefix(env: str) -> str:
     return f"{RUNTIME_LOGS}{Names(env, '', '', '').runtime}-"
 
 
-def runtime_log_groups(logs, env: str) -> list[str]:
+def runtime_log_groups(logs: Any, env: str) -> list[str]:
     prefix = runtime_log_prefix(env)
     return [
         g["logGroupName"]
@@ -109,7 +110,7 @@ def runtime_log_groups(logs, env: str) -> list[str]:
     ]
 
 
-def retained(session, env: str) -> list[tuple[str, str]]:
+def retained(session: Any, env: str) -> list[tuple[str, str]]:
     """Retained resources of the environment still in the account, found by their tags: what a
     destroy just left behind and what an earlier destroy without PURGE left. The keys are left
     out: they are the key administrator's on every account (make keys-destroy)."""
@@ -127,7 +128,7 @@ def retained(session, env: str) -> list[tuple[str, str]]:
 GONE = ("NotFoundException", "ResourceNotFoundException", "NotFound")
 
 
-def purge(session, kind: str, ident: str) -> None:
+def purge(session: Any, kind: str, ident: str) -> None:
     """Deletes one retained resource; deletion protection is switched off first. The tagging
     index still lists resources deleted earlier for a while: those are skipped."""
     print(f"--- {kind} {ident}", flush=True)
@@ -139,7 +140,7 @@ def purge(session, kind: str, ident: str) -> None:
         print(f"{kind} {ident}: already gone")
 
 
-def _purge(session, kind: str, ident: str) -> None:
+def _purge(session: Any, kind: str, ident: str) -> None:
     if kind == "table":
         ddb = session.client("dynamodb")
         ddb.update_table(TableName=ident, DeletionProtectionEnabled=False)

@@ -12,6 +12,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any
 
 import boto3
 
@@ -29,12 +30,14 @@ def https_only(url: str) -> str:
     return url
 
 
-def claims(token: str) -> dict:
+def claims(token: str) -> dict[str, Any]:
     payload = token.split(".")[1]
-    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    padded = payload + "=" * (-len(payload) % 4)
+    decoded: dict[str, Any] = json.loads(base64.urlsafe_b64decode(padded))
+    return decoded
 
 
-def tester_session(session, account: str, env: str):
+def tester_session(session: Any, account: str, env: str) -> Any:
     role = f"arn:aws:iam::{account}:role/{PREFIX}/{PREFIX}-{env}-tester"
     c = session.client("sts").assume_role(RoleArn=role, RoleSessionName="exchange")["Credentials"]
     return boto3.Session(
@@ -45,7 +48,7 @@ def tester_session(session, account: str, env: str):
     )
 
 
-def exchange_form(subject_token: str, audience: str) -> dict:
+def exchange_form(subject_token: str, audience: str) -> dict[str, Any]:
     return {
         "grant_type": GRANT,
         "subject_token": subject_token,
@@ -55,7 +58,7 @@ def exchange_form(subject_token: str, audience: str) -> dict:
     }
 
 
-def exchange(outputs: dict, subject_token: str, audience: str, secret: str) -> str:
+def exchange(outputs: dict[str, Any], subject_token: str, audience: str, secret: str) -> str:
     """The exchanged access token; SystemExit with the OAuth error code otherwise."""
     form = {**exchange_form(subject_token, audience),
             "client_id": outputs["ExchangeClientId"], "client_secret": secret}  # fmt: skip
@@ -67,7 +70,7 @@ def exchange(outputs: dict, subject_token: str, audience: str, secret: str) -> s
     )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https_only
-            return json.load(response)["access_token"]
+            return str(json.load(response)["access_token"])
     except urllib.error.HTTPError as error:
         try:
             code = json.load(error).get("error", "")
@@ -76,7 +79,9 @@ def exchange(outputs: dict, subject_token: str, audience: str, secret: str) -> s
         raise SystemExit(f"token exchange refused: {code or error.code}") from None
 
 
-def exchanged_token(session, account: str, env: str, outputs: dict, subject_token: str) -> str:
+def exchanged_token(
+    session: Any, account: str, env: str, outputs: dict[str, Any], subject_token: str
+) -> str:
     tester = tester_session(session, account, env)
     secret_string = tester.client("secretsmanager").get_secret_value(
         SecretId=outputs["ExchangeSecretArn"]

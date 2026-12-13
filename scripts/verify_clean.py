@@ -26,6 +26,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -57,7 +58,7 @@ KEY_GONE = ("PendingDeletion",)
 WARNINGS: set[str] = set()
 
 
-def tagged_left(arn: str, cognito, kms, warnings: set[str] = WARNINGS) -> bool:
+def tagged_left(arn: str, cognito: Any, kms: Any, warnings: set[str] = WARNINGS) -> bool:
     """Whether a resource the tagging API lists still exists: it lists deleted pools for a
     while, and keys scheduled for deletion until KMS deletes them. A key whose policy lets the
     caller read nothing is a warning and does not count: the check goes on."""
@@ -78,11 +79,11 @@ def tagged_left(arn: str, cognito, kms, warnings: set[str] = WARNINGS) -> bool:
     return True
 
 
-def paged(client, op: str, key: str, **kwargs) -> list:
+def paged(client: Any, op: str, key: str, **kwargs: Any) -> list[Any]:
     return [x for page in client.get_paginator(op).paginate(**kwargs) for x in page[key]]
 
 
-def deployments_left(codedeploy, cloudwatch, n: Names) -> list[str]:
+def deployments_left(codedeploy: Any, cloudwatch: Any, n: Names) -> list[str]:
     """The functions' CodeDeploy application and the environment's alarms, found by name: the
     tagging API lists only what got the tags."""
     apps = paged(codedeploy, "list_applications", "applications")
@@ -91,7 +92,7 @@ def deployments_left(codedeploy, cloudwatch, n: Names) -> list[str]:
     return [a for a in apps + alarms if n.owns(a)]
 
 
-def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
+def env_checks(session: Any, env: str) -> dict[str, Callable[[], list[str]]]:
     n = Names(env, "", "", "")
     dash, snake = f"{PREFIX}-{env}-", f"pii_token_{env.replace('-', '_')}_"
     logs = session.client("logs")
@@ -165,7 +166,7 @@ def env_checks(session, env: str) -> dict[str, Callable[[], list[str]]]:
             "service resource": services, "deployment": deployments}  # fmt: skip
 
 
-def account_checks(session) -> dict[str, Callable[[], list[str]]]:
+def account_checks(session: Any) -> dict[str, Callable[[], list[str]]]:
     def stacks() -> list[str]:
         live = paged(session.client("cloudformation"), "list_stacks", "StackSummaries")
         wanted = (TOOLKIT_STACK, POLICIES_STACK, ACCOUNT_STACK, ACCOUNT_ROLES_STACK)

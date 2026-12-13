@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from ops import config, run
 from ops.config import ConfigError, Request
@@ -31,7 +32,7 @@ def _plan(argv: list[str]) -> int:
         args.target, cli, frozenset(args.shell) & frozenset(config.GUARDED_SHELL_VARS)
     )
     host = Host(args.repo, args.home, args.uid, args.gid, args.image, args.tty)
-    data: dict = {}
+    data: dict[str, Any] = {}
     try:
         data = config.load(Path(config.CONFIG_FILE))
         arguments, _ = plan(args.target, host, request, data)

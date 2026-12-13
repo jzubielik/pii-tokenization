@@ -16,6 +16,25 @@ ignore = ["S101"]
 # and a SafeLoader subclass that reads CloudFormation tags.
 "tests/*" = ["S105", "S311", "S506"]
 
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["piitoken", "lambdas", "agent", "infra", "scripts", "ops", "evals"]
+explicit_package_bases = true
+exclude = ["^evals/tests/"]
+
+# Libraries without type information: boto3, botocore and PyYAML publish none in their
+# packages, and inspect_ai is installed in the image's evaluation environment only. What they
+# return is Any, so the shape of an AWS response is not checked.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*", "yaml.*", "inspect_ai.*"]
+ignore_missing_imports = true
+
+# The solver and scorer decorators of inspect_ai, untyped for the reason above.
+[[tool.mypy.overrides]]
+module = ["evals.agent_task", "evals.detector_task"]
+disallow_untyped_decorators = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

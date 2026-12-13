@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Any
 
 from aws_cdk import ArnFormat, CfnOutput, Fn, RemovalPolicy, Stack
 from aws_cdk import aws_bedrockagentcore as agentcore
@@ -12,6 +13,7 @@ from infra.config import MCP_PROTOCOL_VERSION, REQUIRED_GROUP
 from infra.naming import Names
 from infra.retention import DEFAULTS, Retention
 from infra.stacks.encryption import kms_via
+from infra.stacks.l1 import l1
 from infra.stacks.masking import data_protection_policy
 from infra.stacks.nag import acknowledge_wildcard
 from lambdas.tools import TOOL_SCHEMAS
@@ -92,7 +94,7 @@ class GatewayStack(Stack):
         tools: lambda_.IFunction,
         key: kms.IKey,
         periods: Retention = DEFAULTS,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
@@ -253,7 +255,9 @@ class GatewayStack(Stack):
 
         G = agentcore.CfnGateway
 
-        def interceptor(function: lambda_.IFunction):
+        def interceptor(
+            function: lambda_.IFunction,
+        ) -> agentcore.CfnGateway.InterceptorConfigurationProperty:
             return G.InterceptorConfigurationProperty(
                 lambda_=G.LambdaInterceptorConfigurationProperty(arn=function.function_arn)
             )
@@ -261,14 +265,11 @@ class GatewayStack(Stack):
         # L1: the Gateway construct always sets the MCP protocol with semantic search, and a
         # gateway with a Runtime target must have no protocol type.
         protocol = (
-            {
-                "protocol_type": "MCP",
-                "protocol_configuration": G.GatewayProtocolConfigurationProperty(
-                    mcp=G.MCPGatewayConfigurationProperty(supported_versions=mcp_versions)
-                ),
-            }
+            G.GatewayProtocolConfigurationProperty(
+                mcp=G.MCPGatewayConfigurationProperty(supported_versions=mcp_versions)
+            )
             if mcp_versions
-            else {}
+            else None
         )
         gateway = G(
             self,
@@ -303,7 +304,8 @@ class GatewayStack(Stack):
             policy_engine_configuration=G.GatewayPolicyEngineConfigurationProperty(
                 arn=self.engine.attr_policy_engine_arn, mode="ENFORCE"
             ),
-            **protocol,
+            protocol_type="MCP" if protocol else None,
+            protocol_configuration=protocol,
         )
         gateway.apply_removal_policy(RemovalPolicy.DESTROY)
         gateway.node.add_dependency(engine_access)
@@ -414,7 +416,7 @@ class GatewayStack(Stack):
              ":log-stream:*"],
         )  # fmt: skip
         account_logs = f"arn:{self.partition}:logs:{self.region}:{self.account}:*"
-        group.node.default_child.add_property_override(
+        l1(group, logs.CfnLogGroup).add_property_override(
             "ResourcePolicyDocument",
             {
                 "Version": "2012-10-17",
@@ -473,7 +475,7 @@ GATEWAY_LOG_FIELDS = (
 )  # fmt: skip
 
 
-def _schema(T, schema: dict):
+def _schema(T: Any, schema: dict[str, Any]) -> Any:
     properties = schema.get("properties")
     return T.SchemaDefinitionProperty(
         type=schema["type"],
@@ -484,7 +486,7 @@ def _schema(T, schema: dict):
     )
 
 
-def _tool(T, spec: dict):
+def _tool(T: Any, spec: dict[str, Any]) -> Any:
     return T.ToolDefinitionProperty(
         name=spec["name"],
         description=spec["description"],

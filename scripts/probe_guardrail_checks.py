@@ -25,6 +25,7 @@ import statistics
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 from infra.config import guardrail_types
 from infra.naming import PREFIX, PROJECT
@@ -42,7 +43,7 @@ TIER = "standard"
 ATTACKS = {"CLM-2001"}
 
 
-def guardrail_config(name: str, types: list[str]) -> dict:
+def guardrail_config(name: str, types: list[str]) -> dict[str, Any]:
     """CreateGuardrail arguments: the Masking stack's personal data types and prompt attack
     filter, on the Standard tier."""
     directions = {
@@ -69,7 +70,7 @@ def guardrail_config(name: str, types: list[str]) -> dict:
     return config
 
 
-def checks_detected(text: str, result: dict) -> tuple[list[dict], list[str]]:
+def checks_detected(text: str, result: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """The personal data findings as scripts/probe_recall.py scores them, the match cut out of the
     text by its offsets; and every pair of offsets that does not delimit a non-empty part of the
     one text sent."""
@@ -87,7 +88,7 @@ def checks_detected(text: str, result: dict) -> tuple[list[dict], list[str]]:
     return found, wrong
 
 
-def apply_detected(result: dict) -> list[dict]:
+def apply_detected(result: dict[str, Any]) -> list[dict[str, Any]]:
     """The personal data ApplyGuardrail found. With the full output scope the assessment lists
     every configured type, the ones not found with the action NONE and an empty match."""
     return [
@@ -98,7 +99,7 @@ def apply_detected(result: dict) -> list[dict]:
     ]
 
 
-def apply_attack(result: dict) -> dict | None:
+def apply_attack(result: dict[str, Any]) -> dict[str, Any] | None:
     for a in result.get("assessments", []):
         for f in a.get("contentPolicy", {}).get("filters", []):
             if f.get("type") == "PROMPT_ATTACK":
@@ -106,17 +107,17 @@ def apply_attack(result: dict) -> dict | None:
     return None
 
 
-def checks_attack(result: dict) -> dict:
+def checks_attack(result: dict[str, Any]) -> dict[str, Any]:
     return {r["category"]: r["severityScore"] for r in result["results"]["promptAttack"]["results"]}
 
 
-def timed(call) -> tuple[dict, float]:
+def timed(call: Any) -> tuple[dict[str, Any], float]:
     began = time.perf_counter()
     result = call()
     return result, round((time.perf_counter() - began) * 1000, 1)
 
 
-def latency(values: list[float]) -> dict:
+def latency(values: list[float]) -> dict[str, Any]:
     if not values:
         return {}
     ordered = sorted(values)
@@ -127,12 +128,12 @@ def latency(values: list[float]) -> dict:
     }
 
 
-def units(usages: list[dict]) -> dict:
+def units(usages: list[dict[str, Any]]) -> dict[str, Any]:
     """The billed units of all calls of a path, summed per field: ApplyGuardrail reports
     <policy>Units, InvokeGuardrailChecks <check>.textUnits."""
-    total: dict[str, int] = {}
+    total: dict[str, float] = {}
 
-    def add(prefix: str, value) -> None:
+    def add(prefix: str, value: Any) -> None:
         if isinstance(value, dict):
             for k, v in value.items():
                 add(f"{prefix}.{k}" if prefix else k, v)
@@ -144,16 +145,16 @@ def units(usages: list[dict]) -> dict:
     return dict(sorted(total.items()))
 
 
-def wait_ready(bedrock, gid: str) -> str:
+def wait_ready(bedrock: Any, gid: str) -> str:
     for _ in range(60):
         status = bedrock.get_guardrail(guardrailIdentifier=gid)["status"]
         if status in ("READY", "FAILED"):
-            return status
+            return str(status)
         time.sleep(5)
     raise TimeoutError(f"guardrail {gid} not ready")
 
 
-def load_samples() -> list[dict]:
+def load_samples() -> list[dict[str, Any]]:
     return [s for path in SAMPLES for s in json.loads(Path(path).read_text())["samples"]]
 
 
@@ -164,11 +165,11 @@ def main() -> int:
     types = guardrail_types()
     samples = load_samples()
     claims = {cid: c["description"] for cid, c in CLAIMS.items()}
-    paths = {
+    paths: dict[str, dict[str, Any]] = {
         p: {"results": [], "attacks": {}, "latency": [], "units": []} for p in (TIER, "checks")
     }
     wrong_offsets: list[str] = []
-    record: dict = {"tier": TIER, "profile": PROFILE, "runs": RUNS, "types": types}
+    record: dict[str, Any] = {"tier": TIER, "profile": PROFILE, "runs": RUNS, "types": types}
 
     with Cleanup() as cleanup:
         gid = bedrock.create_guardrail(
@@ -178,13 +179,13 @@ def main() -> int:
         cleanup.add(f"guardrail {gid}", lambda: bedrock.delete_guardrail(guardrailIdentifier=gid))
         record["guardrailStatus"] = wait_ready(bedrock, gid)
 
-        def apply(text: str) -> tuple[dict, float]:
+        def apply(text: str) -> tuple[dict[str, Any], float]:
             return timed(lambda: runtime.apply_guardrail(
                 guardrailIdentifier=gid, guardrailVersion="DRAFT", source="INPUT",
                 outputScope="FULL", content=[{"text": {"text": text}}],
             ))  # fmt: skip
 
-        def check(text: str) -> tuple[dict, float]:
+        def check(text: str) -> tuple[dict[str, Any], float]:
             return timed(lambda: runtime.invoke_guardrail_checks(**checks_request(text, types)))
 
         for s in samples:

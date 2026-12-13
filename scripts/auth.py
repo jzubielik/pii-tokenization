@@ -33,6 +33,7 @@ import urllib.request
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 PORT = 8976
 REDIRECT_URI = f"http://localhost:{PORT}/callback"
@@ -114,7 +115,7 @@ def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT, host: str = "127.0
     result: dict[str, object] = {}
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 - name required by http.server
+        def do_GET(self) -> None:  # noqa: N802 - name required by http.server
             if urllib.parse.urlsplit(self.path).path != "/callback":
                 self.send_error(404)  # e.g. the browser asking for /favicon.ico
                 return
@@ -129,7 +130,9 @@ def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT, host: str = "127.0
             self.end_headers()
             self.wfile.write(body.encode())
 
-        def log_message(self, *args):  # the request line contains the code: keep it out of logs
+        def log_message(
+            self, *args: Any
+        ) -> None:  # the request line contains the code: keep it out of logs
             pass
 
     deadline = time.monotonic() + timeout
@@ -145,7 +148,7 @@ def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT, host: str = "127.0
     return str(result["code"])
 
 
-def _post_form(url: str, fields: dict[str, str]) -> dict:
+def _post_form(url: str, fields: dict[str, str]) -> dict[str, Any]:
     """POST a form to the token endpoint. TokenError carries only the OAuth error code."""
     # The form carries a code or a refresh token: any scheme but https is refused.
     if not url.startswith("https://"):
@@ -154,7 +157,8 @@ def _post_form(url: str, fields: dict[str, str]) -> dict:
     request = urllib.request.Request(url, data=data, method="POST")  # noqa: S310 - https above
     try:
         with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https above
-            return json.load(response)
+            answer: dict[str, Any] = json.load(response)
+            return answer
     except urllib.error.HTTPError as error:
         try:
             code = json.load(error).get("error", "")
@@ -165,10 +169,12 @@ def _post_form(url: str, fields: dict[str, str]) -> dict:
         raise TokenError("unreachable") from None
 
 
-def _claims(token: str) -> dict:
+def _claims(token: str) -> dict[str, Any]:
     try:
         payload = token.split(".")[1]
-        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        padded = payload + "=" * (-len(payload) % 4)
+        claims: dict[str, Any] = json.loads(base64.urlsafe_b64decode(padded))
+        return claims
     except (IndexError, ValueError):
         return {}
 
@@ -180,7 +186,7 @@ def _cache_path(env: str, user: str) -> Path:
     return CACHE_ROOT / env / f"{user}.json"
 
 
-def _write_cache(path: Path, content: dict) -> None:
+def _write_cache(path: Path, content: dict[str, Any]) -> None:
     """Directory 0700, file 0600: the tokens are readable by this OS user only."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     for directory in (path.parent.parent, path.parent):
@@ -200,9 +206,9 @@ def login(
     env: str,
     user: str,
     audience: str,
-    open_browser=webbrowser.open,
+    open_browser: Any = webbrowser.open,
     listen_host: str = "127.0.0.1",
-) -> dict:
+) -> dict[str, Any]:
     """Log ``user`` in through the browser and cache the tokens. Returns the access token's
     claims that the gateway checks (never the token itself)."""
     path = _cache_path(env, user)
@@ -251,7 +257,7 @@ def login(
     return {k: claims.get(k) for k in SHOWN_CLAIMS} | {"expires_at": expires_at}
 
 
-def access_token(ep: Endpoints, env: str, user: str, now=time.time) -> str:
+def access_token(ep: Endpoints, env: str, user: str, now: Any = time.time) -> str:
     """The cached access token, refreshed when it is about to expire. LoginRequired otherwise."""
     path = _cache_path(env, user)
     hint = _login_hint(env, user)
@@ -263,7 +269,7 @@ def access_token(ep: Endpoints, env: str, user: str, now=time.time) -> str:
         # The environment was destroyed and deployed again: a new user pool and app client.
         raise LoginRequired(f"the saved login of '{user}' is for an earlier deployment; {hint}")
     if cache["expires_at"] - now() > MIN_VALIDITY:
-        return cache["access_token"]
+        return str(cache["access_token"])
     try:
         tokens = _post_form(
             f"{ep.login_domain}/oauth2/token",
@@ -282,7 +288,7 @@ def access_token(ep: Endpoints, env: str, user: str, now=time.time) -> str:
         expires_at=now() + int(tokens["expires_in"]),
     )
     _write_cache(path, cache)
-    return cache["access_token"]
+    return str(cache["access_token"])
 
 
 def main(argv: list[str] | None = None) -> int:

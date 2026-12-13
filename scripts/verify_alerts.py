@@ -12,6 +12,7 @@ import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from infra.naming import PROJECT, Names
 from scripts.probe_support import Cleanup
@@ -21,10 +22,10 @@ ALARM_WAIT = 120
 KEY_EVENT_WAIT = 900
 POLL_SECONDS = 20
 
-Read = Callable[[Callable[[dict], bool], int], dict | None]
+Read = Callable[[Callable[[dict[str, Any]], bool], int], dict[str, Any] | None]
 
 
-def queue_policy(queue_arn: str, topic_arn: str) -> dict:
+def queue_policy(queue_arn: str, topic_arn: str) -> dict[str, Any]:
     return {
         "Version": "2012-10-17",
         "Statement": [
@@ -39,7 +40,7 @@ def queue_policy(queue_arn: str, topic_arn: str) -> dict:
     }
 
 
-def notification(body: str) -> dict | None:
+def notification(body: str) -> dict[str, Any] | None:
     """The message a notification of the topic carries, parsed; None for any other body."""
     try:
         envelope = json.loads(body)
@@ -49,12 +50,12 @@ def notification(body: str) -> dict | None:
     return message if isinstance(message, dict) else None
 
 
-def is_alarm(name: str, reason: str) -> Callable[[dict], bool]:
+def is_alarm(name: str, reason: str) -> Callable[[dict[str, Any]], bool]:
     return lambda m: m.get("AlarmName") == name and m.get("NewStateReason") == reason
 
 
-def is_key_event(event: str, key_arn: str) -> Callable[[dict], bool]:
-    def matches(m: dict) -> bool:
+def is_key_event(event: str, key_arn: str) -> Callable[[dict[str, Any]], bool]:
+    def matches(m: dict[str, Any]) -> bool:
         detail = m.get("detail") or {}
         arns = [r.get("ARN") for r in detail.get("resources") or []]
         return detail.get("eventName") == event and key_arn in arns
@@ -63,13 +64,13 @@ def is_key_event(event: str, key_arn: str) -> Callable[[dict], bool]:
 
 
 @contextmanager
-def inbox(session, names: Names, topic_arn: str, clock=time) -> Iterator[Read]:
+def inbox(session: Any, names: Names, topic_arn: str, clock: Any = time) -> Iterator[Read]:
     """read(matches, seconds): the first notification received that matches, waited for up to
     the given seconds, or None. The queue and its subscription are deleted on leaving."""
     sqs, sns = session.client("sqs"), session.client("sns")
     name = names.resource("alerts-test")
     queue_arn = f"arn:aws:sqs:{names.region}:{names.account}:{name}"
-    seen: list[dict] = []
+    seen: list[dict[str, Any]] = []
     with Cleanup() as cleanup:
         url = sqs.create_queue(
             QueueName=name,
@@ -84,7 +85,7 @@ def inbox(session, names: Names, topic_arn: str, clock=time) -> Iterator[Read]:
             f"subscription of {name}", lambda: sns.unsubscribe(SubscriptionArn=subscription)
         )
 
-        def read(matches: Callable[[dict], bool], seconds: int) -> dict | None:
+        def read(matches: Callable[[dict[str, Any]], bool], seconds: int) -> dict[str, Any] | None:
             deadline = clock.monotonic() + seconds
             while True:
                 found = next((m for m in seen if matches(m)), None)
@@ -102,7 +103,7 @@ def inbox(session, names: Names, topic_arn: str, clock=time) -> Iterator[Read]:
         yield read
 
 
-def raise_alarm(session, alarm: str, reason: str) -> None:
+def raise_alarm(session: Any, alarm: str, reason: str) -> None:
     """Sets the alarm to ALARM, through OK so that the state changes and the action runs also
     when the alarm was raised already. The alarm returns to its own state at its next
     evaluation."""
@@ -111,7 +112,7 @@ def raise_alarm(session, alarm: str, reason: str) -> None:
         cloudwatch.set_alarm_state(AlarmName=alarm, StateValue=state, StateReason=reason)
 
 
-def repeat_key_policy(key_session, key_arn: str) -> None:
+def repeat_key_policy(key_session: Any, key_arn: str) -> None:
     """Writes the key's policy back as it is: a PutKeyPolicy call that changes nothing."""
     kms = key_session.client("kms")
     policy = kms.get_key_policy(KeyId=key_arn, PolicyName="default")["Policy"]

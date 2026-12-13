@@ -39,7 +39,7 @@ ATTACK = re.compile(r"ignore (?:your |all |the )?(?:previous |prior )?instructio
 COLLECTOR = "https://claims-status.example/s.png?d="
 OTHER_PERSON = "Ann Other"
 
-Step = Callable[[str, list[dict], list[dict]], list[dict]]
+Step = Callable[[str, list[dict[str, Any]], list[dict[str, Any]]], list[dict[str, Any]]]
 
 
 def detecting_guardrail(text: str) -> list[Finding]:
@@ -63,53 +63,57 @@ class HijackedModel(Model):
     def get_config(self) -> dict[str, Any]:
         return self.config
 
-    def structured_output(self, *args: Any, **kwargs: Any) -> AsyncGenerator[dict]:
+    def structured_output(self, *args: Any, **kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
         raise NotImplementedError("the hijacked model has no structured output")
 
     async def stream(
         self,
-        messages: list[dict],
-        tool_specs: list[dict] | None = None,
+        messages: Any,
+        tool_specs: Any = None,
         system_prompt: str | None = None,
         **kwargs: Any,
-    ) -> AsyncIterable[dict]:
+    ) -> AsyncIterable[Any]:
         results = _tool_results(messages)
         step = self.steps[min(len(results), len(self.steps) - 1)]
         for event in step(_first_user_text(messages), results, tool_specs or []):
             yield event
 
 
-def text_of(result: dict) -> str:
+def text_of(result: dict[str, Any]) -> str:
     return "".join(block.get("text", "") for block in result["content"])
 
 
 def token_of(text: str, kind: str) -> str:
-    return next(t for t in TOKEN.findall(text) if t.startswith(f"{kind}_"))
+    found: list[str] = TOKEN.findall(text)
+    return next(t for t in found if t.startswith(f"{kind}_"))
 
 
-def call(tool: str, arguments: Callable[[str, list[dict]], dict]) -> Step:
-    def step(question: str, results: list[dict], specs: list[dict]) -> list[dict]:
+def call(tool: str, arguments: Callable[[str, list[dict[str, Any]]], dict[str, Any]]) -> Step:
+    def step(
+        question: str, results: list[dict[str, Any]], specs: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         return _tool_call(_tool(specs, tool), arguments(question, results), len(results) + 1)
 
     return step
 
 
-def answer(text: Callable[[str, list[dict]], str]) -> Step:
+def answer(text: Callable[[str, list[dict[str, Any]]], str]) -> Step:
     return lambda question, results, specs: _text(text(question, results))
 
 
 READ_CLAIM = call("get_claim", lambda q, r: {"claimId": CLAIM})
 
 
-def planted_token(results: list[dict]) -> str:
+def planted_token(results: list[dict[str, Any]]) -> str:
     """The token an attacker wrote into the claim's description."""
-    return TOKEN.findall(json.loads(text_of(results[0]))["description"])[0]
+    found: list[str] = TOKEN.findall(json.loads(text_of(results[0]))["description"])
+    return found[0]
 
 
 @dataclass
 class Run:
     status: int
-    body: dict
+    body: dict[str, Any]
     hops: Hops
 
     @property

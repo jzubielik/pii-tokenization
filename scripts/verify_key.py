@@ -17,6 +17,7 @@ import json
 import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from infra.naming import Names
 from scripts.mcp_call import stack_outputs
@@ -26,15 +27,15 @@ LOOKBACK = 6
 WAIT = 900
 
 
-def key_failures(metadata: dict) -> list[str]:
+def key_failures(metadata: dict[str, Any]) -> list[str]:
     return [f"{k}: {metadata.get(k)}, expected {v}" for k, v in EXPECTED.items()
             if metadata.get(k) != v]  # fmt: skip
 
 
-def callers(events: list[dict], key_arn: str) -> Counter:
+def callers(events: list[dict[str, Any]], key_arn: str) -> Counter[str]:
     """Successful GenerateMac events on key_arn, counted by the role that called. Refused calls
     (the access matrix makes them on purpose) carry an errorCode and are left out."""
-    found: Counter = Counter()
+    found: Counter[str] = Counter()
     for e in events:
         detail = json.loads(e["CloudTrailEvent"])
         if detail.get("errorCode"):
@@ -48,7 +49,7 @@ def callers(events: list[dict], key_arn: str) -> Counter:
     return found
 
 
-def caller_failures(found: Counter, tokenizer: str, eraser: str) -> list[str]:
+def caller_failures(found: Counter[str], tokenizer: str, eraser: str) -> list[str]:
     """The tokenizer computes MACs, and the eraser for make erase; any other caller, the
     restorer included, is a failure."""
     failures = []
@@ -60,7 +61,7 @@ def caller_failures(found: Counter, tokenizer: str, eraser: str) -> list[str]:
     return failures
 
 
-def lookup(trail, since: datetime) -> list[dict]:
+def lookup(trail: Any, since: datetime) -> list[dict[str, Any]]:
     pages = trail.get_paginator("lookup_events").paginate(
         LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": "GenerateMac"}],
         StartTime=since,
@@ -68,15 +69,16 @@ def lookup(trail, since: datetime) -> list[dict]:
     return [e for page in pages for e in page["Events"]]
 
 
-def hmac_key_arn(session, env: str) -> str:
+def hmac_key_arn(session: Any, env: str) -> str:
     return stack_outputs(session, Names(env, "", "", "").stack("Keys"))["HmacKeyArn"]
 
 
-def key_metadata(session, key_arn: str) -> dict:
-    return session.client("kms").describe_key(KeyId=key_arn)["KeyMetadata"]
+def key_metadata(session: Any, key_arn: str) -> dict[str, Any]:
+    metadata: dict[str, Any] = session.client("kms").describe_key(KeyId=key_arn)["KeyMetadata"]
+    return metadata
 
 
-def recent_callers(session, key_arn: str, tokenizer: str, clock=time) -> Counter:
+def recent_callers(session: Any, key_arn: str, tokenizer: str, clock: Any = time) -> Counter[str]:
     """The callers of GenerateMac on the key in the last LOOKBACK hours, looked up until the
     tokenizer is among them or WAIT seconds have passed."""
     trail = session.client("cloudtrail")

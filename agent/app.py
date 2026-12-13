@@ -22,18 +22,19 @@ from agent.scripted_model import ScriptedModel
 logger = logging.getLogger(__name__)
 
 
-def bearer(headers: dict) -> str:
+def bearer(headers: dict[str, Any]) -> str:
     """The token the gateway sent; the Runtime's authorizer has verified it."""
     lowered = {k.lower(): v for k, v in headers.items()}
     scheme, _, token = lowered.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise PermissionError("no bearer token in the request")
-    return token
+    return str(token)
 
 
 def subject(token: str) -> str:
     payload = token.split(".")[1]
-    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    return str(claims["sub"])
 
 
 # Amazon Nova writes its reasoning during tool calls in <thinking> tags
@@ -67,14 +68,14 @@ tools do not return what the question needs, say so."""
 
 
 def handle(
-    payload: dict,
-    headers: dict,
+    payload: dict[str, Any],
+    headers: dict[str, Any],
     session_id: str | None,
     *,
     make_model: Callable[[str], Any],
     open_tools: Callable[[str], Any],
     open_session: Callable[[str, str], Any],
-) -> dict:
+) -> dict[str, Any]:
     token = bearer(headers)
     if not isinstance(session_id, str) or not session_id.strip():
         # Without a session id the history has no key.
@@ -93,7 +94,7 @@ def handle(
     return {"answer": answer, "sessionId": session_id}
 
 
-def model_config(model_id: str) -> dict:
+def model_config(model_id: str) -> dict[str, Any]:
     """The model's settings, shared with the agent evaluation's local variants
     (docs/evaluation.md, section 4.3). The model calls carry no guardrail: personal data is
     replaced before the model sees a text, and a guardrail that masks the model's answer masked
@@ -140,7 +141,7 @@ class InvocationFailed(Exception):
     """An invocation failed. The cause is logged by its type only."""
 
 
-def without_details(call: Callable[[], dict]) -> dict:
+def without_details(call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     """The result of call; a failure is passed on as InvocationFailed without the cause. The
     Runtime logs the exception it receives with its traceback, and a cause's message can hold
     a value (a KeyError names its key, a client error quotes its parameters)."""
@@ -157,7 +158,7 @@ def create_app() -> Any:
     app = BedrockAgentCoreApp()
 
     @app.entrypoint
-    def invoke(payload: dict, context: Any) -> dict:
+    def invoke(payload: dict[str, Any], context: Any) -> dict[str, Any]:
         return without_details(
             lambda: handle(
                 payload,

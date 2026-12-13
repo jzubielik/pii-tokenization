@@ -15,6 +15,7 @@ import secrets
 import string
 import sys
 from pathlib import Path
+from typing import Any
 
 import boto3
 
@@ -36,7 +37,7 @@ def password() -> str:
     return "".join(chars)
 
 
-def ensure_user(cognito, pool: str, name: str, group: str | None) -> tuple[str, str]:
+def ensure_user(cognito: Any, pool: str, name: str, group: str | None) -> tuple[str, str]:
     try:
         cognito.admin_create_user(UserPoolId=pool, Username=name, MessageAction="SUPPRESS")
         state = "created"

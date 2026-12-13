@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from typing import Any
 
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
@@ -33,7 +34,7 @@ TOOL = "Claims___get_claim"
 EARLIER_VERSION = "2025-03-26"
 
 
-def meta() -> dict:
+def meta() -> dict[str, Any]:
     return {
         "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
         "io.modelcontextprotocol/clientInfo": {"name": "pii-token-mcp-probe", "version": "0"},
@@ -41,7 +42,7 @@ def meta() -> dict:
     }
 
 
-def requests() -> list[tuple[dict, dict]]:
+def requests() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """The JSON-RPC bodies and the MCP headers of each request (AgentCore guide, Call a tool)."""
     version = {"MCP-Protocol-Version": MCP_PROTOCOL_VERSION}
     call = {**version, "Mcp-Method": "tools/call", "Mcp-Name": TOOL}
@@ -61,7 +62,7 @@ def requests() -> list[tuple[dict, dict]]:
     ]  # fmt: skip
 
 
-def summary(calls: list[dict]) -> list[dict]:
+def summary(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Per request: the HTTP status and the names of the parts of its result, no values."""
     rows = []
     for call in calls:
@@ -81,7 +82,9 @@ def summary(calls: list[dict]) -> list[dict]:
     return rows
 
 
-def signed_post(session, region: str, url: str, body: dict, headers: dict) -> dict:
+def signed_post(
+    session: Any, region: str, url: str, body: dict[str, Any], headers: dict[str, Any]
+) -> dict[str, Any]:
     headers = {"Content-Type": "application/json",
                "Accept": "application/json, text/event-stream", **headers}  # fmt: skip
     data = json.dumps(body).encode()
@@ -99,16 +102,16 @@ def signed_post(session, region: str, url: str, body: dict, headers: dict) -> di
     return {"request": body, "requestHeaders": headers, "status": status, "responseBody": text}
 
 
-def wait(read, done: tuple[str, ...]) -> str:
+def wait(read: Any, done: tuple[str, ...]) -> str:
     for _ in range(60):
         status = read()["status"]
         if status in done:
-            return status
+            return str(status)
         time.sleep(5)
     raise SystemExit("timed out waiting for the probe gateway")
 
 
-def delete_target(control, gateway_id: str, target_id: str) -> None:
+def delete_target(control: Any, gateway_id: str, target_id: str) -> None:
     control.delete_gateway_target(gatewayIdentifier=gateway_id, targetId=target_id)
     for _ in range(60):
         try:
@@ -119,7 +122,7 @@ def delete_target(control, gateway_id: str, target_id: str) -> None:
     raise TimeoutError(f"target {target_id} still exists")
 
 
-def delete_gateway(control, gateway_id: str) -> None:
+def delete_gateway(control: Any, gateway_id: str) -> None:
     for _ in range(30):
         try:
             control.delete_gateway(gatewayIdentifier=gateway_id)
@@ -137,7 +140,7 @@ def main() -> int:
     tools_arn = tools["Configuration"]["FunctionArn"]
     name = f"{PREFIX}-{env}-mcp-probe"
     tags = {"project": PROJECT, "env": env}
-    record: dict = {"version": MCP_PROTOCOL_VERSION, "calls": []}
+    record: dict[str, Any] = {"version": MCP_PROTOCOL_VERSION, "calls": []}
     with Cleanup() as cleanup:
         role = iam.create_role(
             RoleName=name,
@@ -170,7 +173,11 @@ def main() -> int:
         )
         gateway_id, url = gateway["gatewayId"], gateway["gatewayUrl"]
         cleanup.add(f"gateway {gateway_id}", lambda: delete_gateway(control, gateway_id))
-        read_gateway = lambda: control.get_gateway(gatewayIdentifier=gateway_id)  # noqa: E731
+
+        def read_gateway() -> dict[str, Any]:
+            found: dict[str, Any] = control.get_gateway(gatewayIdentifier=gateway_id)
+            return found
+
         record["gateway"] = wait(read_gateway, ("READY", "FAILED"))
         record["protocolConfiguration"] = read_gateway().get("protocolConfiguration")
         target = control.create_gateway_target(

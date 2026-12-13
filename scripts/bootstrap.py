@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -69,15 +70,15 @@ LIVE = [
 ]  # fmt: skip
 
 
-def caller(session, account: str) -> dict:
+def caller(session: Any, account: str) -> dict[str, Any]:
     """The profile's identity; stops unless it belongs to the account (ACCOUNT_ID_<name>)."""
-    me = session.client("sts").get_caller_identity()
+    me: dict[str, Any] = session.client("sts").get_caller_identity()
     if me["Account"] != account:
         raise SystemExit(f"profile is not in account {os.environ['ACCOUNT_NAME']}; nothing done")
     return me
 
 
-def preflight(session, region: str) -> dict:
+def preflight(session: Any, region: str) -> dict[str, Any]:
     bedrock = session.client("bedrock")
     xray = session.client("xray")
     logs = session.client("logs")
@@ -113,7 +114,7 @@ TRAIL_PARAMETER = "CreateManagementEventsTrail"
 KMS_SOURCE = "kms.amazonaws.com"
 
 
-def writes_management_events(selectors: dict) -> bool:
+def writes_management_events(selectors: dict[str, Any]) -> bool:
     """Whether a trail's event selectors include the write management events of KMS, the events
     the rule on key changes matches."""
     for selector in selectors.get("EventSelectors") or []:
@@ -134,7 +135,7 @@ def writes_management_events(selectors: dict) -> bool:
     return False
 
 
-def management_trail(cloudtrail, region: str) -> bool:
+def management_trail(cloudtrail: Any, region: str) -> bool:
     """Whether a trail other than the project's own logs the Region's management events. The
     project's trail is left out by its name, so the answer is the same before and after make
     bootstrap."""
@@ -150,7 +151,7 @@ def management_trail(cloudtrail, region: str) -> bool:
     return False
 
 
-def role_exists(iam, name: str) -> bool:
+def role_exists(iam: Any, name: str) -> bool:
     try:
         iam.get_role(RoleName=name)
     except iam.exceptions.NoSuchEntityException:
@@ -233,7 +234,7 @@ def trail_parameter(preflight_file: Path = PREFLIGHT) -> bool:
     return not recorded[TRAIL_RECORD]
 
 
-def bootstrap(session, me: dict, region: str) -> None:
+def bootstrap(session: Any, me: dict[str, Any], region: str) -> None:
     from infra.bootstrap_template import main as write_template
 
     partition = me["Arn"].split(":")[1]
@@ -282,17 +283,17 @@ def bootstrap(session, me: dict, region: str) -> None:
     print(f"{TOOLKIT_STACK}: {status}")
 
 
-def session_status(session, stack: str) -> str:
+def session_status(session: Any, stack: str) -> str:
     try:
         stacks = session.client("cloudformation").describe_stacks(StackName=stack)["Stacks"]
     except ClientError as e:
         if "does not exist" in str(e):
             return "absent"
         raise
-    return stacks[0]["StackStatus"]
+    return str(stacks[0]["StackStatus"])
 
 
-def project_stacks(session) -> list[str]:
+def project_stacks(session: Any) -> list[str]:
     """Environments still deployed: their CDK stacks."""
     pages = session.client("cloudformation").get_paginator("list_stacks")
     return [
@@ -303,7 +304,7 @@ def project_stacks(session) -> list[str]:
     ]
 
 
-def empty_bucket(session, bucket: str) -> None:
+def empty_bucket(session: Any, bucket: str) -> None:
     """Every version and delete marker (the assets bucket is versioned; an object of the
     unversioned trail bucket is listed as one version), then the bucket."""
     s3 = session.client("s3")
@@ -318,7 +319,7 @@ def empty_bucket(session, bucket: str) -> None:
     s3.delete_bucket(Bucket=bucket)
 
 
-def bucket_exists(session, bucket: str) -> bool:
+def bucket_exists(session: Any, bucket: str) -> bool:
     try:
         session.client("s3").head_bucket(Bucket=bucket)
     except ClientError as e:
@@ -328,14 +329,14 @@ def bucket_exists(session, bucket: str) -> bool:
     return True
 
 
-def delete_stack(session, stack: str) -> None:
+def delete_stack(session: Any, stack: str) -> None:
     cfn = session.client("cloudformation")
     print(f"--- {stack}", flush=True)
     cfn.delete_stack(StackName=stack)
     cfn.get_waiter("stack_delete_complete").wait(StackName=stack)
 
 
-def unbootstrap(session) -> None:
+def unbootstrap(session: Any) -> None:
     left = project_stacks(session)
     if left:
         raise SystemExit(f"environments are still deployed ({', '.join(left)}): "

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -23,22 +24,22 @@ from infra.retention import from_environ
 from scripts.account_observability import protection_policy, state
 
 
-def outputs(session, stack: str) -> dict:
+def outputs(session: Any, stack: str) -> dict[str, str]:
     found = session.client("cloudformation").describe_stacks(StackName=stack)
     return {o["OutputKey"]: o["OutputValue"] for o in found["Stacks"][0]["Outputs"]}
 
 
-def agent_log_group(session, env: str) -> str:
+def agent_log_group(session: Any, env: str) -> str:
     return outputs(session, f"PiiToken-{env}-Agent")["AgentLogGroup"]
 
 
-def require_account_settings(session) -> None:
+def require_account_settings(session: Any) -> None:
     account = state(session)
     if not all(account.values()):
         raise SystemExit(f"account settings missing ({account}): make account-observability first")
 
 
-def protect_agent_logs(session, env: str) -> None:
+def protect_agent_logs(session: Any, env: str) -> None:
     require_account_settings(session)
     logs = session.client("logs")
     group = agent_log_group(session, env)
@@ -71,11 +72,11 @@ SPAN_SERVICE = "xray.amazonaws.com"
 SPAN_ACTIONS = {"logs:PutLogEvents", "logs:*", "*"}
 
 
-def _as_list(value) -> list:
+def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
-def _xray_puts(statement: dict, group_arn: str) -> bool:
+def _xray_puts(statement: dict[str, Any], group_arn: str) -> bool:
     """Whether a statement is about X-Ray writing log events into this group."""
     principal = statement.get("Principal")
     services = _as_list(principal.get("Service", [])) if isinstance(principal, dict) else []
@@ -87,7 +88,7 @@ def _xray_puts(statement: dict, group_arn: str) -> bool:
     )
 
 
-def delivers_spans(documents: list[dict], group_arn: str) -> bool:
+def delivers_spans(documents: list[dict[str, Any]], group_arn: str) -> bool:
     """An Allow for X-Ray to put log events into the group, and no Deny of it. Measured
     2026-12-11 on a new Runtime: one statement, Principal Service xray.amazonaws.com, Action
     logs:PutLogEvents, Resource <group ARN>:*, conditions on the source account and X-Ray."""
@@ -98,7 +99,7 @@ def delivers_spans(documents: list[dict], group_arn: str) -> bool:
     )
 
 
-def require_span_delivery(logs, group: str) -> None:
+def require_span_delivery(logs: Any, group: str) -> None:
     # AgentCore grants X-Ray delivery into the agent's group with a resource policy on it, set
     # once, when the Runtime is created. Without that grant the spans go to aws/spans, outside
     # the group's key, retention and data protection: any other policy on the group does not

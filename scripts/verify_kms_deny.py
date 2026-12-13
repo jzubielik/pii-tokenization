@@ -17,16 +17,18 @@ that the simulator sees the role's statements.
 
 from __future__ import annotations
 
+from typing import Any
+
 from scripts.mcp_call import stack_outputs
 
 RUNTIME_ROLE = "AgentRoleF4A42D6B"
 
 
-def via(service: str, region: str) -> dict:
+def via(service: str, region: str) -> dict[str, Any]:
     return {"kms:ViaService": f"{service}.{region}.amazonaws.com"}
 
 
-def cases(region: str, memory_id: str, runtime_group_arn: str) -> list[dict]:
+def cases(region: str, memory_id: str, runtime_group_arn: str) -> list[dict[str, Any]]:
     """(name, key, action, context, expected allowed); key is "project" or "memory"."""
     other_group = runtime_group_arn.rsplit(":log-group:", 1)[0] + ":log-group:/aws/lambda/other"
     return [
@@ -68,20 +70,20 @@ def cases(region: str, memory_id: str, runtime_group_arn: str) -> list[dict]:
     ]  # fmt: skip
 
 
-def context_entries(context: dict) -> list[dict]:
+def context_entries(context: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         {"ContextKeyName": k, "ContextKeyValues": [v], "ContextKeyType": "string"}
         for k, v in context.items()
     ]
 
 
-def key_tags(tags: list[dict]) -> dict:
+def key_tags(tags: list[dict[str, Any]]) -> dict[str, Any]:
     """The key's tags as aws:ResourceTag/ context: the boundary's key statements require them,
     KMS supplies them from the key, the simulator does not."""
     return {f"aws:ResourceTag/{t['TagKey']}": t["TagValue"] for t in tags}
 
 
-def decide(result: dict) -> dict:
+def decide(result: dict[str, Any]) -> dict[str, Any]:
     """The simulator's decision for one case, with the statements that matched."""
     return {
         "decision": result["EvalDecision"],
@@ -92,7 +94,7 @@ def decide(result: dict) -> dict:
     }
 
 
-def failures(results: list[dict]) -> list[str]:
+def failures(results: list[dict[str, Any]]) -> list[str]:
     return [
         f"{r['name']}: {r['decision']}, expected {'allowed' if r['allowed'] else 'denied'}"
         for r in results
@@ -103,7 +105,7 @@ def failures(results: list[dict]) -> list[str]:
 CASE_NAMES = tuple(c["name"] for c in cases("", "", ":log-group:"))
 
 
-def decisions(session, account: str, env: str) -> list[dict]:
+def decisions(session: Any, account: str, env: str) -> list[dict[str, Any]]:
     """Every case with the simulator's decision for the Runtime role of the environment."""
     region = session.region_name
     agent = stack_outputs(session, f"PiiToken-{env}-Agent")

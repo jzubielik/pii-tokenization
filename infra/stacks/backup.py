@@ -22,6 +22,8 @@ a restore do not call it, so the policy does not name them.
 
 from __future__ import annotations
 
+from typing import Any
+
 from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_backup as backup
 from aws_cdk import aws_iam as iam
@@ -43,7 +45,7 @@ DAILY = "cron(0 5 * * ? *)"
 
 
 class BackupStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs) -> None:
+    def __init__(self, scope: Construct, construct_id: str, *, n: Names, **kwargs: Any) -> None:
         super().__init__(scope, construct_id, **kwargs)
         admin = self._role_arn(BACKUP_ADMIN_ROLE)
         backup_service = self._role_arn(BACKUP_SERVICE_ROLE)

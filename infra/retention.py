@@ -8,6 +8,7 @@ window is left: the Memory expiry, plus the runtime lifetime for a question stil
 """
 
 from dataclasses import dataclass, fields
+from typing import Any
 
 from aws_cdk import aws_logs as logs
 
@@ -74,7 +75,7 @@ SETTINGS = {
 }
 
 
-def from_context(get) -> Retention:
+def from_context(get: Any) -> Retention:
     """The periods given as context, the defaults for the others; ValueError on a value that is
     not a whole number or is outside its limits."""
     given = {}
@@ -89,13 +90,13 @@ def from_context(get) -> Retention:
     return Retention(**given)
 
 
-def from_environ(environ) -> Retention:
+def from_environ(environ: Any) -> Retention:
     """The periods set for the environment in local.mk, for the scripts that act outside CDK."""
     setting = {CONTEXT[name]: SETTINGS[name] for name in CONTEXT}
     return from_context(lambda key: environ.get(setting[key]))
 
 
-def retention_context(environ) -> list[str]:
+def retention_context(environ: Any) -> list[str]:
     """The context arguments for the periods set for the environment (make deploy)."""
     args = []
     for field in fields(Retention):

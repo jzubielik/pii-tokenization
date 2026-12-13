@@ -13,13 +13,14 @@ and the model in every destination Region with the condition bedrock:InferencePr
 
 import json
 import sys
+from typing import Any
 
 import boto3
 
 from infra.config import MODEL
 
 
-def in_region(bedrock, model: str) -> dict | None:
+def in_region(bedrock: Any, model: str) -> dict[str, Any] | None:
     try:
         details = bedrock.get_foundation_model(modelIdentifier=model)["modelDetails"]
     except bedrock.exceptions.ResourceNotFoundException:
@@ -29,7 +30,7 @@ def in_region(bedrock, model: str) -> dict | None:
     return {"modelId": model, "profileArn": None, "modelArns": [details["modelArn"]]}
 
 
-def through_profile(bedrock, model: str) -> dict | None:
+def through_profile(bedrock: Any, model: str) -> dict[str, Any] | None:
     suffix = f"foundation-model/{model}"
     paginator = bedrock.get_paginator("list_inference_profiles")
     for page in paginator.paginate(typeEquals="SYSTEM_DEFINED"):
@@ -47,7 +48,7 @@ def through_profile(bedrock, model: str) -> dict | None:
     return None
 
 
-def route(bedrock, model: str) -> dict:
+def route(bedrock: Any, model: str) -> dict[str, Any]:
     found = in_region(bedrock, model) or through_profile(bedrock, model)
     if found is None:
         raise SystemExit(f"{model} is neither in this Region nor in a geographic profile here")

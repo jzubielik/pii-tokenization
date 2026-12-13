@@ -12,6 +12,7 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from infra.naming import validate_env
 
@@ -57,7 +58,7 @@ class ConfigError(Exception):
     """A setting is missing or not allowed; the message is shown as is, without a traceback."""
 
 
-def load(path: Path) -> dict:
+def load(path: Path) -> dict[str, Any]:
     """The parsed local.toml; an empty configuration when the file does not exist."""
     try:
         text = path.read_text()
@@ -107,7 +108,7 @@ class Settings:
         return self.values.get(name, "")
 
 
-def resolve(request: Request, data: dict, profile_var: str) -> Settings:
+def resolve(request: Request, data: dict[str, Any], profile_var: str) -> Settings:
     """The settings in effect, the way the Makefile resolved them: the command line first, then
     the environment's table, then the account's table. ``profile_var`` names the setting whose
     value is the target's profile unless PROFILE is on the command line."""
@@ -128,7 +129,7 @@ def resolve(request: Request, data: dict, profile_var: str) -> Settings:
     return Settings(request.target, env, account, profile, values)
 
 
-def _require_config(request: Request, data: dict, s: Settings) -> None:
+def _require_config(request: Request, data: dict[str, Any], s: Settings) -> None:
     shell = [v for v in ("ACCOUNT", "PROFILE") if v in request.shell]
     if shell:
         raise ConfigError(
@@ -148,7 +149,7 @@ def _require_config(request: Request, data: dict, s: Settings) -> None:
             )
 
 
-def require_env(request: Request, data: dict, s: Settings) -> None:
+def require_env(request: Request, data: dict[str, Any], s: Settings) -> None:
     t = s.target
     if "ENV" in request.shell:
         raise ConfigError(
@@ -173,7 +174,7 @@ def require_env(request: Request, data: dict, s: Settings) -> None:
     _require_config(request, data, s)
 
 
-def require_account(request: Request, data: dict, s: Settings) -> None:
+def require_account(request: Request, data: dict[str, Any], s: Settings) -> None:
     t = s.target
     if s.env:
         raise ConfigError(f"'{t}' is an account target: ACCOUNT=<name>, not ENV")

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Any
 
 import boto3
 
@@ -23,8 +24,8 @@ PLAIN = ("12345678903", "Jane Doe", "12 Example Street")
 
 
 def role_session(
-    session, account: str, env: str, name: str, session_name: str = "acceptance-tests"
-):
+    session: Any, account: str, env: str, name: str, session_name: str = "acceptance-tests"
+) -> Any:
     """A session of pii-token-<env>-<name>; CloudTrail records session_name with it."""
     role = f"arn:aws:iam::{account}:role/{PREFIX}/{PREFIX}-{env}-{name}"
     c = session.client("sts").assume_role(RoleArn=role, RoleSessionName=session_name)["Credentials"]
@@ -36,7 +37,7 @@ def role_session(
     )
 
 
-def gateway_groups(logs, env: str) -> dict[str, str]:
+def gateway_groups(logs: Any, env: str) -> dict[str, str]:
     """The application log group of each gateway (Entry, Tools), named after its id."""
     n = Names(env, "", "", "")
     found = {}
@@ -49,7 +50,7 @@ def gateway_groups(logs, env: str) -> dict[str, str]:
     return found
 
 
-def read_entries(logs, groups: list[str], start_ms: int) -> list[dict]:
+def read_entries(logs: Any, groups: list[str], start_ms: int) -> list[dict[str, Any]]:
     entries = []
     for group in groups:
         for page in logs.get_paginator("filter_log_events").paginate(
@@ -60,7 +61,9 @@ def read_entries(logs, groups: list[str], start_ms: int) -> list[dict]:
     return entries
 
 
-def settled_entries(logs, groups: list[str], start_ms: int, clock=time) -> list[dict]:
+def settled_entries(
+    logs: Any, groups: list[str], start_ms: int, clock: Any = time
+) -> list[dict[str, Any]]:
     """The entries of both gateways from start_ms on, read once delivery has caught up; none
     when the first has not arrived within WAIT seconds."""
     deadline = clock.monotonic() + WAIT
@@ -73,12 +76,12 @@ def settled_entries(logs, groups: list[str], start_ms: int, clock=time) -> list[
     return read_entries(logs, groups, start_ms)
 
 
-def plain_values(entries: list[dict]) -> list[str]:
+def plain_values(entries: list[dict[str, Any]]) -> list[str]:
     text = json.dumps(entries, ensure_ascii=False)
     return [v for v in PLAIN if v in text]
 
 
-def entries_with_body(entries: list[dict]) -> int:
+def entries_with_body(entries: list[dict[str, Any]]) -> int:
     """An entry that holds a body is a finding even with tokens only: it would hold a value the
     day the interceptor misses one."""
     return sum(1 for e in entries if {"requestBody", "responseBody"} & set(e.get("body", {})))

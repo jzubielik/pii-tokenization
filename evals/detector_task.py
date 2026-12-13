@@ -11,6 +11,7 @@ the tools image (evals.in).
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from inspect_ai import Task
 from inspect_ai.dataset import Sample
@@ -25,11 +26,11 @@ PII, ATTACKS = "pii", "attacks"
 RECORD = "record"
 
 
-def sample_id(part: str, sample: dict) -> str:
+def sample_id(part: str, sample: dict[str, Any]) -> str:
     return f"{part}/{sample['id']}"
 
 
-def samples(free_text: list[dict], attacks: list[dict]) -> list[Sample]:
+def samples(free_text: list[dict[str, Any]], attacks: list[dict[str, Any]]) -> list[Sample]:
     """Every text of both parts, with its labels as metadata."""
     return [
         Sample(id=sample_id(part, s), input=s["text"], metadata={"part": part, "sample": s})
@@ -38,12 +39,12 @@ def samples(free_text: list[dict], attacks: list[dict]) -> list[Sample]:
     ]
 
 
-def to_findings(record: dict) -> list[Finding]:
+def to_findings(record: dict[str, Any]) -> list[Finding]:
     return [Finding(*f) for f in record["findings"]]
 
 
 @solver
-def guardrail_checks(client, kinds: list[str]):
+def guardrail_checks(client: Any, kinds: list[str]) -> Any:
     """One InvokeGuardrailChecks call per text. An answer without the proof of assessment is
     recorded with the reason (ValueError, KeyError); any other error stops the sample."""
 
@@ -67,7 +68,7 @@ def guardrail_checks(client, kinds: list[str]):
 
 
 @scorer(metrics=[accuracy()])
-def assessment():
+def assessment() -> Any:
     """Correct when the detector's answer proved the text was assessed; the record goes with
     the score. The measures of section 4.1 are computed from the records (evals/detector.py)."""
 
@@ -78,7 +79,7 @@ def assessment():
     return score
 
 
-def detector_task(client, kinds: list[str], items: list[Sample], name: str) -> Task:
+def detector_task(client: Any, kinds: list[str], items: list[Sample], name: str) -> Task:
     return Task(
         dataset=items,
         solver=guardrail_checks(client, kinds),
@@ -88,6 +89,6 @@ def detector_task(client, kinds: list[str], items: list[Sample], name: str) -> T
     )
 
 
-def records(log) -> dict[str, dict]:
+def records(log: Any) -> dict[str, dict[str, Any]]:
     """The record of each sample of an Inspect log, by sample id."""
     return {str(s.id): s.scores["assessment"].metadata for s in log.samples}

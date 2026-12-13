@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+from typing import Any
 
 import boto3
 
@@ -44,7 +45,7 @@ INVALID_MARKER = "{INVALID_NATIONAL_ID}"
 ELEVEN_DIGITS = re.compile(r"\d{11}")
 
 
-def check_invalid_pair(mcp: dict) -> list[str]:
+def check_invalid_pair(mcp: dict[str, Any]) -> list[str]:
     text = mcp["transformedGatewayResponse"]["body"]["result"]["content"][0]["text"]
     problems = []
     if text.count(INVALID_MARKER) != 2:
@@ -55,7 +56,7 @@ def check_invalid_pair(mcp: dict) -> list[str]:
     return problems
 
 
-def mcp_event(body: dict, result: dict | None = None) -> dict:
+def mcp_event(body: dict[str, Any], result: dict[str, Any] | None = None) -> dict[str, Any]:
     mcp = {
         "rawGatewayRequest": {"body": json.dumps(body)},
         "gatewayRequest": {
@@ -75,7 +76,7 @@ def mcp_event(body: dict, result: dict | None = None) -> dict:
     return {"interceptorInputVersion": "1.0", "mcp": mcp}
 
 
-def call(rpc_id: int, name: str, arguments: dict) -> dict:
+def call(rpc_id: int, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     return {
         "jsonrpc": "2.0",
         "id": rpc_id,
@@ -84,22 +85,23 @@ def call(rpc_id: int, name: str, arguments: dict) -> dict:
     }
 
 
-def function_for(env: str, event: dict) -> str:
+def function_for(env: str, event: dict[str, Any]) -> str:
     component = {TOKENIZE: "tokenizer", RESTORE: "restorer"}[served_by(event)]
     return Names(env, "", "", "").resource(component)
 
 
-def invoke(lam, function: str, event: dict) -> dict:
+def invoke(lam: Any, function: str, event: dict[str, Any]) -> dict[str, Any]:
     out = lam.invoke(FunctionName=function, Payload=json.dumps(event).encode())
     payload = json.loads(out["Payload"].read())
     if out.get("FunctionError"):
         raise SystemExit(
             f"{function} failed: {payload.get('errorType')}: {payload.get('errorMessage')}"
         )
-    return payload["mcp"]
+    mcp: dict[str, Any] = payload["mcp"]
+    return mcp
 
 
-def check_response(mcp: dict) -> tuple[dict, str]:
+def check_response(mcp: dict[str, Any]) -> tuple[dict[str, Any], str]:
     text = mcp["transformedGatewayResponse"]["body"]["result"]["content"][0]["text"]
     claim = json.loads(text)
     leaked = [v for v in PLAIN if v in text]
@@ -121,7 +123,7 @@ def main() -> int:
         raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
     lam = session.client("lambda")
 
-    def send(event: dict) -> dict:
+    def send(event: dict[str, Any]) -> dict[str, Any]:
         return invoke(lam, function_for(env, event), event)
 
     body = call(1, "Claims___get_claim", {"claimId": "CLM-1001"})

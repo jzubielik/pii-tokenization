@@ -9,6 +9,7 @@ make hands to ``docker`` through xargs. The container of the target then runs
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from ops.config import (
     RETENTION_VARS,
@@ -255,6 +256,8 @@ LOCAL = {
         ],
     ),
     "lint": (True, (), [["sh", "-c", "ruff check . && ruff format --check ."]]),
+    # mypy in strict mode on every package but the tests (pyproject.toml).
+    "types": (True, (), [["mypy", "--cache-dir", "/tmp/mypy"]]),  # noqa: S108 - in the container
     "test": (True, (), [["pytest", "-p", "no:cacheprovider", "-q"]]),
     # The tests of the evaluation tasks, outside testpaths: they need the evals environment.
     "test-evals": (
@@ -483,7 +486,7 @@ AWS = {
 TARGETS = frozenset(LOCAL) | frozenset(AWS)
 
 
-def _validate(target: str, request: Request, data: dict, s: Settings) -> None:
+def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) -> None:
     """The checks of the target beyond its scope's, in the Makefile's order."""
     user = request.get("USER")
     if target == "bootstrap":
@@ -534,7 +537,9 @@ def _validate(target: str, request: Request, data: dict, s: Settings) -> None:
         )
 
 
-def aws_spec(target: str, host: Host, request: Request, data: dict) -> tuple[Spec, Settings]:
+def aws_spec(
+    target: str, host: Host, request: Request, data: dict[str, Any]
+) -> tuple[Spec, Settings]:
     t = AWS[target]
     s = resolve(request, data, profile_var(target))
     (require_account if t.scope == "account" else require_env)(request, data, s)
@@ -611,7 +616,9 @@ def exec_command(target: str, spec: Spec) -> list[str]:
     return command
 
 
-def plan(target: str, host: Host, request: Request, data: dict) -> tuple[list[str], Settings]:
+def plan(
+    target: str, host: Host, request: Request, data: dict[str, Any]
+) -> tuple[list[str], Settings]:
     """The arguments of ``docker`` for the target, and the settings (empty for local targets)."""
     if target in LOCAL:
         spec = local_spec(target, host)

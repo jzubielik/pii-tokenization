@@ -20,6 +20,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
+from typing import Any
 
 import boto3
 
@@ -75,7 +76,7 @@ class Cleanup:
         exc_type: type[BaseException] | None,
         exc: BaseException | None,
         tb: TracebackType | None,
-    ) -> bool:
+    ) -> None:
         for what, delete in reversed(self._steps):
             try:
                 delete()
@@ -94,10 +95,9 @@ class Cleanup:
             )  # fmt: skip
             if exc_type is None:
                 raise SystemExit(1)
-        return False
 
 
-def write_evidence(probe: str, record: dict, account: str, region: str) -> Path:
+def write_evidence(probe: str, record: dict[str, Any], account: str, region: str) -> Path:
     """docs/evidence/<probe>.json: when and where the probe ran, and its record. The account ID
     is replaced by <account> wherever it appears."""
     document = {

@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+from typing import Any
 
 import boto3
 
@@ -49,7 +50,7 @@ def require_backup_admin(caller_arn: str, target: str) -> None:
     require_role(caller_arn, BACKUP_ADMIN_ROLE, target, "BACKUP_ADMIN_PROFILE")
 
 
-def require_prod(n) -> None:
+def require_prod(n: Any) -> None:
     if n.release_stage != "prod":
         raise SystemExit(f"{n.env} is in the {n.release_stage} release stage: backups exist "
                          "in the prod release stage only; nothing done")  # fmt: skip
@@ -64,11 +65,11 @@ def retention_days(given: str) -> int:
     return int(given)
 
 
-def table_arn(n, partition: str) -> str:
+def table_arn(n: Any, partition: str) -> str:
     return f"arn:{partition}:dynamodb:{n.region}:{n.account}:table/{n.resource('vault')}"
 
 
-def outputs(cfn, stack: str) -> dict[str, str]:
+def outputs(cfn: Any, stack: str) -> dict[str, str]:
     found = cfn.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
     return {o["OutputKey"]: o["OutputValue"] for o in found}
 
@@ -77,7 +78,7 @@ def sids(policy: str) -> set[str]:
     return {s.get("Sid") for s in json.loads(policy)["Statement"]}
 
 
-def check_backup(cfn, kms, backup, n, partition: str = "aws") -> list[str]:
+def check_backup(cfn: Any, kms: Any, backup: Any, n: Any, partition: str = "aws") -> list[str]:
     """Problems found in the deployed backup; none when all is as designed."""
     out = outputs(cfn, n.stack(BACKUP_STACK_PART))
     key, vault, plan = out["BackupKeyArn"], out["BackupVaultName"], out["BackupPlanId"]
@@ -111,7 +112,7 @@ def check_backup(cfn, kms, backup, n, partition: str = "aws") -> list[str]:
     return problems
 
 
-def backup_now(backup, n, days: int, wait: int = 10, partition: str = "aws") -> str:
+def backup_now(backup: Any, n: Any, days: int, wait: int = 10, partition: str = "aws") -> str:
     """Starts a backup of the vault table, waits for it and returns its recovery point."""
     path = ROLE_PATH.strip("/")
     job = backup.start_backup_job(
@@ -125,7 +126,7 @@ def backup_now(backup, n, days: int, wait: int = 10, partition: str = "aws") -> 
         if found["State"] == "COMPLETED":
             # The finished job names the recovery point; the one StartBackupJob returns
             # differs and does not exist (measured).
-            return found["RecoveryPointArn"]
+            return str(found["RecoveryPointArn"])
         if found["State"] in NOT_COMPLETED:
             raise SystemExit(f"backup job {job['BackupJobId']}: {found['State']}: "
                              f"{found.get('StatusMessage', 'no message')}")  # fmt: skip
@@ -134,21 +135,21 @@ def backup_now(backup, n, days: int, wait: int = 10, partition: str = "aws") -> 
                      f"{ATTEMPTS * wait} s; see the AWS Backup console")  # fmt: skip
 
 
-def vault_key(backup, vault: str) -> str | None:
+def vault_key(backup: Any, vault: str) -> str | None:
     """The vault's key; None when the vault does not exist. Existence comes from the listing:
     DescribeBackupVault answers a missing vault with AccessDeniedException, as it would a real
     denial, and the two must not be confused."""
-    token = {}
+    token: dict[str, str] = {}
     while True:
         page = backup.list_backup_vaults(**token)
         if vault in [v["BackupVaultName"] for v in page["BackupVaultList"]]:
-            return backup.describe_backup_vault(BackupVaultName=vault)["EncryptionKeyArn"]
+            return str(backup.describe_backup_vault(BackupVaultName=vault)["EncryptionKeyArn"])
         if not page.get("NextToken"):
             return None
         token = {"NextToken": page["NextToken"]}
 
 
-def recovery_points(backup, vault: str) -> list[str]:
+def recovery_points(backup: Any, vault: str) -> list[str]:
     pages = backup.get_paginator("list_recovery_points_by_backup_vault")
     return [
         p["RecoveryPointArn"]
@@ -157,7 +158,7 @@ def recovery_points(backup, vault: str) -> list[str]:
     ]
 
 
-def empty_vault(backup, vault: str, wait: int) -> None:
+def empty_vault(backup: Any, vault: str, wait: int) -> None:
     """Removes the access policy if it is still there, then every recovery point."""
     try:
         backup.get_backup_vault_access_policy(BackupVaultName=vault)
@@ -177,7 +178,9 @@ def empty_vault(backup, vault: str, wait: int) -> None:
                      "run make backup-destroy again")  # fmt: skip
 
 
-def destroy(cfn, kms, backup, n, confirm: str, interactive: bool, wait: int = 10) -> None:
+def destroy(
+    cfn: Any, kms: Any, backup: Any, n: Any, confirm: str, interactive: bool, wait: int = 10
+) -> None:
     stack, vault = n.stack(BACKUP_STACK_PART), n.resource("backup")
     has_stack = stack_exists(cfn, stack)
     key = vault_key(backup, vault)

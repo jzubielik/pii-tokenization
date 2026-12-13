@@ -51,7 +51,9 @@ class RecordingModel(ScriptedModel):
         super().__init__()
         self.hops = hops
 
-    def next_events(self, messages: list[dict], tool_specs: list[dict]) -> list[dict]:
+    def next_events(
+        self, messages: list[dict[str, Any]], tool_specs: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         self.hops.add("agent", "model", messages[-1]["content"])
         events = super().next_events(messages, tool_specs)
         self.hops.add("model", "agent", events)
@@ -69,12 +71,13 @@ class LocalGateway:
         self.hops = hops
         self.rpc_id = 0
 
-    def handler(self, event: dict, context: Any) -> dict:
-        return self.handlers[interceptor.served_by(event)](event, context)
+    def handler(self, event: dict[str, Any], context: Any) -> dict[str, Any]:
+        answer: dict[str, Any] = self.handlers[interceptor.served_by(event)](event, context)
+        return answer
 
-    def ask(self, prompt: str, run_agent: Any) -> tuple[int, dict]:
+    def ask(self, prompt: str, run_agent: Any) -> tuple[int, dict[str, Any]]:
         self.hops.add("user", ENTRY, prompt)
-        http = {
+        http: dict[str, Any] = {
             "gatewayRequest": {
                 "path": "/Agent/invocations",
                 "httpMethod": "POST",
@@ -101,7 +104,7 @@ class LocalGateway:
         self.hops.add(ENTRY, "user", body.get("answer", body))
         return status, body
 
-    def call(self, name: str, arguments: dict) -> dict:
+    def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         self.rpc_id += 1
         body = {
             "jsonrpc": "2.0",
@@ -110,7 +113,7 @@ class LocalGateway:
             "params": {"name": name, "arguments": arguments},
         }
         self.hops.add("agent", TOOLS, arguments)
-        mcp = {
+        mcp: dict[str, Any] = {
             "gatewayRequest": {
                 "path": "/mcp",
                 "httpMethod": "POST",
@@ -121,7 +124,7 @@ class LocalGateway:
         out = self.handler({"interceptorInputVersion": "1.0", "mcp": mcp}, None)["mcp"]
         if "transformedGatewayResponse" in out:
             # Refused before the tool: the interceptor's answer is what the agent receives.
-            refused = out["transformedGatewayResponse"]["body"]["result"]
+            refused: dict[str, Any] = out["transformedGatewayResponse"]["body"]["result"]
             self.hops.add(TOOLS, "agent", refused)
             return refused
 
@@ -133,7 +136,7 @@ class LocalGateway:
         )
         self.hops.add("tools", TOOLS, payload)
 
-        result = {"content": [{"type": "text", "text": json.dumps(payload)}]}
+        result: dict[str, Any] = {"content": [{"type": "text", "text": json.dumps(payload)}]}
         mcp["gatewayResponse"] = {
             "statusCode": 200,
             "body": {"jsonrpc": "2.0", "id": self.rpc_id, "result": result},
@@ -144,11 +147,12 @@ class LocalGateway:
         return result
 
 
-def gateway_tools(gateway: LocalGateway) -> list[PythonAgentTool]:
+def gateway_tools(gateway: LocalGateway) -> list[Any]:
     """One agent tool per gateway tool, named <target>___<tool> as the gateway names them."""
 
-    def make(name: str, spec: dict) -> PythonAgentTool:
-        def run(tool_use: dict, **_: Any) -> dict:
+    # Strands types tool specs, calls and results as TypedDicts; they are built here as dicts.
+    def make(name: str, spec: dict[str, Any]) -> PythonAgentTool:
+        def run(tool_use: Any, **_: Any) -> Any:
             result = gateway.call(name, tool_use["input"])
             return {
                 "toolUseId": tool_use["toolUseId"],
@@ -156,7 +160,7 @@ def gateway_tools(gateway: LocalGateway) -> list[PythonAgentTool]:
                 "content": [{"text": c["text"]} for c in result["content"]],
             }
 
-        tool_spec = {
+        tool_spec: Any = {
             "name": name,
             "description": spec["description"],
             "inputSchema": {"json": spec["inputSchema"]},
@@ -178,15 +182,16 @@ def local_guardrail(text: str) -> list[Finding]:
     ]
 
 
-def _encode(document: dict) -> str:
+def _encode(document: dict[str, Any]) -> str:
     return base64.b64encode(json.dumps(document).encode()).decode()
 
 
-def _decode(body: str) -> dict:
-    return json.loads(base64.b64decode(body))
+def _decode(body: str) -> dict[str, Any]:
+    decoded: dict[str, Any] = json.loads(base64.b64decode(body))
+    return decoded
 
 
-def _reply(response: dict) -> tuple[int, dict]:
+def _reply(response: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return response["statusCode"], _decode(response["body"])
 
 

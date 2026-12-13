@@ -369,6 +369,7 @@ make injection  # prompt injection scenarios with a model that obeys, and the ba
 | --- | --- | --- |
 | `make secrets` | gitleaks, history and working tree | a key or a secret; exceptions only for synthetic test values, with the reason in `.gitleaks.toml` |
 | `make lint` | ruff, with the security rules (`S`) | style, imports, insecure calls; an exception only on its line, with the reason |
+| `make types` | mypy in strict mode, on all code but the tests | a missing or inconsistent type; the libraries without type information are named in `pyproject.toml` |
 | `make test` | pytest | the unit tests and the template assertions |
 | `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions), then cfn-lint and the CDK CLI's feature flag report | a finding not acknowledged on its resource with a reason (`infra/stacks/nag.py`); a feature flag of the pinned CDK not at its recommended value in `cdk.json` |
 | `make checkov` | checkov on the templates and the bootstrap templates | a finding not skipped on its resource with a reason; a checkov configuration file |

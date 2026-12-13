@@ -27,7 +27,9 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -43,7 +45,7 @@ from scripts.deploy import (
 )
 
 # Retained type -> (CDK stack part, identifier property of the import, value from the ARN).
-CDK_IMPORTS = {
+CDK_IMPORTS: dict[str, tuple[str, str, Callable[[str], str]]] = {
     "AWS::DynamoDB::GlobalTable": ("Vault", "TableName", lambda arn: arn.split("/", 1)[1]),
     "AWS::Cognito::UserPool": ("Users", "UserPoolId", lambda arn: arn.split("/", 1)[1]),
     "AWS::BedrockAgentCore::Memory": ("Agent", "MemoryArn", lambda arn: arn),
@@ -66,13 +68,15 @@ def arn_type(arn: str) -> str | None:
     return ARN_TYPES.get((service, resource.partition("/")[0]))
 
 
-def cdk_mappings(templates: dict[str, dict], arns: list[str]) -> dict[str, dict]:
+def cdk_mappings(
+    templates: dict[str, dict[str, Any]], arns: list[str]
+) -> dict[str, dict[str, Any]]:
     """{stack: {logical id: {identifier: value}}} for the retained resources among the ARNs, by
     the one resource of their type in the synthesized stack."""
-    mappings: dict[str, dict] = {}
+    mappings: dict[str, dict[str, Any]] = {}
     for arn in arns:
         kind = arn_type(arn)
-        if kind not in CDK_IMPORTS:
+        if kind is None or kind not in CDK_IMPORTS:
             continue
         part, key, value = CDK_IMPORTS[kind]
         stack = next(s for s in templates if s.endswith(f"-{part}"))
@@ -84,7 +88,9 @@ def cdk_mappings(templates: dict[str, dict], arns: list[str]) -> dict[str, dict]
     return mappings
 
 
-def group_mappings(users: dict, pool_id: str, existing: list[str]) -> dict[str, dict]:
+def group_mappings(
+    users: dict[str, Any], pool_id: str, existing: list[str]
+) -> dict[str, dict[str, Any]]:
     """Groups of the Users template that exist in the adopted pool. Cognito groups have no tags,
     so they are found in the pool by the names the template gives them."""
     return {
@@ -94,7 +100,7 @@ def group_mappings(users: dict, pool_id: str, existing: list[str]) -> dict[str, 
     }
 
 
-def key_logical_ids(keys_template: dict) -> dict[str, str]:
+def key_logical_ids(keys_template: dict[str, Any]) -> dict[str, str]:
     """{construct id in KeysStack: logical id in its synthesized template} of the keys."""
     found = {}
     for logical, r in keys_template["Resources"].items():
@@ -122,19 +128,19 @@ def key_imports(keys: list[tuple[str, str, str]]) -> dict[str, str]:
     return found
 
 
-def exists(session, arn: str) -> bool:
+def exists(session: Any, arn: str) -> bool:
     kind, ident = arn_type(arn), arn.split("/", 1)[1]
     try:
         if kind == "AWS::KMS::Key":
             state = session.client("kms").describe_key(KeyId=ident)["KeyMetadata"]["KeyState"]
-            return state == "Enabled"
+            return bool(state == "Enabled")
         if kind == "AWS::DynamoDB::GlobalTable":
             session.client("dynamodb").describe_table(TableName=ident)
         elif kind == "AWS::Cognito::UserPool":
             session.client("cognito-idp").describe_user_pool(UserPoolId=ident)
         elif kind == "AWS::BedrockAgentCore::Memory":
             memory = session.client("bedrock-agentcore-control").get_memory(memoryId=ident)
-            return memory["memory"]["status"] != "DELETING"
+            return bool(memory["memory"]["status"] != "DELETING")
     except ClientError as e:
         if "NotFound" in e.response["Error"]["Code"]:
             return False
@@ -142,7 +148,7 @@ def exists(session, arn: str) -> bool:
     return True
 
 
-def retained_resources(session, env: str) -> list[str]:
+def retained_resources(session: Any, env: str) -> list[str]:
     """ARNs of the environment's retained resources that exist."""
     tagging = session.client("resourcegroupstaggingapi")
     arns = [
@@ -158,10 +164,12 @@ def retained_resources(session, env: str) -> list[str]:
 def owners(n: Names, arn: str) -> str:
     """The stack a retained resource belongs to."""
     kind = arn_type(arn)
+    if kind is None:
+        raise KeyError(arn)
     return n.stack("Keys") if kind == "AWS::KMS::Key" else n.stack(CDK_IMPORTS[kind][0])
 
 
-def make_plan(session, n: Names) -> dict:
+def make_plan(session: Any, n: Names) -> dict[str, Any]:
     """The import plan from what the account holds now (admin profile)."""
     cfn = session.client("cloudformation")
     left = [a for a in retained_resources(session, n.env) if not stack_exists(cfn, owners(n, a))]
@@ -186,7 +194,7 @@ def make_plan(session, n: Names) -> dict:
     return {"env": n.env, "keys": keys, "stacks": mappings}
 
 
-def import_template(n: Names, keys: dict) -> dict:
+def import_template(n: Names, keys: dict[str, Any]) -> dict[str, Any]:
     """The keys with a minimal policy: the key administrator. An import writes no property."""
     admin = f"arn:aws:iam::{n.account}:role{ROLE_PATH}{KEY_ADMIN_ROLE}"
     policy = {"Version": "2012-10-17", "Statement": [{
@@ -194,7 +202,7 @@ def import_template(n: Names, keys: dict) -> dict:
         "Action": "kms:*", "Resource": "*"}]}  # fmt: skip
     resources = {}
     for logical, key in keys.items():
-        props = {"KeyPolicy": policy}
+        props: dict[str, Any] = {"KeyPolicy": policy}
         if key["Hmac"]:
             props |= {"KeySpec": "HMAC_256", "KeyUsage": "GENERATE_VERIFY_MAC"}
         resources[logical] = {"Type": "AWS::KMS::Key", "DeletionPolicy": "Retain",
@@ -202,7 +210,7 @@ def import_template(n: Names, keys: dict) -> dict:
     return {"AWSTemplateFormatVersion": "2010-09-09", "Resources": resources}
 
 
-def import_keys(cfn, n: Names, keys: dict, role_arn: str | None) -> None:
+def import_keys(cfn: Any, n: Names, keys: dict[str, Any], role_arn: str | None) -> None:
     """An IMPORT change set of the keys into the Keys stack. role_arn: the CloudFormation
     execution role (the pipeline, through the CDK deploy role); None: the caller's own
     credentials (the key administrator, make keys)."""
@@ -238,7 +246,7 @@ def cdk_role(n: Names, role: str) -> str:
             f"{n.account}-{n.region}")  # fmt: skip
 
 
-def deploy_role_session(session, n: Names):
+def deploy_role_session(session: Any, n: Names) -> Any:
     """The CDK deploy role, as cdk itself assumes it: the pipeline creates change sets only
     through it (infra/bootstrap_template.py)."""
     creds = session.client("sts").assume_role(
@@ -252,14 +260,15 @@ def deploy_role_session(session, n: Names):
     )
 
 
-def read_plan(env: str) -> dict:
+def read_plan(env: str) -> dict[str, Any]:
     path = plan_path(env)
     if not path.exists():
         raise SystemExit(f"{path.relative_to(ROOT)} is missing: make import-plan ENV={env} first")
-    return json.loads(path.read_text())
+    plan: dict[str, Any] = json.loads(path.read_text())
+    return plan
 
 
-def apply(session, n: Names) -> None:
+def apply(session: Any, n: Names) -> None:
     plan = read_plan(n.env)
     cfn = session.client("cloudformation")
     keys_stack = n.stack("Keys")

@@ -35,6 +35,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -122,16 +123,16 @@ def trusted_patterns(caller_arn: str) -> list[str]:
     return [f"arn:{partition}:iam::{account}:role{ROLE_PATH}{name}" for name in PIPELINE_ROLES]
 
 
-def _stack_arn(pattern: str) -> dict:
+def _stack_arn(pattern: str) -> dict[str, Any]:
     return {
         "Fn::Sub": f"arn:${{AWS::Partition}}:cloudformation:*:${{AWS::AccountId}}:stack/{pattern}"
     }
 
 
-def deploy_role_denies(release_stage: str) -> list[dict]:
+def deploy_role_denies(release_stage: str) -> list[dict[str, Any]]:
     """Writes (import and refactor included) only on the environments' stacks; on a prod
     account not on their key stacks (make keys) or backup stacks (make backup) either."""
-    denies = [
+    denies: list[dict[str, Any]] = [
         {
             "Sid": "DenyOtherStacks",
             "Effect": "Deny",
@@ -160,7 +161,7 @@ def deploy_role_denies(release_stage: str) -> list[dict]:
     return denies
 
 
-def narrow_policies(template: dict, release_stage: str) -> dict:
+def narrow_policies(template: dict[str, Any], release_stage: str) -> dict[str, Any]:
     """Deploy role: Deny statements added (deploy_role_denies). Lookup role: no
     ReadOnlyAccess (the app makes no lookups); it reads only the templates of the environments'
     stacks, which cdk deploy reads with it to show the IAM changes before asking for approval
@@ -187,7 +188,7 @@ def narrow_policies(template: dict, release_stage: str) -> dict:
     return out
 
 
-def _restrict(condition, pattern):
+def _restrict(condition: Any, pattern: Any) -> dict[str, Any]:
     """Add ArnLike aws:PrincipalArn to a statement condition (plain or Fn::If)."""
     arn_like = {"ArnLike": {"aws:PrincipalArn": pattern}}
     if condition is None or condition == NO_VALUE:
@@ -200,7 +201,7 @@ def _restrict(condition, pattern):
     raise ValueError(f"unexpected trust condition in the bootstrap template: {condition!r}")
 
 
-def restrict_template(template: dict, pattern) -> dict:
+def restrict_template(template: dict[str, Any], pattern: Any) -> dict[str, Any]:
     out = copy.deepcopy(template)
     for name in RESTRICTED_ROLES:
         doc = out["Resources"][name]["Properties"]["AssumeRolePolicyDocument"]

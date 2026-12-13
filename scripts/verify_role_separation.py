@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from fnmatch import fnmatchcase
+from typing import Any
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
@@ -47,7 +48,7 @@ def attempts(
     identities: dict[str, str],
     trusted: dict[str, list[str]],
     attempt: Callable[[str, str], str],
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """One row per (profile, role) with the expected and the actual outcome. identities:
     profile -> identity ARN; trusted: role -> patterns; attempt(profile, role) is "allowed",
     "denied" or what went wrong."""
@@ -64,7 +65,7 @@ def attempts(
     ]
 
 
-def unexpected(rows: list[dict]) -> list[str]:
+def unexpected(rows: list[dict[str, Any]]) -> list[str]:
     return [
         f"{r['profile']} on {r['role']}: {r['actual']}, expected {r['expected']}"
         for r in rows
@@ -72,7 +73,7 @@ def unexpected(rows: list[dict]) -> list[str]:
     ]
 
 
-def unseparated(rows: list[dict]) -> list[str]:
+def unseparated(rows: list[dict[str, Any]]) -> list[str]:
     """The identities let into more than one role."""
     problems = []
     for profile in dict.fromkeys(r["profile"] for r in rows):
@@ -83,7 +84,7 @@ def unseparated(rows: list[dict]) -> list[str]:
     return problems
 
 
-def unentered(rows: list[dict]) -> list[str]:
+def unentered(rows: list[dict[str, Any]]) -> list[str]:
     """The roles that let in none of the identities tried."""
     return [
         f"{role} lets in none of the identities tried"
@@ -96,12 +97,12 @@ def evaluate(
     identities: dict[str, str],
     trusted: dict[str, list[str]],
     attempt: Callable[[str, str], str],
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict[str, Any]], list[str]]:
     rows = attempts(identities, trusted, attempt)
     return rows, unexpected(rows) + unseparated(rows) + unentered(rows)
 
 
-def assume(session, role_arn: str) -> str:
+def assume(session: Any, role_arn: str) -> str:
     try:
         session.client("sts").assume_role(RoleArn=role_arn, RoleSessionName="verify-separation")
     except ClientError as e:
@@ -110,7 +111,7 @@ def assume(session, role_arn: str) -> str:
     return "allowed"
 
 
-def measure(account: str, name: str, stage: str, profiles: list[str]) -> list[dict]:
+def measure(account: str, name: str, stage: str, profiles: list[str]) -> list[dict[str, Any]]:
     """The rows of every profile on every account role, with real sts:AssumeRole calls. A
     precondition that does not hold (no profiles, a profile without a session or of another
     account) is a SystemExit with what to do."""

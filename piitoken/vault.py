@@ -5,7 +5,7 @@ import secrets
 import time
 import unicodedata
 from collections.abc import Callable
-from typing import NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol
 
 # 96 random bits in three 8-character groups: a run of hex digits can never reach the 11 digits
 # the fallback pattern [0-9]{11} matches, and no stretch of whole groups has 11 digits.
@@ -47,7 +47,7 @@ def without_links(text: str) -> tuple[str, int]:
     """The text with every link (LINK) replaced by a notice, and the number replaced. A Markdown
     link keeps its label, which is text the reader was meant to see."""
 
-    def notice(m: re.Match) -> str:
+    def notice(m: re.Match[str]) -> str:
         if m["image"]:
             return IMAGE_REMOVED
         if m["markup"]:
@@ -167,7 +167,7 @@ class MemoryStore:
 class DynamoStore:
     BATCH = 100  # BatchGetItem limit
 
-    def __init__(self, resource, table_name: str) -> None:
+    def __init__(self, resource: Any, table_name: str) -> None:
         self.resource = resource
         self.client = resource.meta.client
         self.table = resource.Table(table_name)
@@ -187,8 +187,8 @@ class DynamoStore:
     ) -> bool:  # fmt: skip
         # Python values: the client of a resource serializes them itself, and would turn
         # values already in the DynamoDB format ({"S": ...}) into maps.
-        def put(item: dict[str, str], replaces: str | None = None) -> dict:
-            put = {
+        def put(item: dict[str, str], replaces: str | None = None) -> dict[str, Any]:
+            put: dict[str, Any] = {
                 "TableName": self.table_name,
                 "Item": {**item, EXPIRES_AT: expires_at},
                 "ConditionExpression": "attribute_not_exists(#k)",
@@ -264,13 +264,13 @@ def local_mac(key: bytes) -> Mac:
     return lambda message: hmac.new(key, message, hashlib.sha256).digest()
 
 
-def kms_mac(client, key_id: str) -> Mac:
+def kms_mac(client: Any, key_id: str) -> Mac:
     """HMAC-SHA256 computed by KMS with an HMAC_256 key; the key material never leaves KMS."""
 
     def mac(message: bytes) -> bytes:
-        return client.generate_mac(KeyId=key_id, Message=message, MacAlgorithm="HMAC_SHA_256")[
-            "Mac"
-        ]
+        answer = client.generate_mac(KeyId=key_id, Message=message, MacAlgorithm="HMAC_SHA_256")
+        computed: bytes = answer["Mac"]
+        return computed
 
     return mac
 

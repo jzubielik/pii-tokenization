@@ -58,7 +58,7 @@ MODEL_MODE, SCRIPTED_MODE = "model", "scripted"
 TOKENIZE, RESTORE = "tokenize", "restore"
 
 
-def served_by(event: dict) -> str:
+def served_by(event: dict[str, Any]) -> str:
     """The function a gateway calls with this event. The entry gateway calls the tokenizer with
     a question and the restorer with the answer; the tools gateway calls the restorer with a
     tool call and the tokenizer with its result. So the tokenizer never reads a value from the
@@ -76,10 +76,10 @@ def without_mac(message: bytes) -> bytes:
 
 def make_handler(
     tokenizer: Tokenizer, required_group: str, serves: str, scripted_model: bool = False
-) -> Callable[[dict, Any], dict]:
+) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
     modes = {MODEL_MODE, SCRIPTED_MODE} if scripted_model else {MODEL_MODE}
 
-    def handler(event: dict, context: Any) -> dict:
+    def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         request_id = getattr(context, "aws_request_id", None)
         if "mcp" in event and not _is_tool_call(event["mcp"]):
             # Not a tool call: passed unchanged, with no key, vault or guardrail, by either
@@ -96,7 +96,7 @@ def make_handler(
     return handler
 
 
-def caller_groups(request: dict) -> list[str]:
+def caller_groups(request: dict[str, Any]) -> list[str]:
     """The cognito:groups claim of the bearer token in the request's headers; no groups for a
     request without a readable token."""
     found = request.get("headers")
@@ -115,8 +115,12 @@ def caller_groups(request: dict) -> list[str]:
 
 
 def _agent_event(
-    tokenizer: Tokenizer, http: dict, request_id: str | None, required_group: str, modes: set[str]
-) -> dict:
+    tokenizer: Tokenizer,
+    http: dict[str, Any],
+    request_id: str | None,
+    required_group: str,
+    modes: set[str],
+) -> dict[str, Any]:
     response = http.get("gatewayResponse")
     if response is None:
         if required_group not in caller_groups(http["gatewayRequest"]):
@@ -127,7 +131,7 @@ def _agent_event(
 
 def _agent_request(
     tokenizer: Tokenizer, body: str | None, request_id: str | None, modes: set[str]
-) -> dict:
+) -> dict[str, Any]:
     try:
         request = json.loads(base64.b64decode(body or "", validate=True))
     except (binascii.Error, ValueError):
@@ -153,7 +157,9 @@ def _agent_request(
     return _output("http", "transformedGatewayRequest", {"body": _encode(request)})
 
 
-def _agent_response(tokenizer: Tokenizer, response: dict, request_id: str | None) -> dict:
+def _agent_response(
+    tokenizer: Tokenizer, response: dict[str, Any], request_id: str | None
+) -> dict[str, Any]:
     unchanged = {"interceptorOutputVersion": OUTPUT_VERSION, "http": {}}
     if response.get("statusCode") != 200 or response.get("body") is None:
         return unchanged
@@ -180,9 +186,9 @@ def _agent_response(tokenizer: Tokenizer, response: dict, request_id: str | None
 
 
 def _agent_reply(
-    request_id: str | None, status: int, body: dict, error: str | None = None,
+    request_id: str | None, status: int, body: dict[str, Any], error: str | None = None,
     reasons: list[str] | None = None,
-) -> dict:  # fmt: skip
+) -> dict[str, Any]:  # fmt: skip
     """Answers the caller at once; from the request interceptor this skips Policy and the
     target."""
     _log(request_id, "agent-reply", 0, error=error, status=status, reasons=reasons)
@@ -193,17 +199,17 @@ def _agent_reply(
     )
 
 
-def _encode(document: dict) -> str:
+def _encode(document: dict[str, Any]) -> str:
     return base64.b64encode(json.dumps(document, ensure_ascii=False).encode()).decode()
 
 
-def _is_tool_call(mcp: dict) -> bool:
-    return mcp["gatewayRequest"]["body"].get("method") == "tools/call"
+def _is_tool_call(mcp: dict[str, Any]) -> bool:
+    return bool(mcp["gatewayRequest"]["body"].get("method") == "tools/call")
 
 
 def _tool_event(
-    tokenizer: Tokenizer, mcp: dict, request_id: str | None, required_group: str
-) -> dict:
+    tokenizer: Tokenizer, mcp: dict[str, Any], request_id: str | None, required_group: str
+) -> dict[str, Any]:
     body = mcp["gatewayRequest"]["body"]
     is_call = _is_tool_call(mcp)
 
@@ -304,18 +310,18 @@ def argument_fields(tool: Any) -> set[str]:
     return set()
 
 
-def _schema_fields(schema: dict) -> set[str]:
+def _schema_fields(schema: dict[str, Any]) -> set[str]:
     found = set()
     for name, nested in schema.get("properties", {}).items():
         found |= {name} | _schema_fields(nested)
     return found | (_schema_fields(schema["items"]) if "items" in schema else set())
 
 
-def _output(kind: str, key: str, value: dict) -> dict:
+def _output(kind: str, key: str, value: dict[str, Any]) -> dict[str, Any]:
     return {"interceptorOutputVersion": OUTPUT_VERSION, kind: {key: value}}
 
 
-def _tool_error(rpc_id: Any, message: str) -> dict:
+def _tool_error(rpc_id: Any, message: str) -> dict[str, Any]:
     return {
         "jsonrpc": "2.0",
         "id": rpc_id,
@@ -354,7 +360,7 @@ def _log(
     logger.info(json.dumps(record))
 
 
-def checks_request(text: str, types: list[str]) -> dict:
+def checks_request(text: str, types: list[str]) -> dict[str, Any]:
     """InvokeGuardrailChecks arguments: the text as the one content block of one user message,
     the personal data types and every prompt attack category."""
     return {
@@ -366,7 +372,7 @@ def checks_request(text: str, types: list[str]) -> dict:
     }
 
 
-def checked_findings(result: dict, types: list[str], text: str) -> list[Finding]:
+def checked_findings(result: dict[str, Any], types: list[str], text: str) -> list[Finding]:
     """The personal data findings of an InvokeGuardrailChecks answer for text (ADR 0010). A score
     of ATTACK_THRESHOLD or more in any category raises PromptAttack: the API only detects, so the
     decision is the caller's."""
@@ -376,7 +382,9 @@ def checked_findings(result: dict, types: list[str], text: str) -> list[Finding]
     return findings
 
 
-def assessed(result: dict, types: list[str], text: str) -> tuple[list[Finding], dict[str, float]]:
+def assessed(
+    result: dict[str, Any], types: list[str], text: str
+) -> tuple[list[Finding], dict[str, float]]:
     """The findings and the score of each prompt attack category of an InvokeGuardrailChecks
     answer for text, without a decision.
 
@@ -403,7 +411,7 @@ def assessed(result: dict, types: list[str], text: str) -> tuple[list[Finding], 
     return findings, {c: scores[c] for c in ATTACK_CATEGORIES}
 
 
-def guardrail_checks(client, types: list[str]) -> Callable[[str], list[Finding]]:
+def guardrail_checks(client: Any, types: list[str]) -> Callable[[str], list[Finding]]:
     """The tokenizer's detector: InvokeGuardrailChecks on one text."""
 
     def find(text: str) -> list[Finding]:
@@ -417,10 +425,10 @@ def _no_guardrail(text: str) -> Any:
     raise RuntimeError("the restorer calls no guardrail")
 
 
-_handlers: dict[str, Callable[[dict, Any], dict]] = {}
+_handlers: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {}
 
 
-def _build(serves: str) -> Callable[[dict, Any], dict]:
+def _build(serves: str) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
     import boto3
 
     from piitoken.identifiers import Identifiers
@@ -443,15 +451,15 @@ def _build(serves: str) -> Callable[[dict, Any], dict]:
     return make_handler(tokenizer, os.environ["REQUIRED_GROUP"], serves, scripted_model)
 
 
-def _serve(serves: str, event: dict, context: Any) -> dict:
+def _serve(serves: str, event: dict[str, Any], context: Any) -> dict[str, Any]:
     if serves not in _handlers:
         _handlers[serves] = _build(serves)
     return _handlers[serves](event, context)
 
 
-def tokenizer_handler(event: dict, context: Any) -> dict:
+def tokenizer_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     return _serve(TOKENIZE, event, context)
 
 
-def restorer_handler(event: dict, context: Any) -> dict:
+def restorer_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     return _serve(RESTORE, event, context)

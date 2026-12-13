@@ -5,6 +5,7 @@ and the model route found in that Region as context (-c env=... -c account=... -
 
 import json
 from pathlib import Path
+from typing import Any
 
 import jsii
 from aws_cdk import (
@@ -47,10 +48,10 @@ REQUIRED_CONTEXT = (
 )  # fmt: skip
 
 
-def model_route(app: App) -> dict:
+def model_route(app: App) -> dict[str, Any]:
     """How the agent reaches the model in this Region (scripts/model_route.py)."""
     value = app.node.try_get_context("modelRoute")
-    route = json.loads(value) if isinstance(value, str) else value
+    route: dict[str, Any] = json.loads(value) if isinstance(value, str) else value
     if not route.get("modelId") or not route.get("modelArns"):
         raise ValueError("modelRoute needs modelId and modelArns")
     return route
@@ -93,19 +94,20 @@ class RoleRules:
 CDK_JSON = Path(__file__).resolve().parents[1] / "cdk.json"
 
 
-def feature_flags() -> dict:
+def feature_flags() -> dict[str, Any]:
     """The feature flags of cdk.json. The CDK CLI passes them to the app it runs; build() adds
     them itself, so a test builds the templates the CLI synthesizes."""
-    return json.loads(CDK_JSON.read_text())["context"]
+    flags: dict[str, Any] = json.loads(CDK_JSON.read_text())["context"]
+    return flags
 
 
-def build(context: dict | None = None) -> App:
+def build(context: dict[str, Any] | None = None) -> App:
     app = App(context={**feature_flags(), **(context or {})})
     n = environment(app)
     periods = from_context(app.node.try_get_context)
     scripted = scripted_model(app.node.try_get_context(SCRIPTED_MODEL_CONTEXT))
 
-    def common() -> dict:
+    def common() -> dict[str, Any]:
         # One synthesizer per stack: the project's own bootstrap.
         return {
             "env": Environment(account=n.account, region=n.region),

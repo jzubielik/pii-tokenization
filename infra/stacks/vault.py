@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from aws_cdk import ArnFormat, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
@@ -17,6 +18,7 @@ from infra.retention import DAY, DEFAULTS, Retention
 from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
 from infra.stacks.encryption import own_log_group_key
 from infra.stacks.keys import retention
+from infra.stacks.l1 import l1
 from infra.stacks.masking import data_protection_policy
 from infra.stacks.nag import CHECKS_HAS_NO_RESOURCE, acknowledge, acknowledge_wildcard
 from piitoken.vault import EXPIRES_AT, INDEX
@@ -54,7 +56,7 @@ class VaultStack(Stack):
         alerts: sns.ITopic,
         periods: Retention = DEFAULTS,
         scripted_model: bool = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
@@ -69,11 +71,13 @@ class VaultStack(Stack):
         # policies name the roles. Imported by ARN, so nothing here can change them.
         # The two functions of lambdas/interceptor.py, one direction each: the tokenizer computes
         # MACs and writes, the restorer reads values. Neither role can do the other's part.
+        self.tokenizer_role = self._keys_role("TokenizerRole", "tokenizer")
+        self.restorer_role = self._keys_role("RestorerRole", "restorer")
         self.tokenizer = self._function(
             "Tokenizer",
             n.resource("tokenizer"),
             "lambdas.interceptor.tokenizer_handler",
-            role=self._keys_role("TokenizerRole", "tokenizer"),
+            role=self.tokenizer_role,
             timeout=Duration.seconds(15),
             environment={
                 "KEY_ARN": hmac_key_arn,
@@ -88,7 +92,7 @@ class VaultStack(Stack):
             "Restorer",
             n.resource("restorer"),
             "lambdas.interceptor.restorer_handler",
-            role=self._keys_role("RestorerRole", "restorer"),
+            role=self.restorer_role,
             timeout=Duration.seconds(15),
             environment={"VAULT_TABLE": table_name, "REQUIRED_GROUP": REQUIRED_GROUP},
         )
@@ -118,7 +122,7 @@ class VaultStack(Stack):
         # refuses (DynamoDB guide, "Specifying conditions").
         present = {"Null": {"dynamodb:LeadingKeys": "false"}}
         index = {"dynamodb:LeadingKeys": f"{INDEX}*"}
-        tokenizer = self.tokenizer.role
+        tokenizer, restorer = self.tokenizer_role, self.restorer_role
         # One transaction writes a token and its index entry; DynamoDB authorizes each item as
         # a PutItem (same section), so the write cannot be narrowed to one kind of key.
         tokenizer.add_to_principal_policy(
@@ -136,7 +140,7 @@ class VaultStack(Stack):
             iam.PolicyStatement(actions=["bedrock:InvokeGuardrailChecks"], resources=["*"])
         )
         acknowledge(tokenizer, "AwsSolutions-IAM5[Resource::*]", CHECKS_HAS_NO_RESOURCE)
-        self.restorer.role.add_to_principal_policy(
+        restorer.add_to_principal_policy(
             iam.PolicyStatement(
                 actions=["dynamodb:BatchGetItem"],
                 resources=[self.table.table_arn],
@@ -262,7 +266,9 @@ class VaultStack(Stack):
         )  # fmt: skip
         return role
 
-    def _live(self, name: str, function: lambda_.Function, application, role, config):
+    def _live(
+        self, name: str, function: lambda_.Function, application: Any, role: Any, config: Any
+    ) -> lambda_.Alias:
         alias = lambda_.Alias(
             self, f"{name}Live", alias_name="live", version=function.current_version
         )
@@ -361,7 +367,7 @@ class VaultStack(Stack):
             # the account's concurrency, and keeps that capacity for the function.
             reserved_concurrent_executions=CONCURRENCY,
         )
-        function.node.default_child.add_metadata("checkov", {"skip": [
+        l1(function, lambda_.CfnFunction).add_metadata("checkov", {"skip": [
             {"id": "CKV_AWS_116", "comment": "Invoked synchronously by the gateway; a dead-letter "
              "queue applies only to asynchronous invocations, and errors return to the caller."},
             {"id": "CKV_AWS_117", "comment": "The function reaches only AWS APIs over IAM-signed "

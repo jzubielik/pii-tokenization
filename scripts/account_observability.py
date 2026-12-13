@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import boto3
 from botocore.exceptions import ClientError
@@ -49,7 +50,7 @@ INVOCATION_LOG_RETENTION_DAYS = 1
 MANAGED_IDENTIFIER = "arn:aws:dataprotection::aws:data-identifier/"
 
 
-def protection_policy() -> dict:
+def protection_policy() -> dict[str, Any]:
     """The data protection policy that the CDK stacks get from logs.DataProtectionPolicy."""
     names = [MANAGED_IDENTIFIER + name for name in cloudwatch_managed_identifiers()]
     names += [r["name"] for r in cloudwatch_identifiers()]
@@ -69,7 +70,7 @@ def protection_policy() -> dict:
     }  # fmt: skip
 
 
-def invocation_log_retention(environ) -> int:
+def invocation_log_retention(environ: Any) -> int:
     """INVOCATION_LOG_RETENTION_DAYS of the account: one of the periods CloudWatch Logs accepts;
     1 when not set. One value for the account, because every environment shares the group."""
     given = environ.get("INVOCATION_LOG_RETENTION_DAYS", "")
@@ -83,7 +84,7 @@ def invocation_log_retention(environ) -> int:
     return int(given)
 
 
-def template(retention_days: int = INVOCATION_LOG_RETENTION_DAYS) -> dict:
+def template(retention_days: int = INVOCATION_LOG_RETENTION_DAYS) -> dict[str, Any]:
     tags = [{"Key": "project", "Value": PROJECT}]
     # The resource policy that lets X-Ray write spans to CloudWatch Logs (Transaction Search).
     xray_policy = {
@@ -242,7 +243,7 @@ def template(retention_days: int = INVOCATION_LOG_RETENTION_DAYS) -> dict:
     }
 
 
-def deploy_stack(session, retention_days: int) -> str:
+def deploy_stack(session: Any, retention_days: int) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "account-observability.json"
         path.write_text(json.dumps(template(retention_days), indent=2))
@@ -253,28 +254,29 @@ def deploy_stack(session, retention_days: int) -> str:
         subprocess.run(cmd, check=True)  # noqa: S603 - fixed aws command, no shell
     outputs = session.client("cloudformation").describe_stacks(StackName=ACCOUNT_STACK)
     values = {o["OutputKey"]: o["OutputValue"] for o in outputs["Stacks"][0]["Outputs"]}
-    return values["InvocationLogRoleArn"]
+    return str(values["InvocationLogRoleArn"])
 
 
-def invocation_log(session) -> dict | None:
+def invocation_log(session: Any) -> dict[str, Any] | None:
     bedrock = session.client("bedrock")
-    return bedrock.get_model_invocation_logging_configuration().get("loggingConfig")
+    answer: dict[str, Any] = bedrock.get_model_invocation_logging_configuration()
+    return answer.get("loggingConfig")
 
 
-def ours(config: dict | None) -> bool:
+def ours(config: dict[str, Any] | None) -> bool:
     group = ((config or {}).get("cloudWatchConfig") or {}).get("logGroupName")
     return group == INVOCATION_LOG_GROUP
 
 
-def traces(session) -> str:
-    return session.client("xray").get_trace_segment_destination()["Destination"]
+def traces(session: Any) -> str:
+    return str(session.client("xray").get_trace_segment_destination()["Destination"])
 
 
-def state(session) -> dict:
+def state(session: Any) -> dict[str, Any]:
     return {"invocationLog": ours(invocation_log(session)), "traces": traces(session) == TRACES}
 
 
-def apply(session) -> None:
+def apply(session: Any) -> None:
     retention_days = invocation_log_retention(os.environ)
     if not PREFLIGHT.exists():
         raise SystemExit(f"{PREFLIGHT.relative_to(ROOT)} is missing: make preflight first, "
@@ -304,7 +306,7 @@ def apply(session) -> None:
         print(f"trace segments: set to {TRACES}")
 
 
-def created_groups(before: dict, logs) -> list[str]:
+def created_groups(before: dict[str, Any], logs: Any) -> list[str]:
     """Transaction Search's shared groups absent before the project and present now."""
     return [
         group
@@ -317,7 +319,7 @@ def created_groups(before: dict, logs) -> list[str]:
     ]
 
 
-def restore(session) -> None:
+def restore(session: Any) -> None:
     """Back to state/account/preflight.json, then the stack; called by make unbootstrap."""
     if not PREFLIGHT.exists():
         print(f"{PREFLIGHT.relative_to(ROOT)} is missing: account settings left as they are")

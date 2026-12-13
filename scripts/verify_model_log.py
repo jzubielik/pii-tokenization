@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
+from typing import Any
 
 from botocore.exceptions import ClientError
 
@@ -38,7 +40,7 @@ PLAIN = {
 }
 
 
-def scan(texts: list[str]) -> dict:
+def scan(texts: list[str]) -> dict[str, Any]:
     """Which kinds of plain value occur, and how many texts carry the token."""
     return {
         "entries": len(texts),
@@ -47,9 +49,10 @@ def scan(texts: list[str]) -> dict:
     }
 
 
-def judge(place: str, found: dict, spans_have_token: bool) -> tuple[list[str], list[str]]:
+def judge(place: str, found: dict[str, Any], spans_have_token: bool) -> tuple[list[str], list[str]]:
     """Failures and notes for one place."""
-    failures, notes = [], []
+    failures: list[str] = []
+    notes: list[str] = []
     if "error" in found:
         return [f"{place}: {found['error']}"], notes
     if found["plain"]:
@@ -64,7 +67,7 @@ def judge(place: str, found: dict, spans_have_token: bool) -> tuple[list[str], l
     return failures, notes
 
 
-def log_texts(logs, group: str, start_ms: int) -> list[str]:
+def log_texts(logs: Any, group: str, start_ms: int) -> list[str]:
     return [
         e["message"]
         for page in logs.get_paginator("filter_log_events").paginate(
@@ -74,7 +77,7 @@ def log_texts(logs, group: str, start_ms: int) -> list[str]:
     ]
 
 
-def invocation_entries(logs, start_ms: int, role_name: str) -> list[dict]:
+def invocation_entries(logs: Any, start_ms: int, role_name: str) -> list[dict[str, Any]]:
     deadline = time.monotonic() + WAIT
     while True:
         entries = [
@@ -87,14 +90,14 @@ def invocation_entries(logs, start_ms: int, role_name: str) -> list[dict]:
         time.sleep(15)
 
 
-def guarded(fn) -> dict:
+def guarded(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
         return fn()
     except ClientError as e:
         return {"error": f"error: {e.response['Error']['Code']}"}
 
 
-def usage(entries: list[dict]) -> dict:
+def usage(entries: list[dict[str, Any]]) -> dict[str, Any]:
     """The model calls of the run as the invocation log counts them."""
     return {
         "calls": len(entries),
@@ -106,8 +109,8 @@ def usage(entries: list[dict]) -> dict:
 
 
 def places_of_run(
-    session, account: str, env: str, agent: dict, session_id: str, start_ms: int
-) -> dict[str, dict]:
+    session: Any, account: str, env: str, agent: dict[str, Any], session_id: str, start_ms: int
+) -> dict[str, dict[str, Any]]:
     """What each place holds of the run: scan() of its texts, or the error of AWS. agent is the
     outputs of the Agent stack. The invocation log also gets the usage of its entries."""
     runtime_id = agent["RuntimeArn"].rsplit("/", 1)[1]
@@ -118,12 +121,12 @@ def places_of_run(
     auditor = role_session(session, account, env, "auditor").client("logs")
     memory = role_session(session, account, env, "developer").client("bedrock-agentcore")
 
-    def invocation_log() -> dict:
+    def invocation_log() -> dict[str, Any]:
         entries = invocation_entries(auditor, start_ms, role_name)
         found = scan([json.dumps(e, ensure_ascii=False) for e in entries])
         return {**found, "usage": usage(entries)}
 
-    def memory_events() -> dict:
+    def memory_events() -> dict[str, Any]:
         events = session_events(memory, agent["MemoryId"], session_id)
         return scan([readable(ev) for ev in events])
 

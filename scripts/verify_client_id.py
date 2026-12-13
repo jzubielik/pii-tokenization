@@ -19,6 +19,7 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import boto3
 
@@ -33,7 +34,7 @@ USER = "adjuster"
 STEPS = (("final", "allowed"), ("client-login", "denied"), ("final", "allowed"))
 
 
-def outcome(result: dict) -> str:
+def outcome(result: dict[str, Any]) -> str:
     """allowed (the tool answered), denied (policy) or other."""
     body = result.get("body")
     if result["step"] == "tools/call" and isinstance(body, dict):

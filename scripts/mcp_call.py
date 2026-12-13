@@ -21,6 +21,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import boto3
 
@@ -36,7 +37,9 @@ DEFAULT_ARGS = {
 SHOWN = ("aud", "client_id", "cognito:groups", "scope", "username")
 
 
-def post(url: str, token: str | None, body: dict, headers: dict | None = None) -> dict:
+def post(
+    url: str, token: str | None, body: dict[str, Any], headers: dict[str, Any] | None = None
+) -> dict[str, Any]:
     all_headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
@@ -57,7 +60,7 @@ def post(url: str, token: str | None, body: dict, headers: dict | None = None) -
         return {"status": error.code, "body": parse(error.read().decode()), "session": None}
 
 
-def parse(text: str):
+def parse(text: str) -> Any:
     """JSON, or the data line of a single server-sent event."""
     for candidate in (
         text,
@@ -70,7 +73,7 @@ def parse(text: str):
     return text[:800]
 
 
-def call_tool(url: str, token: str | None, tool: str, arguments: dict) -> dict:
+def call_tool(url: str, token: str | None, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
     meta = {
         "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
         "io.modelcontextprotocol/clientInfo": {"name": "pii-token-mcp", "version": "0"},
@@ -86,22 +89,23 @@ def call_tool(url: str, token: str | None, tool: str, arguments: dict) -> dict:
     return {"step": "tools/call", **post(url, token, body, headers)}
 
 
-def stack_outputs(session, stack: str) -> dict:
+def stack_outputs(session: Any, stack: str) -> dict[str, str]:
     found = session.client("cloudformation").describe_stacks(StackName=stack)["Stacks"][0]
     return {o["OutputKey"]: o["OutputValue"] for o in found["Outputs"]}
 
 
-def gateway_url(session, env: str, side: str) -> str:
+def gateway_url(session: Any, env: str, side: str) -> str:
     """Entry: the user's questions (Agent target). Tools: the agent's tool calls (/mcp)."""
     if side not in ("Entry", "Tools"):
         raise ValueError(f"side must be Entry or Tools, not {side!r}")
     return stack_outputs(session, f"PiiToken-{env}-Gateway")[f"{side}GatewayUrl"]
 
 
-def call_arguments(tool: str, given: str | None) -> dict:
+def call_arguments(tool: str, given: str | None) -> dict[str, Any]:
     """ARGS as given; without it the sample arguments of one of the project's own tools."""
     if given:
-        return json.loads(given)
+        arguments: dict[str, Any] = json.loads(given)
+        return arguments
     if tool not in DEFAULT_ARGS:
         raise SystemExit(f"ARGS is required for a tool other than {', '.join(DEFAULT_ARGS)}")
     return DEFAULT_ARGS[tool]

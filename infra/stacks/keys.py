@@ -27,6 +27,8 @@ MaskingStack (infra/stacks/masking.py), outside the stack the key administrator 
 
 from __future__ import annotations
 
+from typing import Any
+
 from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
@@ -40,6 +42,7 @@ from infra.naming import (
     ROLE_PATH,
     Names,
 )
+from infra.stacks.l1 import l1
 
 # Metadata, policy, lifecycle and grants; no cryptographic operation.
 ADMIN = [
@@ -70,7 +73,7 @@ class KeysStack(Stack):
         *,
         n: Names,
         eraser_principals: list[str],
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.n = n
@@ -202,7 +205,7 @@ class KeysStack(Stack):
             key_spec=kms.KeySpec.HMAC_256,
             key_usage=kms.KeyUsage.GENERATE_VERIFY_MAC,
         )
-        self.hmac_key.node.default_child.add_metadata("checkov", {"skip": [{
+        l1(self.hmac_key, kms.CfnKey).add_metadata("checkov", {"skip": [{
             "id": "CKV_AWS_7",
             "comment": "KMS does not rotate HMAC keys, and a new key gives new tokens for the "
                        "same values: replacing it is a planned migration of the vault.",
@@ -228,7 +231,7 @@ class KeysStack(Stack):
         return self.format_arn(service="iam", region="", resource="role", resource_name=name)
 
     def _key(
-        self, construct_id: str, description: str, uses: list[iam.PolicyStatement], **props
+        self, construct_id: str, description: str, uses: list[iam.PolicyStatement], **props: Any
     ) -> kms.Key:
         statements = [
             iam.PolicyStatement(

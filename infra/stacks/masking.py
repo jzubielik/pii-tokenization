@@ -1,3 +1,5 @@
+from typing import Any
+
 from aws_cdk import ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_events as events
 from aws_cdk import aws_iam as iam
@@ -37,7 +39,7 @@ class MaskingStack(Stack):
         n: Names,
         watched_keys: list[str],
         periods: Retention = DEFAULTS,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         probe_group = n.probe_group

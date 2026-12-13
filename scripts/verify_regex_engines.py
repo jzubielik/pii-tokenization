@@ -30,6 +30,7 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import boto3
 
@@ -63,7 +64,7 @@ def maskable(text: str) -> set[int]:
     return {i for m in ELEVEN.finditer(text) for i in range(*m.span())}
 
 
-def mask_check(original: str, masked: str) -> dict:
+def mask_check(original: str, masked: str) -> dict[str, Any]:
     """What the mask covers, compared with Python's matches, position by position."""
     if len(masked) != len(original):
         raise SystemExit(f"mask changed the text length: {masked!r}")
@@ -80,7 +81,7 @@ def mask_check(original: str, masked: str) -> dict:
     }
 
 
-def write_probe(logs_client, group: str, nonce: str, samples: list[dict]) -> int:
+def write_probe(logs_client: Any, group: str, nonce: str, samples: list[dict[str, Any]]) -> int:
     start = int(time.time() * 1000)
     logs_client.put_log_events(
         logGroupName=group,
@@ -93,7 +94,9 @@ def write_probe(logs_client, group: str, nonce: str, samples: list[dict]) -> int
     return start
 
 
-def read_probe(logs_client, group: str, nonce: str, start: int, ids: set[str]) -> dict[str, str]:
+def read_probe(
+    logs_client: Any, group: str, nonce: str, start: int, ids: set[str]
+) -> dict[str, str]:
     deadline = time.monotonic() + WAIT
     while True:
         found: dict[str, str] = {}

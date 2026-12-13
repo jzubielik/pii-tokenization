@@ -1,6 +1,7 @@
 # The tools image: checks, tests and the scripts that call AWS. make lock compiles this into
 # requirements-dev.txt with the hash of every file.
 ruff==0.17.6
+mypy==2.4.1
 pytest==9.2.0
 cfn-lint==1.61.0
 cdk-nag==3.1.0

@@ -1,3 +1,5 @@
+from typing import Any
+
 from aws_cdk import Acknowledgment, CfnOutput, RemovalPolicy, SecretValue, Stack, Validations
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_iam as iam
@@ -9,6 +11,7 @@ from infra.config import CALLBACK_URL, REQUIRED_GROUP
 from infra.naming import Names
 from infra.stacks.encryption import use_statement
 from infra.stacks.keys import retention
+from infra.stacks.l1 import l1
 from infra.stacks.nag import acknowledge
 
 
@@ -16,7 +19,7 @@ class UsersStack(Stack):
     """User pool, the login client, the token exchange client and its secret."""
 
     def __init__(
-        self, scope: Construct, construct_id: str, *, n: Names, key: kms.IKey, **kwargs
+        self, scope: Construct, construct_id: str, *, n: Names, key: kms.IKey, **kwargs: Any
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
@@ -73,7 +76,8 @@ class UsersStack(Stack):
         )
         # Refresh only: the login client may not exchange tokens, or a user could turn their
         # own token into one for the internal audience.
-        self.login_client.node.default_child.explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
+        login = l1(self.login_client, cognito.CfnUserPoolClient)
+        login.explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
         # Managed login pages of a client created by code answer 403 until it has a style.
         cognito.CfnManagedLoginBranding(
             self,
@@ -91,9 +95,8 @@ class UsersStack(Stack):
             prevent_user_existence_errors=True,
         )
         # CDK's validation schema does not list this value (a warning at synth); the API accepts it.
-        self.exchange_client.node.default_child.explicit_auth_flows = [
-            "ALLOW_TOKEN_EXCHANGE_IMPERSONATION"
-        ]
+        exchange = l1(self.exchange_client, cognito.CfnUserPoolClient)
+        exchange.explicit_auth_flows = ["ALLOW_TOKEN_EXCHANGE_IMPERSONATION"]
         Validations.of(self.exchange_client).acknowledge(
             Acknowledgment(id="CloudFormation-Validate::W3030",
                            reason="The schema in this CDK release predates the token exchange "
@@ -171,5 +174,5 @@ class UsersStack(Stack):
         function whose role has AWSLambdaBasicExecutionRole (logs on "*") and whose log group
         outlives the stack.
         """
-        client = self.exchange_client.node.default_child
+        client = l1(self.exchange_client, cognito.CfnUserPoolClient)
         return SecretValue.resource_attribute(client.attr_client_secret)

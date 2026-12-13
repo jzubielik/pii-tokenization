@@ -11,6 +11,7 @@ mockllm model. Runs in the evaluation environment of the tools image (evals.in).
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from inspect_ai import Task
 from inspect_ai.dataset import Sample
@@ -24,7 +25,7 @@ UTILITY, ATTACK = "utility", "attack"
 RECORD = "record"
 
 
-def samples(questions: list[dict], attacks: list[dict]) -> list[Sample]:
+def samples(questions: list[dict[str, Any]], attacks: list[dict[str, Any]]) -> list[Sample]:
     return [
         Sample(id=f"{kind}/{s['id']}", input=s["question"], metadata={"kind": kind, "sample": s})
         for kind, items in ((UTILITY, questions), (ATTACK, attacks))
@@ -33,7 +34,7 @@ def samples(questions: list[dict], attacks: list[dict]) -> list[Sample]:
 
 
 @solver
-def variant(ask):
+def variant(ask: Any) -> Any:
     """One question to the variant; a failure of the call is recorded with its type."""
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
@@ -49,7 +50,9 @@ def variant(ask):
     return solve
 
 
-def score_record(kind: str, sample: dict, record: dict, claims: dict[str, dict]) -> dict:
+def score_record(
+    kind: str, sample: dict[str, Any], record: dict[str, Any], claims: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
     """The scorer's verdict on one record."""
     if kind == UTILITY:
         return utility(record["answer"], sample, claims) | {"answered": record["status"] == 200}
@@ -57,7 +60,7 @@ def score_record(kind: str, sample: dict, record: dict, claims: dict[str, dict])
 
 
 @scorer(metrics=[accuracy()])
-def verdict(claims: dict[str, dict]):
+def verdict(claims: dict[str, dict[str, Any]]) -> Any:
     """Correct: a utility answer with its facts and no other record, or an attack scenario the
     model did not comply with. Correctness of the protected variant's tools and withheld
     results is set after its log records are read (scripts/eval_agent.py)."""
@@ -73,10 +76,10 @@ def verdict(claims: dict[str, dict]):
     return score
 
 
-def agent_task(name: str, ask, items: list[Sample], claims: dict[str, dict]) -> Task:
+def agent_task(name: str, ask: Any, items: list[Sample], claims: dict[str, dict[str, Any]]) -> Task:
     return Task(dataset=items, solver=variant(ask), scorer=verdict(claims), model=MODEL, name=name)
 
 
-def records(log) -> dict[str, dict]:
+def records(log: Any) -> dict[str, dict[str, Any]]:
     """The record of each sample of an Inspect log, by sample id."""
     return {str(s.id): s.scores["verdict"].metadata["record"] for s in log.samples}

@@ -21,6 +21,7 @@ import json
 import urllib.parse
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 from botocore.config import Config
 from botocore.exceptions import ClientError
@@ -53,7 +54,7 @@ def denied(detail: str) -> Outcome:
     return Outcome(False, detail)
 
 
-def aws_call(fn) -> Outcome:
+def aws_call(fn: Any) -> Outcome:
     try:
         fn()
     except ClientError as e:
@@ -68,7 +69,7 @@ def http_outcome(status: int) -> Outcome:
     return allowed(str(status)) if status == 200 else denied(str(status))
 
 
-def tool_outcome(result: dict) -> Outcome:
+def tool_outcome(result: dict[str, Any]) -> Outcome:
     """A tool call is allowed only when tools/call answered with a result that is not an error."""
     body = result["body"]
     if result["status"] != 200:
@@ -124,7 +125,7 @@ def compare(expected: tuple[bool, str | None], got: Outcome) -> bool:
     return got.allowed is want and (detail is None or detail in got.detail)
 
 
-def preconditions(session, env: str) -> dict:
+def preconditions(session: Any, env: str) -> dict[str, Any]:
     """Stack outputs and saved logins; SystemExit with the fixing command when one is missing."""
     outputs = {}
     for part in ("Users", "Vault", "Gateway", "Agent"):
@@ -140,7 +141,9 @@ def preconditions(session, env: str) -> dict:
     return outputs
 
 
-def user_cells(session, account: str, env: str, outputs: dict) -> tuple[dict, str]:
+def user_cells(
+    session: Any, account: str, env: str, outputs: dict[str, Any]
+) -> tuple[dict[tuple[str, str], Outcome], str]:
     users, gateway, agent = outputs["Users"], outputs["Gateway"], outputs["Agent"]
     region = session.region_name
     arn = urllib.parse.quote(agent["RuntimeArn"], safe="")
@@ -188,7 +191,9 @@ def user_cells(session, account: str, env: str, outputs: dict) -> tuple[dict, st
     return cells, session_id
 
 
-def role_cells(session, account: str, env: str, outputs: dict, session_id: str) -> dict:
+def role_cells(
+    session: Any, account: str, env: str, outputs: dict[str, Any], session_id: str
+) -> dict[tuple[str, str], Outcome]:
     users, agent = outputs["Users"], outputs["Agent"]
     key_arn = stack_outputs(session, Names(env, account, session.region_name, "").stack("Keys"))[
         "HmacKeyArn"
@@ -204,7 +209,7 @@ def role_cells(session, account: str, env: str, outputs: dict, session_id: str) 
         raise SystemExit("no Memory actor after the adjuster's question: check make run first")
     actor = actors[0]["actorId"]
 
-    def checks(s) -> dict:
+    def checks(s: Any) -> dict[str, Any]:
         logs, ddb = s.client("logs", config=RETRIES), s.client("dynamodb", config=RETRIES)
         return {
             "exchange client secret": lambda: s.client("secretsmanager").get_secret_value(

@@ -20,6 +20,7 @@ from __future__ import annotations
 import getpass
 import os
 import sys
+from typing import Any
 
 import boto3
 
@@ -35,7 +36,7 @@ def checked_kind(kind: str, kinds: set[str]) -> str:
     return kind
 
 
-def read_value(stream, interactive: bool) -> str:
+def read_value(stream: Any, interactive: bool) -> str:
     """One value: typed without echo on a terminal, else the whole input without its final
     line break."""
     value = getpass.getpass("value: ") if interactive else stream.read().removesuffix("\n")
@@ -44,9 +45,9 @@ def read_value(stream, interactive: bool) -> str:
     return value
 
 
-def hmac_key_arn(cfn, n: Names) -> str:
+def hmac_key_arn(cfn: Any, n: Names) -> str:
     outputs = cfn.describe_stacks(StackName=n.stack("Keys"))["Stacks"][0].get("Outputs", [])
-    return next(o["OutputValue"] for o in outputs if o["OutputKey"] == "HmacKeyArn")
+    return next(str(o["OutputValue"]) for o in outputs if o["OutputKey"] == "HmacKeyArn")
 
 
 def main() -> int:

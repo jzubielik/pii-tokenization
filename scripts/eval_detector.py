@@ -15,6 +15,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from botocore.config import Config
 from inspect_ai import eval as inspect_eval
@@ -51,7 +52,9 @@ LOGS = EVIDENCE / "inspect"
 RETRIES = Config(retries={"mode": "adaptive", "max_attempts": 10})
 
 
-def run(client, kinds: list[str], items, name: str, log_dir: Path) -> tuple[dict, str]:
+def run(
+    client: Any, kinds: list[str], items: Any, name: str, log_dir: Path
+) -> tuple[dict[str, Any], str]:
     """One Inspect run; the records by sample id and the log's file name."""
     log = inspect_eval(
         detector_task(client, kinds, items, name), log_dir=str(log_dir), display="plain"
@@ -62,13 +65,13 @@ def run(client, kinds: list[str], items, name: str, log_dir: Path) -> tuple[dict
 
 
 def evaluate(
-    client,
+    client: Any,
     kinds: list[str],
-    free_text: list[dict],
-    attacks: list[dict],
+    free_text: list[dict[str, Any]],
+    attacks: list[dict[str, Any]],
     log_dir: Path,
     identifiers: Identifiers | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Both runs and the report of sections 4.1, 5, 6 and 7; identifiers are the tokenizer's, so
     protection is measured on what it replaces: the places of the findings with its prefixes and
     the runs of its patterns."""
