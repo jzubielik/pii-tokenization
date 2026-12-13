@@ -41,7 +41,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	$(if $(strip $(2)),mkdir -p $(2) && )$(if $(strip $(3)),mkdir -m 700 -p $(3) && )\
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
-.PHONY: image lock check secrets lint types test test-evals eval-detector eval-agent flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
+.PHONY: image lock check secrets lint types test test-evals eval-detector eval-agent measure-latency flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
@@ -346,6 +346,12 @@ eval-detector:
 # docs/evidence/agent-eval.json. PILOT=<n> runs n samples, half questions and half attacks, and projects the cost.
 eval-agent:
 	$(call ops,eval-agent,docs/evidence)
+
+# 50 questions through the deployed path, 20 one at a time and 3 bursts of 10: the client's
+# times, the interceptors' durations and their calls to KMS and to the detector, throttles and
+# the gateways' metrics, written to docs/evidence/latency.json (scripts/measure_latency.py).
+measure-latency:
+	$(call ops,measure-latency,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).

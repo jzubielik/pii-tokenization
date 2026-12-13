@@ -60,6 +60,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "probe-guardrail-checks",
     "eval-detector",
     "eval-agent",
+    "measure-latency",
     "observability",
     "whoami",
     "model-route",
@@ -457,6 +458,13 @@ AWS = {
     "eval-agent": Aws(
         "env",
         tuple(_eval_module("eval_agent")),
+        writable=("docs/evidence",),
+        tokens=True,
+        refresh=("adjuster",),
+    ),
+    "measure-latency": Aws(
+        "env",
+        tuple(_module("measure_latency")),
         writable=("docs/evidence",),
         tokens=True,
         refresh=("adjuster",),

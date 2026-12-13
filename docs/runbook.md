@@ -719,6 +719,32 @@ message of AWS, and is committed with the change it supports. The JUnit report i
 `results/<name>-tests.xml` quotes the messages of failed assertions, which can contain an ARN
 with the account ID; `results/` is not committed. The exit code is non-zero if a test fails.
 
+### 8.6 Latency and call counts
+
+**What is measured:** how long a question takes on the deployed path and where the time goes,
+how many calls to KMS and to the detector a question causes, and what happens when ten questions
+arrive at once, the reserved concurrency of each interceptor function.
+
+`make measure-latency ENV=<env>` asks 50 utility questions of the agent evaluation's dataset
+through the entry gateway with the login of `adjuster`, each answered by the model in a session
+of its own: 20 one at a time, then 3 bursts of 10 at once. It waits 3 minutes for the logs and
+the metrics and writes `docs/evidence/latency.json`. The target has no gate.
+
+| Part of the record | Source |
+| --- | --- |
+| Status and time of each question as the client saw it, per phase; the first question apart | the client's clock |
+| Invocations of the tokenizer and of the restorer per question, their duration, cold starts and init time | the `REPORT` lines of Lambda in each function's log group, in the phase's time window |
+| Calls to KMS (`GenerateMac`) and to the detector (`InvokeGuardrailChecks`) per question, and their time per invocation | the fields `kmsCalls`, `kmsMs`, `detectorCalls` and `detectorMs` of the interceptor's log entry, written when an invocation made such a call |
+| Duration of a function without those calls | the two rows above, joined by request ID |
+| Throttles, errors and the highest concurrency of both functions | `AWS/Lambda` metrics of the run |
+| Every metric the two gateways published (`Duration`, `Latency`, `TargetExecutionTime`, `Throttles`, `SystemErrors`, `UserErrors`, `Invocations`) | `AWS/Bedrock-AgentCore` metrics, per minute of the run, with the dimension sets CloudWatch lists for the gateway |
+
+**Cost:** 50 runs of the deployed path, about 0.0015 USD each (docs/evaluation.md, section 8):
+about 0.08 USD.
+
+**Prerequisites:** sections 6 and 7 (steps 1 to 3) completed; the target refreshes the login of
+`adjuster` first.
+
 ## 9. Removal
 
 ### 9.1 Pull request environment

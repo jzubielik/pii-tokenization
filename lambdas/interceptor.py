@@ -25,6 +25,7 @@ import binascii
 import json
 import logging
 import os
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -34,6 +35,43 @@ from piitoken.vault import without_links
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+
+class Calls:
+    """The calls one invocation made to other services, by kind, and the time they took; the
+    log record of the invocation carries them (<kind>Calls, <kind>Ms). A function instance
+    serves one invocation at a time, so one meter per process, reset at the start of each
+    invocation, is enough."""
+
+    def __init__(self, clock: Callable[[], float] = time.perf_counter) -> None:
+        self.clock = clock
+        self.count: dict[str, int] = {}
+        self.seconds: dict[str, float] = {}
+
+    def reset(self) -> None:
+        self.count.clear()
+        self.seconds.clear()
+
+    def measured[A, R](self, kind: str, call: Callable[[A], R]) -> Callable[[A], R]:
+        def measure(argument: A) -> R:
+            start = self.clock()
+            try:
+                return call(argument)
+            finally:
+                self.count[kind] = self.count.get(kind, 0) + 1
+                self.seconds[kind] = self.seconds.get(kind, 0.0) + self.clock() - start
+
+        return measure
+
+    def fields(self) -> dict[str, int]:
+        found: dict[str, int] = {}
+        for kind, count in self.count.items():
+            found[f"{kind}Calls"] = count
+            found[f"{kind}Ms"] = round(self.seconds[kind] * 1000)
+        return found
+
+
+CALLS = Calls()
 
 OUTPUT_VERSION = "1.0"
 # What the agent gets when the interceptor itself cannot pass a call or a result on: a category
@@ -81,6 +119,7 @@ def make_handler(
 
     def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         request_id = getattr(context, "aws_request_id", None)
+        CALLS.reset()
         if "mcp" in event and not _is_tool_call(event["mcp"]):
             # Not a tool call: passed unchanged, with no key, vault or guardrail, by either
             # function. The entry gateway sends these too: it lists the Agent target's tools
@@ -357,6 +396,7 @@ def _log(
         record["outcome"] = outcome
     if reasons:
         record["reasons"] = reasons
+    record.update(CALLS.fields())
     logger.info(json.dumps(record))
 
 
@@ -440,12 +480,15 @@ def _build(serves: str) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
         tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_guardrail)
     else:
         vault = Vault(
-            kms_mac(boto3.client("kms"), os.environ["KEY_ARN"]),
+            CALLS.measured("kms", kms_mac(boto3.client("kms"), os.environ["KEY_ARN"])),
             store,
             retention=int(os.environ["VAULT_RETENTION_SECONDS"]),
             reissue_window=int(os.environ["REISSUE_WINDOW_SECONDS"]),
         )
-        detector = guardrail_checks(boto3.client("bedrock-runtime"), identifiers.guardrail_types)
+        detector = CALLS.measured(
+            "detector",
+            guardrail_checks(boto3.client("bedrock-runtime"), identifiers.guardrail_types),
+        )
         tokenizer = Tokenizer(identifiers, vault, detector)
     scripted_model = os.environ.get("SCRIPTED_MODEL") == "1"
     return make_handler(tokenizer, os.environ["REQUIRED_GROUP"], serves, scripted_model)
