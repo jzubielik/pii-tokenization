@@ -12,8 +12,15 @@ from tests.acceptance_fakes import ACCOUNT, DIFFERENT, ENV
 
 ROOT = Path(__file__).resolve().parents[1]
 FAKES = ("-p", "tests.acceptance_fakes")
-ENVIRONMENT = {"ENV": ENV, "ACCOUNT": ACCOUNT}
-SETTINGS = ("ENV", "ACCOUNT", "ACCOUNT_NAME", "SEPARATION_PROFILES", "BOOTSTRAP_RELEASE_STAGE")
+ENVIRONMENT = {"ENV": ENV, "ACCOUNT": ACCOUNT, "KEY_ADMIN_PROFILE": "keys"}
+SETTINGS = (
+    "ENV",
+    "ACCOUNT",
+    "ACCOUNT_NAME",
+    "SEPARATION_PROFILES",
+    "BOOTSTRAP_RELEASE_STAGE",
+    "KEY_ADMIN_PROFILE",
+)
 DIFFERENT_TEST = f"acceptance/test_access.py::test_access_matrix[{case_id(DIFFERENT)}]"
 
 
@@ -72,6 +79,7 @@ def test_the_tests_of_an_environment_pass_on_what_they_expect_and_fail_on_a_diff
             "injection_barriers",
             "invocation",
             "logs",
+            "vault_table",
         )
     }
     different = next(t for t in document["tests"] if t["test"] == DIFFERENT_TEST)
@@ -94,6 +102,14 @@ def test_a_run_without_paid_tests_makes_no_call_to_the_model(tmp_path):
         "test_model_run_leaves_no_plain_value",
         "test_national_id_written_by_model_is_masked_in_spans",
     }
+
+
+def test_a_run_without_a_key_administrator_profile_stops_before_any_test():
+    marker = "not erasure and not account"
+    result = run({"ENV": ENV, "ACCOUNT": ACCOUNT}, *FAKES, "-m", marker, "-v")
+    assert result.returncode == STOPPED
+    assert "KEY_ADMIN_PROFILE is not set" in result.stdout + result.stderr
+    assert "PASSED" not in result.stdout and "FAILED" not in result.stdout
 
 
 def test_erasure_is_a_run_of_its_own(tmp_path):

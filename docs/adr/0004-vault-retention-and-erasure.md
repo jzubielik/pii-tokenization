@@ -94,9 +94,10 @@ defaults:
 
 Measured on an account: the eraser role deletes the index entry and the tokens of a value in one
 transaction, and a second erasure of the same value finds no entry (`acceptance/test_erasure.py`,
-record in `docs/evidence/erasure-tests.json`). Not yet measured on an account: the
-answer of DynamoDB to a writer whose index entry was replaced by another writer first, which the
-tokenizer reads to take the other writer's token.
+record in `docs/evidence/erasure-tests.json`). The answer of DynamoDB to a writer
+whose index entry was bound or replaced by another writer first, which the tokenizer reads to
+take the other writer's token, and Time to Live on the attribute the tokenizer writes are
+verified by `acceptance/test_vault_table.py`; this test has not yet run on an account.
 
 ## Alternatives considered
 

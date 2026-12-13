@@ -16,13 +16,14 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import boto3
 import pytest
+from botocore.exceptions import BotoCoreError, ClientError
 
 from acceptance.support import (
     STOPPED,
@@ -39,6 +40,7 @@ from infra.naming import Names, validate_env
 from scripts.flow import QUESTION
 from scripts.mcp_call import TOKENS, post, stack_outputs
 from scripts.run import SESSION_HEADER
+from scripts.verify_alerts import Read, inbox
 from scripts.verify_gateway_logs import role_session
 from scripts.verify_read_access import USERS, Outcome, preconditions, role_cells, user_cells
 
@@ -187,6 +189,49 @@ def tokenizer_records(environment: Environment) -> Callable[..., list[dict]]:
 @pytest.fixture(scope="session")
 def alerts_topic(environment: Environment) -> str:
     return stack_outputs(environment.session, environment.names.stack("Masking"))["AlertsTopic"]
+
+
+@pytest.fixture(scope="session")
+def alerts_inbox(environment: Environment, alerts_topic: str) -> Iterator[Read]:
+    """The notifications of the alerts topic from here to the end of the run."""
+    with inbox(environment.session, environment.names, alerts_topic) as read:
+        yield read
+
+
+@pytest.fixture(scope="session")
+def memory_key(environment: Environment) -> str:
+    return stack_outputs(environment.session, environment.names.stack("Keys"))["MemoryKeyArn"]
+
+
+@pytest.fixture(scope="session")
+def key_admin(environment: Environment) -> boto3.Session:
+    """A session of the key administrator, the only identity the keys let change a policy."""
+    profile = os.environ.get("KEY_ADMIN_PROFILE")
+    if not profile:
+        pytest.exit("KEY_ADMIN_PROFILE is not set: run the tests with make", returncode=STOPPED)
+
+    def session() -> boto3.Session:
+        try:
+            found = boto3.Session(profile_name=profile, region_name=environment.session.region_name)
+            account = found.client("sts").get_caller_identity()["Account"]
+        except (BotoCoreError, ClientError) as refused:
+            raise SystemExit(
+                f"no session of profile {profile} ({type(refused).__name__}): "
+                f"aws sso login --profile {profile}"
+            ) from None
+        if account != environment.account:
+            raise SystemExit(f"profile {profile} belongs to account {account}")
+        return found
+
+    return stop_unless_ready(session)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def sessions_before_the_first_test(request: pytest.FixtureRequest) -> None:
+    """A run that includes the test of the key administrator stops for a missing session of
+    that profile before any test, not when the test is reached."""
+    if any("key_admin" in item.fixturenames for item in request.session.items):
+        request.getfixturevalue("key_admin")
 
 
 @pytest.fixture(scope="session")

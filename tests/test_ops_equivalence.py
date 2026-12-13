@@ -14,7 +14,8 @@ from these intended differences:
 - run passes PROMPT with the command line's value (the Makefile's bare ``-e PROMPT`` let the
   shell's PROMPT through); users mounts state/ for its passwords file;
 - login and refresh-login, which ran on the host, run in a container;
-- checkov lists every check, not only the failed ones (no ``--quiet``);
+- checkov lists every check, not only the failed ones (no ``--quiet``), and runs once per
+  directory: given both in one run, it reported on cdk.out only;
 - the probes mount docs/evidence for their evidence, in place of results/;
 - with make's terminal every target gets one, not only those that read standard input.
 """
@@ -30,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from ops.config import ConfigError, Request
-from ops.plan import FLAGS_CHECK, THEN, Host, plan
+from ops.plan import CHECKOV, FLAGS_CHECK, THEN, Host, plan
 
 BASELINE = json.loads((Path(__file__).parent / "data" / "makefile_commands.json").read_text())
 IMAGE = "pii-tokenization-tools"
@@ -442,7 +443,12 @@ def test_plan_runs_the_makefiles_container(name):
         at = recorded.index("PROMPT")
         recorded[at - 1 : at + 1] = ["-e", f"PROMPT={cli['PROMPT']}"] if "PROMPT" in cli else []
     if target == "checkov":
-        recorded = [a.replace("checkov --quiet ", "checkov ") for a in recorded]
+        recorded = [
+            a.replace("checkov --quiet ", "checkov ").replace(
+                "-d cdk.out -d infra/bootstrap", f"-d cdk.out && {CHECKOV} -d infra/bootstrap"
+            )
+            for a in recorded
+        ]
     if target.startswith("probe-"):
         recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
     at = recorded.index(IMAGE)

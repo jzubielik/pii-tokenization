@@ -57,9 +57,15 @@ Parameters:
     AllowedValues: ["true", "false"]
     Default: "false"
     Description: Whether AWSServiceRoleForBedrockAgentCoreRuntimeIdentity was absent before the project (make preflight), so this stack creates it
+  CreateManagementEventsTrail:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Whether no trail delivered the Region's management events before the project (make preflight), so this stack creates one
 
 Conditions:
   Prod: !Equals [!Ref ReleaseStage, prod]
+  ManagementEventsTrail: !Equals [!Ref CreateManagementEventsTrail, "true"]
   AgentCoreLinkedRole: !Equals [!Ref CreateAgentCoreLinkedRole, "true"]
   BackupLinkedRole: !And [!Condition Prod, !Equals [!Ref CreateBackupLinkedRole, "true"]]
 
@@ -741,6 +747,106 @@ Resources:
     Condition: BackupLinkedRole
     Properties:
       AWSServiceName: backup.amazonaws.com
+
+  ManagementEventsTrail:
+    # EventBridge receives an API call as an event only in an account where a trail logs
+    # management events, so the rule on changes of the data keys (pii-token-<env>-key-changes)
+    # needs one. Created here only when the account had none for this Region (make preflight):
+    # the first trail's copy of management events is free of charge, a second one is not.
+    # One Region and write events only: what the rule matches. The trail is there for the
+    # delivery to EventBridge; its files in the bucket expire after a day.
+    Type: AWS::CloudTrail::Trail
+    Condition: ManagementEventsTrail
+    DependsOn: TrailBucketPolicy
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_67
+            comment: The data keys the rule watches are keys of this Region; the trail logs the Region the project is deployed in.
+          - id: CKV_AWS_35
+            comment: The files hold management events of one Region, are encrypted by S3 and expire after a day; a customer managed key would be one more key for this account layer to administer.
+    Properties:
+      TrailName: pii-token-management-events
+      S3BucketName: !Ref TrailBucket
+      IsLogging: true
+      IsMultiRegionTrail: false
+      IncludeGlobalServiceEvents: false
+      EnableLogFileValidation: true
+      EventSelectors:
+        - IncludeManagementEvents: true
+          ReadWriteType: WriteOnly
+
+  TrailBucket:
+    # Retained by the stack: make unbootstrap empties and deletes it after the trail is gone.
+    Type: AWS::S3::Bucket
+    Condition: ManagementEventsTrail
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      checkov:
+        skip:
+          - id: CKV_AWS_21
+            comment: A file expires after a day; versions would keep it longer. Log file validation of the trail detects a changed or deleted file.
+          - id: CKV_AWS_18
+            comment: The bucket policy admits only this trail, and access logs would need a second bucket that outlives the files they describe.
+    Properties:
+      BucketName: !Sub pii-token-trail-${AWS::AccountId}-${AWS::Region}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAfterOneDay
+            Status: Enabled
+            ExpirationInDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  TrailBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: ManagementEventsTrail
+    Properties:
+      Bucket: !Ref TrailBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TrailReadsTheBucketAcl
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: s3:GetBucketAcl
+            Resource: !GetAtt TrailBucket.Arn
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/pii-token-management-events
+          - Sid: TrailWritesItsFiles
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub ${TrailBucket.Arn}/AWSLogs/${AWS::AccountId}/*
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/pii-token-management-events
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt TrailBucket.Arn
+              - !Sub ${TrailBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
 
 Outputs:
   PermissionsBoundaryArn:

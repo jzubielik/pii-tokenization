@@ -8,13 +8,14 @@
                (boundary, pii-token-key-admin, pii-token-pipeline-sso, each trusting its own
                principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS; in the prod release
                stage also the backup roles, BACKUP_ADMIN_PRINCIPALS and RESTORE_PRINCIPALS,
-               and AWS Backup's service-linked role when preflight recorded none), then cdk
+               and AWS Backup's service-linked role when preflight recorded none; a trail of
+               management events and its bucket when preflight recorded no trail), then cdk
                bootstrap with the qualifier piitoken, stack PiiTokenToolkit, the narrowed
                template (infra/bootstrap_template.py) and those policies instead of
                AdministratorAccess
   unbootstrap  restore the account settings and delete pii-token-account-observability, then
-               PiiTokenToolkit, its retained assets bucket, pii-token-account and
-               pii-token-cdk-policies, once no
+               PiiTokenToolkit, its retained assets bucket, pii-token-account, its retained
+               trail bucket and pii-token-cdk-policies, once no
                environment of the project is left in the Region
 
 The bootstrap is per account and Region, shared by every environment. Profile and Region come
@@ -37,6 +38,7 @@ from botocore.exceptions import ClientError
 from infra.bootstrap_template import derive_patterns, role_principals, trusted_patterns
 from infra.naming import (
     ACCOUNT_ROLES_STACK,
+    ACCOUNT_TRAIL,
     AGENTCORE_LINKED_ROLE,
     BACKUP_ADMIN_ROLE,
     BACKUP_LINKED_ROLE,
@@ -49,6 +51,7 @@ from infra.naming import (
     PROJECT,
     RESTORE_ROLE,
     TOOLKIT_STACK,
+    trail_bucket,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +104,50 @@ def preflight(session, region: str) -> dict:
             record: role_exists(session.client("iam"), role)
             for record, (role, _, _) in LINKED_ROLES.items()
         },
+        TRAIL_RECORD: management_trail(session.client("cloudtrail"), region),
     }
+
+
+TRAIL_RECORD = "managementEventsTrail"
+TRAIL_PARAMETER = "CreateManagementEventsTrail"
+KMS_SOURCE = "kms.amazonaws.com"
+
+
+def writes_management_events(selectors: dict) -> bool:
+    """Whether a trail's event selectors include the write management events of KMS, the events
+    the rule on key changes matches."""
+    for selector in selectors.get("EventSelectors") or []:
+        if (
+            selector.get("IncludeManagementEvents")
+            and selector.get("ReadWriteType") in ("All", "WriteOnly")
+            and KMS_SOURCE not in selector.get("ExcludeManagementEventSources", [])
+        ):
+            return True
+    for selector in selectors.get("AdvancedEventSelectors") or []:
+        fields = {f["Field"]: f for f in selector["FieldSelectors"]}
+        if (
+            fields.get("eventCategory", {}).get("Equals") == ["Management"]
+            and fields.get("readOnly", {}).get("Equals") != ["true"]
+            and KMS_SOURCE not in fields.get("eventSource", {}).get("NotEquals", [])
+        ):
+            return True
+    return False
+
+
+def management_trail(cloudtrail, region: str) -> bool:
+    """Whether a trail other than the project's own logs the Region's management events. The
+    project's trail is left out by its name, so the answer is the same before and after make
+    bootstrap."""
+    for trail in cloudtrail.describe_trails(includeShadowTrails=True)["trailList"]:
+        arn = trail["TrailARN"]
+        if (
+            trail["Name"] != ACCOUNT_TRAIL
+            and (trail.get("IsMultiRegionTrail") or trail.get("HomeRegion") == region)
+            and cloudtrail.get_trail_status(Name=arn)["IsLogging"]
+            and writes_management_events(cloudtrail.get_event_selectors(TrailName=arn))
+        ):
+            return True
+    return False
 
 
 def role_exists(iam, name: str) -> bool:
@@ -174,6 +220,19 @@ def linked_role_parameters(stage: str, preflight_file: Path = PREFLIGHT) -> dict
     return found
 
 
+def trail_parameter(preflight_file: Path = PREFLIGHT) -> bool:
+    """Whether pii-token-account creates the trail of management events: true on an account
+    that had none for the Region before the project."""
+    recorded = json.loads(preflight_file.read_text())
+    if TRAIL_RECORD not in recorded:
+        raise SystemExit(
+            "state/account/preflight.json does not record whether a trail logged the "
+            "management events: run make preflight ACCOUNT=<name> again, it adds the record; "
+            "nothing done"
+        )
+    return not recorded[TRAIL_RECORD]
+
+
 def bootstrap(session, me: dict, region: str) -> None:
     from infra.bootstrap_template import main as write_template
 
@@ -194,6 +253,9 @@ def bootstrap(session, me: dict, region: str) -> None:
         if stage == "prod" or not prod_only:
             origin = "created by this stack" if linked_roles[parameter] else "existed, kept"
             print(f"    {role}: {origin}")
+    create_trail = trail_parameter()
+    origin = f"{ACCOUNT_TRAIL}, created by this stack" if create_trail else "the account's, kept"
+    print(f"    trail of management events: {origin}")
     keys = "deployed by make keys only" if stage == "prod" else "deployed by the pipeline"
     print(f"    release stage {stage}: key stacks {keys}")
     with tempfile.TemporaryDirectory() as tmp:
@@ -208,6 +270,7 @@ def bootstrap(session, me: dict, region: str) -> None:
              "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
              "--parameter-overrides", f"ReleaseStage={stage}",
+             f"{TRAIL_PARAMETER}={str(create_trail).lower()}",
              *(f"{name}={str(create).lower()}" for name, create in linked_roles.items()),
              *(f"{name}={','.join(found)}" for name, found in trusted.values())])  # fmt: skip
         run(["cdk", "bootstrap", f"aws://{me['Account']}/{region}", "--no-notices",
@@ -241,7 +304,8 @@ def project_stacks(session) -> list[str]:
 
 
 def empty_bucket(session, bucket: str) -> None:
-    """Every version and delete marker (the assets bucket is versioned), then the bucket."""
+    """Every version and delete marker (the assets bucket is versioned; an object of the
+    unversioned trail bucket is listed as one version), then the bucket."""
     s3 = session.client("s3")
     pages = s3.get_paginator("list_object_versions")
     for page in pages.paginate(Bucket=bucket):
@@ -252,6 +316,16 @@ def empty_bucket(session, bucket: str) -> None:
         if objects:
             s3.delete_objects(Bucket=bucket, Delete={"Objects": objects, "Quiet": True})
     s3.delete_bucket(Bucket=bucket)
+
+
+def bucket_exists(session, bucket: str) -> bool:
+    try:
+        session.client("s3").head_bucket(Bucket=bucket)
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("404", "NoSuchBucket"):
+            return False
+        raise
+    return True
 
 
 def delete_stack(session, stack: str) -> None:
@@ -284,6 +358,11 @@ def unbootstrap(session) -> None:
     for stack in (ACCOUNT_ROLES_STACK, POLICIES_STACK):
         if session_status(session, stack) != "absent":
             delete_stack(session, stack)
+    account = session.client("sts").get_caller_identity()["Account"]
+    trail_files = trail_bucket(account, session.region_name)
+    if bucket_exists(session, trail_files):
+        print(f"--- trail bucket retained by the stack: emptying and deleting {trail_files}")
+        empty_bucket(session, trail_files)
     print("unbootstrap: done; make bootstrap ACCOUNT=<name> sets it up again")
 
 
@@ -301,6 +380,12 @@ def main(argv: list[str] | None = None) -> int:
         out = PREFLIGHT
         if out.exists():
             print(f"preflight: {out.relative_to(ROOT)} exists, kept (the state before the project)")
+            recorded = json.loads(out.read_text())
+            if TRAIL_RECORD not in recorded:
+                # The one record that can be read after make bootstrap as well.
+                recorded[TRAIL_RECORD] = management_trail(session.client("cloudtrail"), region)
+                out.write_text(json.dumps(recorded, indent=2, default=str) + "\n")
+                print(f"preflight: {TRAIL_RECORD} added: {recorded[TRAIL_RECORD]}")
             return 0
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(preflight(session, region), indent=2, default=str) + "\n")

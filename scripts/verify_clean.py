@@ -7,7 +7,7 @@
   unbootstrapped  make verify-unbootstrapped ACCOUNT=<name>, after make unbootstrap: nothing of
                   the project in the account, of any environment (stacks, tagged resources,
                   roles under /pii-token/), and none of its account layer (bootstrap and account
-                  stacks, assets bucket, image repository, bootstrap roles, account log
+                  stacks, assets and trail buckets, image repository, bootstrap roles, account log
                   groups), the account settings equal to state/account/preflight.json
 
 Neither is part of the pipeline: they list the whole account (tagging, roles, pools, AgentCore),
@@ -38,6 +38,7 @@ from infra.naming import (
     PREFIX,
     PROJECT,
     TOOLKIT_STACK,
+    TRAIL_BUCKET_PREFIX,
     Names,
     validate_env,
 )
@@ -186,7 +187,8 @@ def account_checks(session) -> dict[str, Callable[[], list[str]]]:
 
     def buckets() -> list[str]:
         found = session.client("s3").list_buckets()["Buckets"]
-        return [b["Name"] for b in found if b["Name"].startswith("cdk-piitoken-")]
+        ours = ("cdk-piitoken-", TRAIL_BUCKET_PREFIX)
+        return [b["Name"] for b in found if b["Name"].startswith(ours)]
 
     def repositories() -> list[str]:
         found = paged(session.client("ecr"), "describe_repositories", "repositories")
@@ -222,7 +224,7 @@ def account_checks(session) -> dict[str, Callable[[], list[str]]]:
         return left
 
     return {"stack": stacks, "tagged": tagged, "project role": project_roles,
-            "assets bucket": buckets, "image repository": repositories,
+            "bucket": buckets, "image repository": repositories,
             "bootstrap role": roles, "account log group": groups,
             "account setting": settings}  # fmt: skip
 

@@ -240,6 +240,7 @@ LAMBDA_PACKAGE_SCRIPT = (
 )
 
 # The checks: no network, no AWS credentials, the repository read-only.
+CHECKOV = "checkov --compact --skip-download --framework cloudformation"
 LOCAL = {
     "secrets": (
         True,
@@ -297,9 +298,9 @@ LOCAL = {
             [
                 "sh",
                 "-c",
+                # One run per directory: given two, checkov reports on the first one only.
                 "test ! -e .checkov.yaml && test ! -e .checkov.yml && "
-                "checkov --compact --skip-download --framework cloudformation "
-                "-d cdk.out -d infra/bootstrap",
+                f"{CHECKOV} -d cdk.out && {CHECKOV} -d infra/bootstrap",
             ]
         ],
     ),
@@ -573,6 +574,9 @@ def aws_spec(target: str, host: Host, request: Request, data: dict) -> tuple[Spe
         extra_env = [f"PILOT={request.get('PILOT')}"]
     elif target in ACCEPTANCE:
         command = acceptance_command(target, paid=request.get("PAID") != "0")
+        if target == "test-env":
+            # The test of the rule on key changes repeats a key's policy as its administrator.
+            extra_env = [f"KEY_ADMIN_PROFILE={s['KEY_ADMIN_PROFILE']}"]
     options = aws_docker(host, s, request)
     options += _tty(host, reads_stdin=t.tty)
     if target == "login":

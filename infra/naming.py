@@ -48,6 +48,10 @@ ROLE_PATH = f"/{PREFIX}/"
 ACCOUNT_ROLES_STACK = f"{PREFIX}-account"
 BOUNDARY_POLICY = "PiiTokenCdkPermissionsBoundary"
 KEY_ADMIN_ROLE = f"{PREFIX}-key-admin"
+# The trail of the account's management events and its bucket, made only on an account that
+# had no such trail (make preflight): the rule on key changes receives its events through one.
+ACCOUNT_TRAIL = f"{PREFIX}-management-events"
+TRAIL_BUCKET_PREFIX = f"{PREFIX}-trail-"
 # Backups, on an account in the prod release stage only. The administrator owns the backup
 # vault, its plan and its key and can restore nothing; the restore operator can only restore.
 # AWS Backup assumes one service role to back up and another to restore, so each person can
@@ -72,10 +76,13 @@ COMPONENTS = (
     "tokenizer", "tokenizer-errors", "tools", "tools-errors", "users", "vault",
 )  # fmt: skip
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
-# The temporary resources of the probes (scripts/probe_support.py), pii-token-<env>-<component>:
-# owned by the environment, so make verify-destroyed reports one a probe failed to delete.
+# The temporary resources of the probes (scripts/probe_support.py) and of the acceptance tests
+# (the queue of scripts/verify_alerts.py, the table of scripts/verify_vault_table.py),
+# pii-token-<env>-<component>: owned by the environment, so make verify-destroyed reports one
+# that was not deleted.
 PROBE_COMPONENTS = (
     "checks-probe-standard", "mcp-probe", "pattern-probe-candidate", "pattern-probe-control",
+    "alerts-test", "vault-writers-test",
 )  # fmt: skip
 # AWS Backup's service-linked role: one per account, shared with other applications.
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
@@ -99,6 +106,10 @@ _ENV_MAX = 15
 _ACCOUNT = re.compile(r"[0-9]{12}")
 # Made once per environment by the operator: openssl rand -hex 4.
 _LOGIN_SUFFIX = re.compile(r"[0-9a-f]{8}")
+
+
+def trail_bucket(account: str, region: str) -> str:
+    return f"{TRAIL_BUCKET_PREFIX}{account}-{region}"
 
 
 def validate_env(env: str) -> str:

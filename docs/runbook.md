@@ -52,7 +52,7 @@ on the command line overrides the selection.
 | Profile | Targets |
 | --- | --- |
 | `PIPELINE_PROFILE_<account>` | `deploy`, `destroy`, `import`, `smoke-interceptor` |
-| `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy` |
+| `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy`; in `test-env`, the one test that repeats a key policy (section 8.1) |
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
 | `RESTORE_PROFILE_<account>` | `restore` |
 | `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `test-env`; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `whoami`, `model-route` |
@@ -253,10 +253,12 @@ Step details:
 1. `preflight` does not modify the account. It reads the account-wide settings that the project
    will change (model invocation logging, X-Ray segment destination, CloudWatch Logs resource
    policies, Transaction Search log groups, presence of the AgentCore and AWS Backup
-   service-linked roles) and
+   service-linked roles, presence of a trail that logs the Region's management events) and
    stores them in a local file. `make unbootstrap`
    restores the account from this file. The file is written only once, because a later run
-   would record the project's own settings as the original state. The target also prints the
+   would record the project's own settings as the original state. The record of the trail is
+   the exception: the project's trail is recognised by its name, so a run adds this record to
+   a file that was written before the record existed. The target also prints the
    identity of the caller as an ARN pattern for the principal lists in `local.toml`.
 2. `bootstrap` creates the execution policies, the permissions boundary, the roles
    `pii-token-key-admin` and `pii-token-pipeline-sso` with the policy `PiiTokenPipeline`, and
@@ -275,6 +277,15 @@ Step details:
    and, on an account in the `prod` release stage, `AWSServiceRoleForBackup`, each only if
    `preflight` recorded that the account had none. A preflight file without these records
    stops the target, with instructions, before any change.
+   The rule on changes of the data keys (section 8.1) receives an API call as an event only
+   on an account where a trail logs management events. If `preflight` recorded no such trail
+   for the Region, the target creates `pii-token-management-events`: one Region, write
+   management events only, with log file validation. Its files go to the bucket
+   `pii-token-trail-<account>-<region>`, which is private, encrypted, accepts writes of this
+   trail only and deletes a file after one day; the trail serves the delivery of events to
+   EventBridge, not the retention of an audit log. CloudTrail does not charge for the first
+   copy of management events of a Region, which is why an account that has a trail keeps its
+   own and receives no second one.
 3. `account-observability` configures settings shared by all environments of the account.
 
 Repeat step 2 after every change in `infra/bootstrap/` or `infra/bootstrap_template.py` and to
@@ -455,7 +466,7 @@ and the subscription is confirmed from the message that SNS sends.
 | Alarm `pii-token-<env>-links-removed` | The restorer replaced a link, an image, a URL or an HTML tag of an answer with a notice (log entry `direction` `agent-response`, `outcome` `links_removed`). | At least 1 in 5 minutes: the agent has no task that needs a link, so the model followed an instruction in its data (T5); the instruction reached the model, so the source of the conversation's tool data is examined. |
 | Alarm `pii-token-<env>-arguments-refused` | The restorer refused a tool call for its arguments (log entry `direction` `tool-request`, `error` `ArgumentsRefused`). | At least 5 in 5 minutes: the agent corrects a single refusal itself; a sustained rate indicates a schema mismatch or tokens sent to arguments that do not accept them. |
 | Alarm `pii-token-<env>-answer-unavailable` | The restorer replaced the agent's answer with HTTP 502 (log entry `direction` `agent-reply`, `status` 502). | At least 1 in 5 minutes: the vault could not be read; the function answers instead of failing, so its error alarm does not see it. |
-| Rule `pii-token-<env>-key-changes` | `PutKeyPolicy`, `ScheduleKeyDeletion` or `DisableKey` on the vault, HMAC or Memory key of the environment. | Every call. CloudTrail delivers these events to EventBridge only if the account has a trail with logging enabled. |
+| Rule `pii-token-<env>-key-changes` | `PutKeyPolicy`, `ScheduleKeyDeletion` or `DisableKey` on the vault, HMAC or Memory key of the environment. | Every call. CloudTrail delivers these events to EventBridge only if the account has a trail that logs management events; `make bootstrap` creates one on an account without it (section 5). |
 
 The six interceptor metrics (namespace `pii-token/<env>`) are produced by metric filters on
 the categories that the interceptor functions log (direction, status, error type, outcome),
@@ -463,12 +474,21 @@ each on the log group of the function that logs the outcome; no filter reads a v
 not of `PiiToken-<env>-Keys`: on an account in the `prod` release stage the key administrator
 deploys the Keys stack and is the principal whose changes the rule reports.
 
-**Test of delivery** (after a subscription is confirmed):
+**Test of delivery:** `make test-env` (section 8.5, `test_alerts.py`) verifies that a
+notification of an alarm and one of the rule reach a subscriber of the topic. It needs no
+confirmed subscription: for the time of the run it subscribes a queue of its own,
+`pii-token-<env>-alerts-test`, which accepts messages of the alerts topic only, and deletes
+the queue and the subscription afterwards. A message in the queue was published through the
+topic's policy and with the project key, by the service that the test made publish:
 
-| Step | Action | Executed by | Expected result |
+| Test | Action of the test | Performed as | Verified |
 | --- | --- | --- | --- |
-| 1 | `aws cloudwatch set-alarm-state --alarm-name pii-token-<env>-result-withheld --state-value ALARM --state-reason "delivery test"` | account administrator | A notification of the alarm. The alarm returns to `OK` at its next evaluation. |
-| 2 | `aws kms get-key-policy --key-id <MemoryKeyArn> --policy-name default --query Policy --output text > policy.json`, then `aws kms put-key-policy --key-id <MemoryKeyArn> --policy-name default --policy file://policy.json` | key administrator | A notification with the `PutKeyPolicy` event; the policy is unchanged. |
+| `test_alarm_notification_reaches_a_subscriber` | Sets the alarm `pii-token-<env>-answer-unavailable` to `OK` and then to `ALARM` (`SetAlarmState`). The alarm returns to its own state at its next evaluation. | account administrator | The notification of that alarm with the reason of this run arrives within 2 minutes. |
+| `test_key_policy_change_reaches_a_subscriber` | Reads the policy of the Memory key and writes it back unchanged (`PutKeyPolicy`). | key administrator (`KEY_ADMIN_PROFILE_<account>`) | The notification with the `PutKeyPolicy` event of that key arrives within 15 minutes, the time CloudTrail may take to deliver the event. |
+
+The second test requires a session of the key administrator's profile in addition to the
+account administrator's; without one the run stops with the command that opens it (exit code
+2). People subscribed to the topic receive both notifications.
 
 ### 8.2 Evaluation of the detector
 
@@ -645,18 +665,24 @@ checks the tests themselves and not an environment.
 | `test_access.py` | Each cell of the access matrix as one test: the requests of `adjuster`, `intern` and a caller without a token to both gateways, the Runtime and the token endpoint; the read access of the roles `developer`, `gw-operator` and `auditor`; the agent's role in the IAM policy simulator. Each decision of the Runtime role on the project key and the Memory key outside the services it calls through (IAM policy simulator). |
 | `test_hmac_key.py` | The HMAC key is an enabled `HMAC_256` key. Only the tokenizer, and the eraser for `make erase`, performed `GenerateMac` with it (CloudTrail, awaited for up to 15 minutes). |
 | `test_logs.py` | The application logs of both gateways have entries for the run, none with a request or response body and none with a plain value. The agent's log group, the model invocation log and Memory hold no plain value after a question answered by the model, and each holds the token of the run. A national ID that the model writes into a tool call's argument is masked in the spans for a reader without `logs:Unmask`. |
-| `test_alerts.py` | Every alarm of section 8.1 exists and notifies the alerts topic; the rule `pii-token-<env>-key-changes` is enabled and has the topic as its only target; a withheld tool result is counted by the metric `ResultWithheld`. |
+| `test_alerts.py` | Every alarm of section 8.1 exists and notifies the alerts topic; the rule `pii-token-<env>-key-changes` is enabled and has the topic as its only target; a withheld tool result is counted by the metric `ResultWithheld`. A notification of an alarm and one of a key policy change reach a queue subscribed to the topic for the run (section 8.1). |
+| `test_vault_table.py` | Time to Live of the vault table is enabled on `expiresAt`, the attribute the tokenizer writes. On a table of the test's own with the key of the vault (`pii-token-<env>-vault-writers-test`, deleted afterwards), a writer whose index entry another writer bound first is told so by DynamoDB in the form the store reads and leaves no token; a writer that replaces the token it read succeeds; a token that is taken is refused ([ADR 0004](adr/0004-vault-in-dynamodb-with-hmac-index.md)). |
 | `test_erasure.py` | The eraser role deletes the index entry and the tokens of the example's name; a second erasure of the same value deletes nothing. |
 | `test_account_roles.py` | Each account role admits exactly the identities named in its principals setting; no identity is admitted to two roles; every role admits one of the identities tried. |
 
 **Prerequisites of `make test-env`:** sections 6 and 7 (steps 1 to 3) completed. The target
-refreshes both logins first. A missing stack or login, or a profile of another account, stops
+refreshes both logins first. It also needs a session of the key administrator's profile
+(section 8.1). A missing stack, login or session, or a profile of another account, stops
 the run before any test with the command that corrects it (exit code 2).
 
 **Effects on the environment:** the questions are written to Memory and their values to the
 vault, as for any question. The tests of `test_injection_barriers.py` raise the alarms
 `pii-token-<env>-result-withheld` and `pii-token-<env>-prompt-attack`, which notify the
 subscribers of the alerts topic; the alarms return to `OK` at their next evaluation.
+`test_alerts.py` also raises `pii-token-<env>-answer-unavailable` and repeats the policy of
+the Memory key, which notify the subscribers as well. The queue `pii-token-<env>-alerts-test`
+and the table `pii-token-<env>-vault-writers-test` exist for the time of their tests; one
+that could not be deleted fails the run and is reported by `make verify-destroyed`.
 `make test-erasure` deletes the vault entries of the example's name (`Jane Doe`); the next
 question that returns the name creates them again. It fails when the vault holds no such
 entry, so it is executed after `make test-env`.
@@ -758,7 +784,7 @@ again. The backup key remains in `PendingDeletion` for seven days.
 
 `unbootstrap` restores the account settings from `state/account/preflight.json` and deletes
 `pii-token-account-observability`, `PiiTokenToolkit` with its assets bucket, `pii-token-account`
-and `pii-token-cdk-policies`. `verify-unbootstrapped` confirms that no resource of the project
+with the bucket of its trail, and `pii-token-cdk-policies`. `verify-unbootstrapped` confirms that no resource of the project
 remains in the account, for any environment, and that the account settings equal the recorded
 original state. A key whose policy does not let the account administrator read its state is
 printed as a warning and is not counted; its state is confirmed by the key administrator or
@@ -1077,9 +1103,9 @@ conditions of docs/threat-model.md, section 7.
 | A new version of a function receives all requests at once. | CodeDeploy shifts the alias `live` to the new version in one step (`LambdaDeploymentConfig.ALL_AT_ONCE`); a faulty version serves every request until its error alarm triggers the rollback. | With steady traffic, a canary configuration shifts a share of requests first; without traffic a canary measures nothing, which is why it is not used here. |
 | The test users sign in without a second factor, and the user pool has no threat protection. | A stolen password of a test user is enough to sign in, and sign-in attempts are not assessed for risk. Both are deliberate in this project: a second factor at every login slows the checks, and threat protection needs the Plus plan, which is billed per monthly active user with no free tier (0.020 USD per user against 0.015 USD above 10,000 free users on Essentials, Amazon Cognito pricing). | In production, users sign in through the organisation's identity provider, which enforces the second factor; on a pool with its own users, `mfa=REQUIRED` with an authenticator app and the Plus plan with threat protection. |
 | Each function serves at most 10 requests at a time. | The tokenizer, the restorer and the tool function each have a reserved concurrency of 10; further requests are throttled by Lambda; the answer of a gateway to a throttled interceptor function has not been measured. The reservation keeps that capacity for the functions and stops a flood of requests from using the account's concurrency. | Raise `CONCURRENCY` in `infra/stacks/vault.py` with the expected peak; the account's unreserved concurrency must stay at least 100. |
-| The alerts (section 8.1) have not yet run on an account. | The execution role's statements for the topic, the rule and the metric filters follow the resource schemas. The project key lets EventBridge publish to the topic only through SNS (`kms:ViaService`); the SNS guide excludes source conditions for this case and does not document the service condition. The rule matches the keys by `detail.resources.ARN` of the CloudTrail event. | The next deployment and the test of delivery in section 8.1 measure them; a denial appears in CloudTrail (section 17). |
+| The alerts (section 8.1) have not yet run on an account. | The execution role's statements for the topic, the rule and the metric filters follow the resource schemas. The project key lets EventBridge publish to the topic only through SNS (`kms:ViaService`); the SNS guide excludes source conditions for this case and does not document the service condition. The rule matches the keys by `detail.resources.ARN` of the CloudTrail event. | `make test-env` measures them on the next deployment (`test_alerts.py`, section 8.1); a denial appears in CloudTrail (section 17). |
 | The alerts topic has no subscription after a deployment. | Alarms and key changes of the environment are published to `pii-token-<env>-alerts` and reach no one until a subscription is confirmed. | The owner of the environment subscribes the people who respond and tests the delivery (section 8.1). |
-| Key changes are reported only from CloudTrail, and only for three operations. | Without a trail with logging enabled, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires; the project creates no trail. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | A trail of the account or of the organisation, outside the scope of the project. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |
+| Key changes are reported only from CloudTrail, and only for three operations. | Without a trail that logs management events, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires. A trail that is stopped or deleted after `make bootstrap` silences the rule without an alert. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | `make bootstrap` creates the trail on an account that had none (section 5), and `make test-env` verifies that a key policy change arrives (section 8.1). In production the trail belongs to the organisation and is protected by a service control policy. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |
 | The rule and the topic are managed by the pipeline. | The CloudFormation execution role can change or remove the rule, the topic and the project key's statements for them, and such a change raises no alert. On an account in the `test` release stage the same role also manages the data keys. | In the `prod` release stage the principal that manages the keys, `pii-token-key-admin`, cannot change the rule, and the pipeline cannot change the keys. Changes of the rule are recorded in CloudTrail (`PutRule`, `DeleteRule`, `RemoveTargets`). |
 | The log groups of an environment retain entries for one day by default. | Events older than the retention cannot be investigated. | `LOG_RETENTION_DAYS_<env>` sets the retention of every log group of the environment (section 18.1); in production it follows the audit requirements of the organisation. The model invocation log serves every environment of the account; its retention is `INVOCATION_LOG_RETENTION_DAYS_<account>`, applied by `make account-observability`. |
 
@@ -1103,7 +1129,7 @@ conditions of docs/threat-model.md, section 7.
 | `AccessDeniedException` from `DescribeBackupVault` for a vault that was never created or is already deleted | AWS Backup answers a request for a vault that does not exist with a denial, not with "not found". | Confirm the existence of the vault with `aws backup list-backup-vaults`. |
 | `make run` or `make mcp` fails with an authentication error after a rebuild or restore | The stored login belongs to a Cognito client that the removal deleted. | `make login ENV=<env> USER=<user>`. |
 | Backup job `FAILED` with a KMS error | The vault key policy lacks the statement for AWS Backup's service role. | Run `make keys ENV=<env>` as the key administrator, then repeat the backup. |
-| An alarm is in state `ALARM`, or a key was changed, and no notification arrives | The subscription is not confirmed; SNS cannot use the project key for the publishing service; or, for a key change, the account has no CloudTrail trail. | Check `aws sns list-subscriptions-by-topic --topic-arn <AlertsTopic>` for a confirmed subscription and the alarm's history for a failed action. A KMS denial for `cloudwatch.amazonaws.com` or `events.amazonaws.com` in CloudTrail points to the statements `AlarmsPublishAlerts` and `RulePublishesAlerts` in `infra/stacks/masking.py`. For key changes, confirm with `aws cloudtrail describe-trails` and `get-trail-status` that a trail logs management events in the Region. |
+| An alarm is in state `ALARM`, or a key was changed, and no notification arrives | The subscription is not confirmed; SNS cannot use the project key for the publishing service; or, for a key change, no trail logs the management events of the Region (the account's own trail was stopped, or `pii-token-management-events` was). | Check `aws sns list-subscriptions-by-topic --topic-arn <AlertsTopic>` for a confirmed subscription and the alarm's history for a failed action. A KMS denial for `cloudwatch.amazonaws.com` or `events.amazonaws.com` in CloudTrail points to the statements `AlarmsPublishAlerts` and `RulePublishesAlerts` in `infra/stacks/masking.py`. For key changes, confirm with `aws cloudtrail describe-trails` and `get-trail-status` that a trail logs management events in the Region. |
 | HTTP 503 `tokenization unavailable` for a question | The tokenizer could not replace the personal data in the question: the vault or the HMAC key was unreachable, the detector failed or did not prove that it assessed the text, or a finding could not be placed (invalid offsets, or across a token; [ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). | The question was not passed on. The tokenizer's log entry names the exception type; check the tokenizer's permission `bedrock:InvokeGuardrailChecks` and that the Region offers the API. `"error": "AttributeError"` on every question: the function runs an SDK without `InvokeGuardrailChecks`, that is, a package built before the functions carried their own SDK; `make deploy` builds the package of section 6 again. |
 | HTTP 502 `answer unavailable` | The restorer could not read the token entries of the answer from the vault. | The answer was not passed on, counted by the alarm `pii-token-<env>-answer-unavailable`. The restorer's log entry names the exception type; check the restorer's permissions and that the answer holds tokens of this environment. |
 | The agent receives `{"error": "result_withheld"}` | The result was withheld: a field of the result is in no list of `piitoken/identifiers.json`, a text or a number of the result is under no field, or the result is not a JSON object or list (log entry `"error": "ValueError"`); or the detector found an instruction in a free-text field (`"error": "PromptAttack"`). The entry has `"outcome": "result_withheld"`, counted by the alarm `pii-token-<env>-result-withheld`. | `ValueError`: classify the field (section 15) and deploy. `PromptAttack`: examine the record at its source; a false detection on legitimate text is recorded as a sample for the measurement of the check (docs/threat-model.md, section 9). |

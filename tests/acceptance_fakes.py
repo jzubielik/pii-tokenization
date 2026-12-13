@@ -13,6 +13,8 @@ import json
 import shutil
 import tempfile
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,12 +22,14 @@ import acceptance.conftest as fixtures
 import piitoken.vault as vault
 import scripts.mcp_call as mcp_call
 import scripts.run as run
+import scripts.verify_alerts as alerts
 import scripts.verify_gateway_logs as gateway_logs
 import scripts.verify_key as key
 import scripts.verify_kms_deny as kms_deny
 import scripts.verify_model_log as model_log
 import scripts.verify_role_separation as role_separation
 import scripts.verify_span_values as span_values
+import scripts.verify_vault_table as vault_table
 from infra.stacks.alerts import ALARMS
 from scripts.verify_read_access import MATRIX, USERS, Outcome
 
@@ -40,7 +44,10 @@ TOKENIZER_RECORDS = (
     {"direction": "tool-response", "outcome": "result_withheld", "error": "PromptAttack"},
 )
 
+MEMORY_KEY = f"arn:aws:kms:us-east-2:{ACCOUNT}:key/memory"
+
 conversations: dict[str, list[tuple[str, str]]] = {}
+notifications: list[dict] = []
 erased: list[str] = []
 
 
@@ -97,6 +104,9 @@ class _Client:
 class _Session:
     region_name = "us-east-2"
 
+    def __init__(self, **_: object) -> None:
+        pass
+
     def client(self, service: str) -> _Client:
         return _Client(service)
 
@@ -145,6 +155,22 @@ def _erase(mac, store, kind: str, value: str) -> int:
     return 2 if erased.count(value) == 1 else 0
 
 
+@contextmanager
+def _inbox(session, names, topic_arn: str) -> Iterator[alerts.Read]:
+    """Every notification the fakes of raise_alarm and repeat_key_policy asked for arrives."""
+    assert topic_arn == TOPIC
+    yield lambda matches, seconds: next((m for m in notifications if matches(m)), None)
+
+
+def _raise_alarm(session, alarm: str, reason: str) -> None:
+    notifications.append({"AlarmName": alarm, "NewStateReason": reason, "NewStateValue": "ALARM"})
+
+
+def _repeat_key_policy(key_session, key_arn: str) -> None:
+    detail = {"eventName": "PutKeyPolicy", "resources": [{"ARN": key_arn}]}
+    notifications.append({"detail": detail})
+
+
 def _rows(account: str, name: str, stage: str, profiles: list[str]) -> list[dict]:
     if not profiles:
         raise SystemExit("SEPARATION_PROFILES is missing in [account.sandbox] of local.toml")
@@ -178,7 +204,15 @@ def pytest_configure(config) -> None:
     fixtures.user_cells = lambda *_: (_cells(of_users=True), "session")
     fixtures.role_cells = lambda *_: _cells(of_users=False)
     fixtures.role_session = lambda *_: _Session()
-    fixtures.stack_outputs = lambda session, stack: {"AlertsTopic": TOPIC}
+    fixtures.stack_outputs = lambda session, stack: {
+        "AlertsTopic": TOPIC,
+        "MemoryKeyArn": MEMORY_KEY,
+    }
+    fixtures.inbox = _inbox
+    alerts.raise_alarm = _raise_alarm
+    alerts.repeat_key_policy = _repeat_key_policy
+    vault_table.ttl = lambda session, table: dict(vault_table.EXPECTED_TTL)
+    vault_table.late_writers = lambda session, names: dict(vault_table.EXPECTED_WRITERS)
     fixtures.post = mcp_call.post = _post
 
     run.memory_texts = lambda session, memory_id, session_id: conversations[session_id]

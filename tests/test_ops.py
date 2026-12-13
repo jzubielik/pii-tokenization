@@ -183,6 +183,13 @@ def test_the_tests_of_an_environment_refresh_both_logins_and_write_the_record_an
     assert "AWS_PROFILE=admin" in argv
 
 
+def test_only_the_tests_of_an_environment_receive_the_key_administrators_profile():
+    data = {**DATA, "account": {"sandbox": {**ACCOUNT, "KEY_ADMIN_PROFILE": "keyadmin"}}}
+    assert "KEY_ADMIN_PROFILE=keyadmin" in _plan("test-env", {"ENV": "dev"}, data)
+    for target, given in (("test-erasure", {"ENV": "dev", "PROFILE": "eraser"}), ("flow", {})):
+        assert not [a for a in _plan(target, given, data) if a.startswith("KEY_ADMIN_PROFILE=")]
+
+
 def test_paid_tests_are_left_out_only_on_request():
     assert marker_of(_plan("test-env", {"ENV": "dev", "PAID": "1"})) == (
         "not erasure and not account"
