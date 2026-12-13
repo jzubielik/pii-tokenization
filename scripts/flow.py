@@ -197,7 +197,7 @@ def interceptors(vault: Vault, find: Any = local_guardrail) -> dict[str, Any]:
     restoring = Vault(interceptor.without_mac, vault.store)
     return {
         interceptor.TOKENIZE: interceptor.make_handler(
-            Tokenizer(ids, vault, find), REQUIRED_GROUP, interceptor.TOKENIZE
+            Tokenizer(ids, vault, find), REQUIRED_GROUP, interceptor.TOKENIZE, scripted_model=True
         ),
         interceptor.RESTORE: interceptor.make_handler(
             Tokenizer(ids, restoring), REQUIRED_GROUP, interceptor.RESTORE

@@ -339,6 +339,7 @@ def aws_docker(host: Host, s: Settings, request: Request) -> list[str]:
         ("APPROVE", get("APPROVE")),
         ("PURGE", get("PURGE")),
         *((name, s[name]) for name in RETENTION_VARS),
+        ("SCRIPTED_MODEL", s["SCRIPTED_MODEL"]),
         ("CONFIRM", get("CONFIRM")),
         ("BOOTSTRAP_RELEASE_STAGE", s["BOOTSTRAP_RELEASE_STAGE"]),
         ("DAYS", get("DAYS")),

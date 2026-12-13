@@ -110,6 +110,9 @@ def model_config(model_id: str) -> dict:
 
 def make_model(mode: str) -> Any:
     if mode == "scripted":
+        # The tokenizer refuses the mode first; the agent does not rely on it.
+        if os.environ.get("SCRIPTED_MODEL") != "1":
+            raise ValueError("mode scripted is not enabled in this environment")
         return ScriptedModel()
     if mode == "model":
         from strands.models.bedrock import BedrockModel

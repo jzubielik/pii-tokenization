@@ -348,6 +348,8 @@ LOGS = ["-v", "/repo/logs:/work/logs"]
 TOKENS_RW = ["-v", "/home/op/.config/pii-tokenization:/tmp/.config/pii-tokenization"]
 # make users writes the passwords to state/users/<env>.txt instead of printing them.
 INTENDED = {"users": (["-v", "/repo/state:/work/state"],)}
+# A setting of the environment added after the Makefile's commands were recorded.
+SCRIPTED_MODEL = ["-e", "SCRIPTED_MODEL="]
 # The probes write their evidence to docs/evidence, kept in the repository.
 RESULTS_MOUNT = "/repo/results:/work/results"
 EVIDENCE_MOUNT = "/repo/docs/evidence:/work/docs/evidence"
@@ -452,7 +454,8 @@ def test_plan_runs_the_makefiles_container(name):
     if target.startswith("probe-"):
         recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
     at = recorded.index(IMAGE)
-    assert without(options, LOGS, TOKENS_RW, *INTENDED.get(target, ())) == recorded[:at]
+    intended = (LOGS, TOKENS_RW, SCRIPTED_MODEL, *INTENDED.get(target, ()))
+    assert without(options, *intended) == recorded[:at]
     assert steps == [recorded[at + 1 :]]
 
 

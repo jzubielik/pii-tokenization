@@ -207,8 +207,18 @@ def test_question_reaches_agent_with_tokens(handler):
     assert request["mode"] == "model"
 
 
-def test_mode_defaults_to_scripted(handler):
+def test_a_question_without_a_mode_is_answered_by_the_model(handler):
     out = handler(request_event(encode({"prompt": QUESTION})), CONTEXT)
+    assert decode(out["http"]["transformedGatewayRequest"]["body"])["mode"] == "model"
+
+
+def test_the_scripted_model_is_refused_unless_the_environment_is_deployed_with_it(vault):
+    request = request_event(encode({"prompt": QUESTION, "mode": "scripted"}))
+    tokenizer = Tokenizer(Identifiers.load(), vault)
+    status, error = reply(make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE)(request, CONTEXT))
+    assert (status, error) == (400, {"error": "mode must be one of ['model']"})
+    deployed_with_it = make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE, scripted_model=True)
+    out = deployed_with_it(request, CONTEXT)
     assert decode(out["http"]["transformedGatewayRequest"]["body"])["mode"] == "scripted"
 
 

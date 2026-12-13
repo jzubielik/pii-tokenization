@@ -50,7 +50,9 @@ CHECKS = ("sensitiveInformation", "promptAttack")
 ATTACK_CATEGORIES = ("JAILBREAK", "PROMPT_INJECTION", "PROMPT_LEAKAGE")
 ATTACK_THRESHOLD = 0.6
 TEXT_UNIT = 1000
-MODES = {"model", "scripted"}
+# The scripted model answers without a model call. A request may ask for it only in an
+# environment deployed with it (SCRIPTED_MODEL of the environment, off by default).
+MODEL_MODE, SCRIPTED_MODE = "model", "scripted"
 
 
 TOKENIZE, RESTORE = "tokenize", "restore"
@@ -73,8 +75,10 @@ def without_mac(message: bytes) -> bytes:
 
 
 def make_handler(
-    tokenizer: Tokenizer, required_group: str, serves: str
+    tokenizer: Tokenizer, required_group: str, serves: str, scripted_model: bool = False
 ) -> Callable[[dict, Any], dict]:
+    modes = {MODEL_MODE, SCRIPTED_MODE} if scripted_model else {MODEL_MODE}
+
     def handler(event: dict, context: Any) -> dict:
         request_id = getattr(context, "aws_request_id", None)
         if "mcp" in event and not _is_tool_call(event["mcp"]):
@@ -86,7 +90,7 @@ def make_handler(
             # A gateway configured with the wrong function: fail, which the alarm reports.
             raise ValueError(f"an event for the {served_by(event)} function")
         if "http" in event:
-            return _agent_event(tokenizer, event["http"], request_id, required_group)
+            return _agent_event(tokenizer, event["http"], request_id, required_group, modes)
         return _tool_event(tokenizer, event["mcp"], request_id, required_group)
 
     return handler
@@ -111,25 +115,27 @@ def caller_groups(request: dict) -> list[str]:
 
 
 def _agent_event(
-    tokenizer: Tokenizer, http: dict, request_id: str | None, required_group: str
+    tokenizer: Tokenizer, http: dict, request_id: str | None, required_group: str, modes: set[str]
 ) -> dict:
     response = http.get("gatewayResponse")
     if response is None:
         if required_group not in caller_groups(http["gatewayRequest"]):
             return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerNotInGroup")
-        return _agent_request(tokenizer, http["gatewayRequest"].get("body"), request_id)
+        return _agent_request(tokenizer, http["gatewayRequest"].get("body"), request_id, modes)
     return _agent_response(tokenizer, response, request_id)
 
 
-def _agent_request(tokenizer: Tokenizer, body: str | None, request_id: str | None) -> dict:
+def _agent_request(
+    tokenizer: Tokenizer, body: str | None, request_id: str | None, modes: set[str]
+) -> dict:
     try:
         request = json.loads(base64.b64decode(body or "", validate=True))
     except (binascii.Error, ValueError):
         return _agent_reply(request_id, 400, {"error": "body must be JSON"})
     if not isinstance(request, dict) or not isinstance(request.get("prompt"), str):
         return _agent_reply(request_id, 400, {"error": "field prompt (string) required"})
-    if request.setdefault("mode", "scripted") not in MODES:
-        return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(MODES)}"})
+    if request.setdefault("mode", MODEL_MODE) not in modes:
+        return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(modes)}"})
 
     # Only the two fields the agent reads go on: any other would pass without tokenization.
     request = {"prompt": request["prompt"], "mode": request["mode"]}
@@ -433,7 +439,8 @@ def _build(serves: str) -> Callable[[dict, Any], dict]:
         )
         detector = guardrail_checks(boto3.client("bedrock-runtime"), identifiers.guardrail_types)
         tokenizer = Tokenizer(identifiers, vault, detector)
-    return make_handler(tokenizer, os.environ["REQUIRED_GROUP"], serves)
+    scripted_model = os.environ.get("SCRIPTED_MODEL") == "1"
+    return make_handler(tokenizer, os.environ["REQUIRED_GROUP"], serves, scripted_model)
 
 
 def _serve(serves: str, event: dict, context: Any) -> dict:

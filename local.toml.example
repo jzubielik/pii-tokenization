@@ -65,3 +65,6 @@ LOGIN_SUFFIX = "<8-hex-characters>"
 # VAULT_RETENTION_DAYS = 30
 # RUNTIME_IDLE_SECONDS = 300
 # RUNTIME_MAX_LIFETIME_SECONDS = 28800
+# The scripted model answers the example question without a model call. An environment accepts
+# a request for it (make run MODE=scripted, the acceptance tests) only when deployed with 1.
+# SCRIPTED_MODEL = 1

@@ -23,7 +23,7 @@ from cdk_nag import AwsSolutionsChecks
 from constructs import IConstruct
 
 from infra.bootstrap_template import role_principals
-from infra.config import READER_PRINCIPALS
+from infra.config import READER_PRINCIPALS, SCRIPTED_MODEL_CONTEXT, scripted_model
 from infra.naming import (
     BACKUP_STACK_PART,
     BOOTSTRAP_QUALIFIER,
@@ -103,6 +103,7 @@ def build(context: dict | None = None) -> App:
     app = App(context={**feature_flags(), **(context or {})})
     n = environment(app)
     periods = from_context(app.node.try_get_context)
+    scripted = scripted_model(app.node.try_get_context(SCRIPTED_MODEL_CONTEXT))
 
     def common() -> dict:
         # One synthesizer per stack: the project's own bootstrap.
@@ -131,6 +132,7 @@ def build(context: dict | None = None) -> App:
         hmac_key_arn=keys.hmac_key.key_arn,
         alerts=masking.alerts,
         periods=periods,
+        scripted_model=scripted,
     )
     vault.add_stack_dependency(keys)  # the interceptor roles, named by ARN
     gateway = GatewayStack(
@@ -169,6 +171,7 @@ def build(context: dict | None = None) -> App:
         memory_key_arn=keys.memory_key.key_arn,
         alerts=masking.alerts,
         periods=periods,
+        scripted_model=scripted,
     )
     if n.release_stage == "prod":
         BackupStack(app, n.stack(BACKUP_STACK_PART), **common())

@@ -28,6 +28,11 @@ def jwt(sub: str) -> str:
 TOKEN = jwt("user-123")
 
 
+@pytest.fixture(autouse=True)
+def deployed_with_the_scripted_model(monkeypatch):
+    monkeypatch.setenv("SCRIPTED_MODEL", "1")
+
+
 class Tools:
     """Stands in for MCPClient: a context manager whose tools go through the local gateway."""
 
@@ -176,6 +181,13 @@ def test_missing_token_is_refused(headers):
 def test_unknown_mode_is_refused():
     with pytest.raises(ValueError):
         make_model("other")
+
+
+def test_the_scripted_model_is_built_only_in_an_environment_deployed_with_it(monkeypatch):
+    assert isinstance(make_model("scripted"), ScriptedModel)
+    monkeypatch.delenv("SCRIPTED_MODEL")
+    with pytest.raises(ValueError, match="not enabled"):
+        make_model("scripted")
 
 
 def test_gateway_failure_propagates(vault):

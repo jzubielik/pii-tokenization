@@ -11,7 +11,7 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
 from constructs import Construct
 
-from infra.config import REQUIRED_GROUP
+from infra.config import REQUIRED_GROUP, SCRIPTED_MODEL_SETTING
 from infra.naming import ROLE_PATH, Names
 from infra.retention import DAY, DEFAULTS, Retention
 from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
@@ -53,6 +53,7 @@ class VaultStack(Stack):
         hmac_key_arn: str,
         alerts: sns.ITopic,
         periods: Retention = DEFAULTS,
+        scripted_model: bool = False,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -80,6 +81,7 @@ class VaultStack(Stack):
                 "REQUIRED_GROUP": REQUIRED_GROUP,
                 "VAULT_RETENTION_SECONDS": str(periods.vault_retention_days * DAY),
                 "REISSUE_WINDOW_SECONDS": str(periods.reissue_window_seconds),
+                **({SCRIPTED_MODEL_SETTING: "1"} if scripted_model else {}),
             },
         )
         self.restorer = self._function(

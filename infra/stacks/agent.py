@@ -10,7 +10,7 @@ from aws_cdk import aws_secretsmanager as secretsmanager
 from aws_cdk import aws_sns as sns
 from constructs import Construct
 
-from infra.config import REQUIRED_GROUP
+from infra.config import REQUIRED_GROUP, SCRIPTED_MODEL_SETTING
 from infra.naming import BOOTSTRAP_QUALIFIER, PROJECT, Names
 from infra.retention import DEFAULTS, Retention
 from infra.stacks.alerts import notify
@@ -95,6 +95,7 @@ class AgentStack(Stack):
         memory_key_arn: str,
         alerts: sns.ITopic,
         periods: Retention = DEFAULTS,
+        scripted_model: bool = False,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -149,6 +150,7 @@ class AgentStack(Stack):
                 "MEMORY_ID": self.memory_id,
                 "MODEL_ID": model_route["modelId"],
                 "UNIFIED_TRACES_DESTINATION_ENABLED": "true",
+                **({SCRIPTED_MODEL_SETTING: "1"} if scripted_model else {}),
             },
             # A session cannot be stopped through the gateway.
             lifecycle_configuration=agentcore.LifecycleConfiguration(

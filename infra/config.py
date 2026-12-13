@@ -11,6 +11,29 @@ MCP_PROTOCOL_VERSION = "2026-07-28"
 # (scripts/model_route.py).
 MODEL = "amazon.nova-micro-v1:0"
 PROBE_STREAM = "probe"
+# The setting of an environment (SCRIPTED_MODEL in local.toml) and its context key: 1 deploys
+# the scripted model, which answers the example question without a model call. Without it the
+# tokenizer refuses a request for that mode and the agent does not build that model.
+SCRIPTED_MODEL_SETTING, SCRIPTED_MODEL_CONTEXT = "SCRIPTED_MODEL", "scriptedModel"
+
+
+def scripted_model(value: object) -> bool:
+    if value in (None, "", "0"):
+        return False
+    if value == "1":
+        return True
+    raise ValueError(f"{SCRIPTED_MODEL_CONTEXT}: 0 or 1")
+
+
+def scripted_model_context(environ: dict) -> list[str]:
+    """The context argument for an environment deployed with the scripted model."""
+    value = environ.get(SCRIPTED_MODEL_SETTING)
+    try:
+        return ["-c", f"{SCRIPTED_MODEL_CONTEXT}=1"] if scripted_model(value) else []
+    except ValueError:
+        raise ValueError(f"{SCRIPTED_MODEL_SETTING}: 0 or 1") from None
+
+
 CALLBACK_URL = "http://localhost:8976/callback"
 # The roles a person assumes in an environment, and the setting of local.mk that names who may
 # assume each (context readerPrincipals): three read its logs, the eraser deletes a person's
