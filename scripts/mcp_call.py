@@ -57,7 +57,8 @@ def post(
                 "session": response.headers.get("Mcp-Session-Id"),
             }
     except urllib.error.HTTPError as error:
-        return {"status": error.code, "body": parse(error.read().decode()), "session": None}
+        with error:
+            return {"status": error.code, "body": parse(error.read().decode()), "session": None}
 
 
 def parse(text: str) -> Any:

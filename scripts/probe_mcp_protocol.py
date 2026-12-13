@@ -98,7 +98,8 @@ def signed_post(
         with urllib.request.urlopen(http, timeout=60) as response:  # noqa: S310 - https above
             status, text = response.status, response.read().decode()
     except urllib.error.HTTPError as error:
-        status, text = error.code, error.read().decode()
+        with error:
+            status, text = error.code, error.read().decode()
     return {"request": body, "requestHeaders": headers, "status": status, "responseBody": text}
 
 

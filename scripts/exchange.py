@@ -72,10 +72,11 @@ def exchange(outputs: dict[str, Any], subject_token: str, audience: str, secret:
         with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https_only
             return str(json.load(response)["access_token"])
     except urllib.error.HTTPError as error:
-        try:
-            code = json.load(error).get("error", "")
-        except ValueError:
-            code = ""
+        with error:
+            try:
+                code = json.load(error).get("error", "")
+            except ValueError:
+                code = ""
         raise SystemExit(f"token exchange refused: {code or error.code}") from None
 
 

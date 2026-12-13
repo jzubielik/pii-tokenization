@@ -163,10 +163,11 @@ def _post_form(url: str, fields: dict[str, str]) -> dict[str, Any]:
             answer: dict[str, Any] = json.load(response)
             return answer
     except urllib.error.HTTPError as error:
-        try:
-            code = json.load(error).get("error", "")
-        except ValueError:
-            code = ""
+        with error:
+            try:
+                code = json.load(error).get("error", "")
+            except ValueError:
+                code = ""
         raise TokenError(code or f"http_{error.code}") from None
     except urllib.error.URLError, OSError:
         raise TokenError("unreachable") from None

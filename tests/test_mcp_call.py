@@ -90,3 +90,20 @@ def test_a_tool_is_called_in_one_request_of_mcp_2026_07_28(monkeypatch):
 def test_a_token_is_sent_over_https_only(url):
     with pytest.raises(ValueError):
         post(url, "token", {})
+
+
+def test_the_response_of_a_refused_request_is_read_and_closed(monkeypatch):
+    import io
+    import urllib.error
+
+    from scripts import mcp_call
+
+    body = io.BytesIO(b'{"error": "question refused"}')
+
+    def refuse(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, body)
+
+    monkeypatch.setattr(mcp_call.urllib.request, "urlopen", refuse)
+    answer = post("https://gateway.example/Agent/invocations", "token", {"prompt": "x"})
+    assert answer == {"status": 400, "body": {"error": "question refused"}, "session": None}
+    assert body.closed
