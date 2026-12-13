@@ -344,6 +344,7 @@ the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md
 | `ops/` | The command line behind `make`: the settings of `local.toml`, the `docker run` of each target, and the command log. |
 | `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
 | `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
+| `docs/summary.md` | A one-page summary for a risk owner: what is guaranteed, what is not, and the decisions expected from the organisation. |
 | `docs/threat-model.md` | The threat model of the agent: the model as an adversary, the controls and their evidence. |
 | `docs/adr/` | Architecture decision records: the decision, its consequences and the alternatives rejected. |
 
