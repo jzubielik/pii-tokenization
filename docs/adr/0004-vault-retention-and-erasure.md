@@ -92,9 +92,10 @@ defaults:
 - A question that tokenizes the value again after an erasure creates a new entry; the erasure
   removes what existed at its time.
 
-Not yet measured on an account: TTL deletion of the entries, the conditional replacement of the
-index entry under concurrency, and the eraser's permissions (`GenerateMac` through the key
-policy, `GetItem` and `DeleteItem` with the `LeadingKeys` condition inside a transaction).
+Measured on an account: the eraser role deletes the index entry and the tokens of a value in one
+transaction, and a second erasure of the same value finds no entry (`acceptance/test_erasure.py`,
+record in `docs/evidence/erasure-tests.json`). Not yet measured on an account: TTL deletion of
+the entries and the conditional replacement of the index entry under concurrency.
 
 ## Alternatives considered
 

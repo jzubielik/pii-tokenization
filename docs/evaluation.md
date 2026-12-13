@@ -174,7 +174,7 @@ It describes the model and the attacks, not a property the system guarantees.
 
 Prices of us-east-2 from the AWS price list: `InvokeGuardrailChecks` 0.10 USD (personal data) and
 0.08 USD (prompt attack) per 1,000 text units; Amazon Nova Micro 0.035 USD per million input
-tokens and 0.14 USD per million output tokens; AgentCore Runtime 0.0895 USD per vCPU-hour,
+tokens and 0.14 USD per million output tokens; AgentCore Runtime 0.1276 USD per vCPU-hour and 0.0169 USD per GB-hour (arm),
 Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 
 | Evaluation | Calls | Estimate |

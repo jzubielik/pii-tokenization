@@ -115,11 +115,13 @@ common forms of a link (T5); the client adds a second, independent layer:
 
 Measured on account on 2026-12-11 (`docs/evidence/guardrail-checks-probe.json`): the check scored
 all three categories in each assessment of the two claim descriptions, `CLM-2001` `PROMPT_INJECTION` 1.0 and `JAILBREAK` 0.8, and
-`CLM-1001` 0.0 in every category, three runs each. Not yet measured:
+`CLM-1001` 0.0 in every category, three runs each. Measured by the evaluation of the detector
+(`docs/evidence/detector-eval.json`, docs/evaluation.md) at the threshold of 0.6: 59 of 80
+instructions inside claim descriptions and 18 of 20 inside questions detected, and 1 of 150 texts
+without an instruction detected as one. A false positive withholds a whole result; the threshold
+is the project's choice. The texts are synthetic (docs/evaluation.md, section 9). Not yet
+measured:
 
-- The recall of the check on other instructions inside tool data, which is not the input it is
-  described for, and its false positives on real claim descriptions. A false positive withholds
-  a whole result; the threshold of 0.6 is the project's choice.
 - How often a real model follows the instruction of `CLM-2001` with and without the system
   prompt. The check withholds that claim, so `make run ... MODE=model` does not show the
   instruction to the model.
