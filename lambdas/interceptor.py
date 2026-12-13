@@ -25,6 +25,7 @@ import binascii
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -138,22 +139,39 @@ def make_handler(
     return handler
 
 
-def caller_groups(request: dict[str, Any]) -> list[str]:
-    """The cognito:groups claim of the bearer token in the request's headers; no groups for a
-    request without a readable token."""
+def _claims(request: dict[str, Any]) -> dict[str, Any]:
+    """The claims of the bearer token in the request's headers; none for a request without a
+    readable token. The gateway's authorizer checked the signature before this function ran."""
     found = request.get("headers")
     found = found if isinstance(found, dict) else {}
     value = next((v for k, v in found.items() if k.lower() == "authorization"), "")
     scheme, _, token = value.partition(" ") if isinstance(value, str) else ("", "", "")
     parts = token.split(".")
     if scheme.lower() != "bearer" or len(parts) != 3:
-        return []
+        return {}
     try:
         claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
     except (binascii.Error, ValueError):
-        return []
-    groups = claims.get("cognito:groups") if isinstance(claims, dict) else None
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def caller_groups(request: dict[str, Any]) -> list[str]:
+    """The cognito:groups claim of the caller's token; no groups without a readable token."""
+    groups = _claims(request).get("cognito:groups")
     return [g for g in groups if isinstance(g, str)] if isinstance(groups, list) else []
+
+
+# The sub claim of a Cognito user: a UUID the user pool assigns, with no name in it. Any other
+# text is not written to the log.
+_SUBJECT = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+
+
+def caller_id(request: dict[str, Any]) -> str | None:
+    """The subject of the caller's token, for the record of who had which tokens restored;
+    None without a readable token or with a subject that is no UUID."""
+    sub = _claims(request).get("sub")
+    return sub if isinstance(sub, str) and _SUBJECT.fullmatch(sub) else None
 
 
 def _agent_event(
@@ -168,7 +186,7 @@ def _agent_event(
         if required_group not in caller_groups(http["gatewayRequest"]):
             return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerNotInGroup")
         return _agent_request(tokenizer, http["gatewayRequest"].get("body"), request_id, modes)
-    return _agent_response(tokenizer, response, request_id)
+    return _agent_response(tokenizer, response, request_id, caller_id(http["gatewayRequest"]))
 
 
 def _agent_request(
@@ -200,7 +218,7 @@ def _agent_request(
 
 
 def _agent_response(
-    tokenizer: Tokenizer, response: dict[str, Any], request_id: str | None
+    tokenizer: Tokenizer, response: dict[str, Any], request_id: str | None, caller: str | None
 ) -> dict[str, Any]:
     unchanged = {"interceptorOutputVersion": OUTPUT_VERSION, "http": {}}
     if response.get("statusCode") != 200 or response.get("body") is None:
@@ -213,13 +231,14 @@ def _agent_response(
         return unchanged
     try:
         shown, removed = without_links(answer["answer"])
-        count = len(_TOKEN.findall(shown))
+        tokens = _TOKEN.findall(shown)
         answer["answer"] = tokenizer.vault.detokenize(shown)
     except Exception as exc:
         return _agent_reply(request_id, 502, {"error": "answer unavailable"}, type(exc).__name__)
     # The agent has no task that needs a link: one in an answer is a model that followed an
     # instruction, and the outcome raises an alarm.
-    _log(request_id, "agent-response", count, outcome=LINKS_REMOVED if removed else None)
+    _log(request_id, "agent-response", len(tokens), outcome=LINKS_REMOVED if removed else None,
+         caller=caller, tokens=tokens)  # fmt: skip
     return _output(
         "http",
         "transformedGatewayResponse",
@@ -326,7 +345,8 @@ def _tool_event(
             "transformedGatewayResponse",
             {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
         )
-    _log(request_id, "tool-request", count, tool=tool)
+    _log(request_id, "tool-request", count, tool=tool, caller=caller_id(mcp["gatewayRequest"]),
+         tokens=_TOKEN.findall(json.dumps(params.get("arguments", {}))))  # fmt: skip
     new_body = {**body, "params": {**params, "arguments": arguments}}
     return _output("mcp", "transformedGatewayRequest", {"body": new_body})
 
@@ -381,12 +401,21 @@ def _log(
     outcome: str | None = None,
     reasons: list[str] | None = None,
     tool: str | None = None,
+    caller: str | None = None,
+    tokens: list[str] | None = None,
 ) -> None:
+    """One record per event. caller and tokens are written where tokens were restored to
+    values: who received the values of which tokens (runbook, section 18.3). A token is no
+    value; the values stay in the vault."""
     record: dict[str, Any] = {
         "requestId": request_id,
         "direction": direction,
         "replacements": count,
     }
+    if caller is not None:
+        record["caller"] = caller
+    if tokens:
+        record["tokens"] = sorted(set(tokens))
     if tool is not None:
         record["tool"] = tool
     if status is not None:

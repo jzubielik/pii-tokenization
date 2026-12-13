@@ -645,6 +645,25 @@ def test_an_argument_the_tool_does_not_declare_refuses_the_call(handler, vault):
     assert answer == {"error": "invalid_arguments", "allowed": ["claimId"]}
 
 
+def test_a_restored_argument_is_logged_with_its_caller_and_its_token(handler, vault, caplog):
+    sub = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    body = call_body(8, "Policies___find_by_national_id", {"nationalId": national_id})
+    with caplog.at_level(logging.INFO):
+        handler(request_event(body, headers([REQUIRED_GROUP], sub)), CONTEXT)
+    logged = json.loads(caplog.records[0].getMessage())
+    assert (logged["direction"], logged["caller"]) == ("tool-request", sub)
+    assert logged["tokens"] == [national_id]
+    assert "12345678903" not in caplog.text
+
+
+def test_a_refused_call_restores_nothing_and_logs_no_token(handler, vault, caplog):
+    name = vault.tokenize("NAME", "Jane Doe")
+    with caplog.at_level(logging.INFO):
+        handler(request_event(call_body(8, "Claims___get_claim", {"claimId": name})), CONTEXT)
+    assert "tokens" not in json.loads(caplog.records[0].getMessage())
+
+
 def test_a_token_is_restored_only_in_an_argument_that_accepts_its_kind(handler, vault):
     name = vault.tokenize("NAME", "Jane Doe")
     national_id = vault.tokenize("NATIONAL_ID", "12345678903")

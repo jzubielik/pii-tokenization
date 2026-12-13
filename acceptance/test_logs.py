@@ -40,6 +40,24 @@ def test_gateway_logs_have_entries_for_the_run(
     assert gateway_entries
 
 
+def test_restorer_records_who_received_the_values_of_which_tokens(
+    scripted_run: Asked,
+    restorer_records: Callable[..., list[dict]],
+    adjuster_subject: str,
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The record of section 18.3 of the runbook: the restored answer names the user it was
+    restored for, and a tool call with a restored argument names its caller."""
+    start = scripted_run.start_ms
+    answers = restorer_records(start, direction="agent-response", caller=adjuster_subject)
+    calls = [r for r in restorer_records(start, direction="tool-request") if r.get("tokens")]
+    record_property("answersWithCaller", len(answers))
+    record_property("callsWithTokens", len(calls))
+    record_property("callsWithCaller", sum("caller" in r for r in calls))
+    assert any(r.get("tokens") for r in answers)
+    assert calls and all("caller" in r for r in calls)
+
+
 def test_gateway_logs_hold_no_request_or_response_body(gateway_entries: list[dict]) -> None:
     if not gateway_entries:
         pytest.skip("no entries to read")

@@ -358,6 +358,48 @@ def test_the_tokens_outside_links_are_restored(handler, vault, caplog):
     assert (logged["outcome"], logged["replacements"]) == ("links_removed", 2)
 
 
+SUB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+
+def answer_record(handler, caplog, text: str, request_headers: dict | None) -> dict:
+    event = response_event(200, encode({"answer": text}))
+    if request_headers is None:
+        del event["http"]["gatewayRequest"]["headers"]
+    else:
+        event["http"]["gatewayRequest"]["headers"] = request_headers
+    with caplog.at_level(logging.INFO):
+        handler(event, CONTEXT)
+    return json.loads(caplog.records[0].getMessage())
+
+
+def test_a_restored_answer_is_logged_with_its_caller_and_its_tokens(handler, vault, caplog):
+    name, city = vault.tokenize("NAME", "Jane Doe"), vault.tokenize("ADDRESS", "Springfield")
+    logged = answer_record(
+        handler, caplog, f"{name} of {city}; {name}.", headers([REQUIRED_GROUP], SUB)
+    )
+    assert logged["caller"] == SUB
+    assert logged["tokens"] == sorted([name, city])
+    assert "Jane Doe" not in caplog.text and "Springfield" not in caplog.text
+
+
+def test_an_answer_without_the_request_headers_is_logged_without_a_caller(handler, vault, caplog):
+    token = vault.tokenize("NAME", "Jane Doe")
+    logged = answer_record(handler, caplog, f"It is {token}.", None)
+    assert "caller" not in logged and logged["tokens"] == [token]
+
+
+@pytest.mark.parametrize("sub", ["Jane Doe", "", 7, None, SUB + "x", SUB.upper()])
+def test_a_subject_that_is_no_uuid_is_not_logged(handler, vault, caplog, sub):
+    token = vault.tokenize("NAME", "Jane Doe")
+    logged = answer_record(handler, caplog, f"It is {token}.", headers([REQUIRED_GROUP], sub))
+    assert "caller" not in logged
+
+
+def test_an_answer_without_tokens_is_logged_without_a_token_list(handler, caplog):
+    logged = answer_record(handler, caplog, "POL-77 is open.", headers([REQUIRED_GROUP], SUB))
+    assert logged["caller"] == SUB and "tokens" not in logged
+
+
 def test_an_answer_without_a_link_has_no_outcome(handler, vault, caplog):
     token = vault.tokenize("NAME", "Jane Doe")
     with caplog.at_level(logging.INFO):

@@ -37,6 +37,7 @@ from acceptance.support import (
     wait_for,
 )
 from infra.naming import Names, validate_env
+from scripts.exchange import claims
 from scripts.flow import QUESTION
 from scripts.mcp_call import TOKENS, post, stack_outputs
 from scripts.run import SESSION_HEADER
@@ -184,6 +185,32 @@ def tokenizer_records(environment: Environment) -> Callable[..., list[dict]]:
         return wait_for(found, LOG_WAIT)
 
     return read
+
+
+@pytest.fixture(scope="session")
+def restorer_records(environment: Environment) -> Callable[..., list[dict]]:
+    """restorer_records(start_ms, **fields): the records of the restorer function, read
+    unmasked: the mask of the log group covers part of some identifiers with hyphens."""
+    logs = environment.session.client("logs")
+    group = f"/aws/lambda/{environment.names.resource('restorer')}"
+
+    def read(start_ms: int, **fields: object) -> list[dict]:
+        def found() -> list[dict]:
+            pages = logs.get_paginator("filter_log_events").paginate(
+                logGroupName=group, startTime=start_ms, unmask=True
+            )
+            return matching((e["message"] for page in pages for e in page["events"]), fields)
+
+        return wait_for(found, LOG_WAIT)
+
+    return read
+
+
+@pytest.fixture(scope="session")
+def adjuster_subject(logins: dict[str, str]) -> str:
+    """The sub claim of the adjuster's login token."""
+    subject: str = claims(logins["adjuster"])["sub"]
+    return subject
 
 
 @pytest.fixture(scope="session")

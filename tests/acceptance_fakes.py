@@ -39,9 +39,13 @@ DIFFERENT = ("vault Scan", "auditor")
 USER_IDENTITIES = (*USERS, "no token")
 TOPIC = f"arn:aws:sns:us-east-2:{ACCOUNT}:pii-token-{ENV}-alerts"
 TOKEN = "NATIONAL_ID_0a0a0a0a-1b1b1b1b-2c2c2c2c"  # noqa: S105 - a vault token of the fake
+SUBJECT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+# The records of both functions: the fake of CloudWatch Logs has one log for every group.
 TOKENIZER_RECORDS = (
     {"direction": "agent-reply", "status": 403, "error": "CallerNotInGroup"},
     {"direction": "tool-response", "outcome": "result_withheld", "error": "PromptAttack"},
+    {"direction": "tool-request", "caller": SUBJECT, "tokens": [TOKEN]},
+    {"direction": "agent-response", "caller": SUBJECT, "tokens": [TOKEN]},
 )
 
 MEMORY_KEY = f"arn:aws:kms:us-east-2:{ACCOUNT}:key/memory"
@@ -197,6 +201,7 @@ def pytest_configure(config) -> None:
 
     fixtures.boto3 = SimpleNamespace(Session=_Session)
     fixtures.TOKENS = logins
+    fixtures.claims = lambda token: {"sub": SUBJECT}
     fixtures.preconditions = lambda session, env: {
         "Gateway": {"EntryGatewayUrl": "https://entry.invalid"},
         "Agent": {"MemoryId": "memory", "AgentLogGroup": "/agent"},

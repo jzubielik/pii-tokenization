@@ -95,7 +95,10 @@ def test_each_interception_point_calls_the_function_of_its_direction(t):
             (alias,) = [a for a in ("TokenizerLive", "RestorerLive")
                         if a in json.dumps(c["Interceptor"])]  # fmt: skip
             found.append((point, alias))
-            headers = {"PassRequestHeaders": True} if point == "REQUEST" else None
+            # The restorer names the caller in its record: it reads the headers at both of
+            # its points, the tokenizer at its request only.
+            restores = (kind, point) == ("Entry", "RESPONSE")
+            headers = {"PassRequestHeaders": True} if point == "REQUEST" or restores else None
             assert c.get("InputConfiguration") == headers, (kind, point)
         assert found == expected[kind]
 
