@@ -456,10 +456,10 @@ of the demonstration:
   belongs in an account of its own.
 - The account administrator can change IAM and so bypass the separation of duties; on a
   production account this is restricted by the organisation, outside this project.
-- The prompt attack check is measured on account on two claim descriptions only (one with an
-  instruction, one without); its recall on other instructions inside tool data and its false
-  positives are not measured. The deterministic barriers of the threat model hold whatever it
-  detects.
+- The prompt attack check is measured on synthetic texts only: at the threshold of 0.6 it
+  detected 77 of 100 instructions (59 of 80 inside claim descriptions, 18 of 20 inside
+  questions) and 1 of 150 texts without an instruction (docs/evaluation.md). The deterministic
+  barriers of the threat model hold whatever it detects.
 - The agent's answer is not assessed by a content filter; the users are the organisation's
   adjusters and the tools only read.
 - The CI workflow runs the linters and the tests only; no environment is deployed by CI.
