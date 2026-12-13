@@ -24,6 +24,7 @@ from typing import Any
 import boto3
 
 from infra.naming import validate_env
+from piitoken.tokenizer import DENIED_BY_POLICY
 from scripts.deploy import deploy
 from scripts.exchange import exchanged_token
 from scripts.mcp_call import DEFAULT_ARGS, TOKENS, call_tool, gateway_url, stack_outputs
@@ -40,8 +41,10 @@ def outcome(result: dict[str, Any]) -> str:
     if result["step"] == "tools/call" and isinstance(body, dict):
         if "result" in body and not body["result"].get("isError"):
             return "allowed"
-        message = json.dumps(body.get("error", {}))
-        if "policy enforcement" in message:
+        # The interceptor's two answers for a denial (piitoken/tokenizer.py).
+        if "policy enforcement" in json.dumps(body.get("error", {})):
+            return "denied"
+        if DENIED_BY_POLICY in json.dumps(body.get("result", {})):
             return "denied"
     return "other"
 

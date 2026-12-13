@@ -23,10 +23,14 @@ QUOTED = re.compile(r"'([^']*)'")
 WRONG_TYPE = re.compile(r"Field '/([^']*)' has invalid type: (\w+) found, (\w+) expected")
 JSON_TYPES = {"string", "number", "integer", "boolean", "object", "array", "null"}
 PROTOCOL_ERROR = "Tool call failed."
-# The gateway's words for a call the policy engine refused. The agent is told that much, in
-# fixed words: a denial is no fault to retry, and the checks of the rules look for it.
+# The gateway's words for a call the policy engine refused. The AgentCore guide (Use an
+# AgentCore Gateway with Policy, Policy responses) shows them in a failed result; on an account
+# they came in a JSON-RPC error with code -32002 (measured). Both forms are read. The agent is
+# told that much, in fixed words: a denial is no fault to retry, and the checks of the rules
+# look for it.
 DENIAL = "policy enforcement"
 POLICY_DENIED = "Tool call denied by policy enforcement."
+DENIED_BY_POLICY = "denied_by_policy"
 
 
 def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict[str, Any]:
@@ -40,6 +44,8 @@ def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict[str, An
     stated = _parse_json(text)
     if isinstance(stated, dict):
         return _restated(stated, fields, kinds)
+    if DENIAL in text:
+        return {"error": DENIED_BY_POLICY}
     missing = [
         name for line in MISSING.findall(text) for name in QUOTED.findall(line) if name in fields
     ]

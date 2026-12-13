@@ -138,6 +138,14 @@ def test_both_functions_pass_mcp_methods_other_than_tools_call_unchanged(method,
     assert out["mcp"]["transformedGatewayResponse"] == {"statusCode": 200, "body": listed}
 
 
+@pytest.mark.parametrize("event", [{}, {"interceptorInputVersion": "1.0"}, {"https": {}}])
+@pytest.mark.parametrize("serves", [TOKENIZE, RESTORE])
+def test_an_event_of_neither_gateway_is_refused_by_name(vault, event, serves):
+    function = make_interceptor(Tokenizer(Identifiers.load(), vault), REQUIRED_GROUP, serves)
+    with pytest.raises(ValueError, match="neither 'http' nor 'mcp'"):
+        function(event, CONTEXT)
+
+
 def test_a_tool_call_in_the_wrong_function_is_still_refused(vault):
     tokenizer = Tokenizer(Identifiers.load(), vault)
     with pytest.raises(ValueError):

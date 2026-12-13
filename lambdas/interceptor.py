@@ -103,8 +103,11 @@ def served_by(event: dict[str, Any]) -> str:
     vault and the restorer never computes a MAC."""
     if "http" in event:
         return TOKENIZE if event["http"].get("gatewayResponse") is None else RESTORE
-    # The request phase carries "gatewayResponse": null, not an absent key.
-    return RESTORE if event["mcp"].get("gatewayResponse") is None else TOKENIZE
+    if "mcp" in event:
+        # The request phase carries "gatewayResponse": null, not an absent key.
+        return RESTORE if event["mcp"].get("gatewayResponse") is None else TOKENIZE
+    # Not an interceptor event of a gateway: fail by name, which the alarm reports.
+    raise ValueError("an event with neither 'http' nor 'mcp'")
 
 
 def without_mac(message: bytes) -> bytes:

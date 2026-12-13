@@ -733,6 +733,26 @@ def test_a_structured_error_keeps_only_parts_from_the_schema_and_the_configurati
         assert error_shown(handler, json.dumps(other)) == {"error": "tool_failed"}
 
 
+def test_a_denial_in_the_documented_form_reaches_the_agent_as_a_denial(handler):
+    from scripts.verify_client_id import outcome
+
+    # The answer of the AgentCore guide (Use an AgentCore Gateway with Policy, Policy responses).
+    text = (
+        "AuthorizeActionException - Tool Execution Denied: Tool call not allowed due to policy "
+        "enforcement [No policy applies to the request for Jane Doe (denied by default).]"
+    )
+    assert error_shown(handler, text) == {"error": "denied_by_policy"}
+    body = handler(result_response(text_result(text, isError=True)), CONTEXT)["mcp"][
+        "transformedGatewayResponse"
+    ]["body"]
+    assert outcome({"step": "tools/call", "body": body}) == "denied"
+
+
+def test_a_tool_cannot_state_a_denial_of_the_policy_engine(handler):
+    stated = json.dumps({"error": "denied_by_policy"})
+    assert error_shown(handler, stated) == {"error": "tool_failed"}
+
+
 def test_a_denial_by_the_policy_engine_reaches_the_agent_as_a_denial(handler):
     from scripts.verify_client_id import outcome
 
