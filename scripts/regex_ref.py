@@ -15,7 +15,7 @@ DATA = Path("tests/data")
 
 
 def reference() -> dict[str, dict[str, list[str]]]:
-    patterns = Identifiers.load().patterns
+    patterns = [p for p in Identifiers.load().patterns if p.masked_in_logs]
     samples = json.loads((DATA / "regex_samples.json").read_text())
     return {
         s["id"]: {p.name: [m.group() for m in p.regex.finditer(s["text"])] for p in patterns}

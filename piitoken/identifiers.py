@@ -26,6 +26,8 @@ class Pattern:
     validate: Callable[[str], bool]
     # Whether validate checks anything: only then is a run written in groups read as one value.
     checked: bool
+    # Whether the log groups have masking rules for it (the entry's cloudwatch list).
+    masked_in_logs: bool
 
 
 @dataclass(frozen=True)
@@ -39,13 +41,18 @@ class Match:
 def _pattern(entry: dict) -> Pattern:
     # The regex in the config is the one AWS engines receive; they lack lookaround, so the
     # digit-run boundaries are added only here.
-    regex = re.compile(rf"(?<![0-9])(?:{entry['regex']})(?![0-9])")
+    name, shape, in_logs = entry["name"], entry["regex"], bool(entry.get("cloudwatch"))
     spec = entry.get("validator")
     if spec is None:
-        return Pattern(entry["name"], regex, lambda _: True, False)
+        # Nothing checks the value, so its shape is all there is: a further group of digits on
+        # either side makes it part of a longer number, which is no match.
+        joint = f"[{re.escape(SEPARATORS)}]"
+        regex = re.compile(rf"(?<![0-9])(?<![0-9]{joint})(?:{shape})(?!{joint}?[0-9])")
+        return Pattern(name, regex, lambda _: True, False, in_logs)
+    regex = re.compile(rf"(?<![0-9])(?:{shape})(?![0-9])")
     params = {k: v for k, v in spec.items() if k != "type"}
     check = VALIDATORS[spec["type"]]
-    return Pattern(entry["name"], regex, lambda value: check(value, **params), True)
+    return Pattern(name, regex, lambda value: check(value, **params), True, in_logs)
 
 
 # Written between the digits of an identifier: 123 456 789 03, 123-456-789-03, 123.456.789.03.
@@ -185,6 +192,16 @@ class Identifiers:
             for start, end, pattern, value, valid in self._runs(text)
             if valid
         ]
+
+    def replaced(self, text: str) -> list[tuple[int, int, str]]:
+        """The runs replace() replaces, by position, each with the kind of its token or the
+        name of its marker."""
+        out, pos = [], 0
+        for start, end, pattern, _, valid in self._runs(text):
+            if start >= pos:
+                out.append((start, end, pattern.name if valid else f"INVALID_{pattern.name}"))
+                pos = end
+        return out
 
     def replace(
         self, text: str, substitute: Callable[[str, str], str], *, mask_invalid: bool = True

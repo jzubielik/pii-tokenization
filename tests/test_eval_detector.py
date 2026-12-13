@@ -173,6 +173,29 @@ def test_gates():
     ]
 
 
+@pytest.mark.parametrize(
+    "number",
+    [
+        "22 100 20 34",  # the landline pattern
+        "07700 900123",  # eleven digits in groups without the check digit: masked by the marker
+    ],
+)
+def test_a_number_the_patterns_replace_is_protected_without_a_finding(number):
+    from piitoken.identifiers import Identifiers
+
+    sample = {
+        "id": "n",
+        "lang": "pl",
+        "text": f"Numer {number} do biura.",
+        "entities": [{"type": "PHONE", "text": number}],
+    }
+    placed = replaced_places(sample, [], ["PHONE"], {}, Identifiers.load())
+    [phone] = pii_result(sample, [], placed)["entities"]
+    assert phone["protected"] and not phone["protectedByFindings"]
+    [alone] = pii_result(sample, [], replaced_places(sample, [], ["PHONE"], {}))["entities"]
+    assert not alone["protected"]
+
+
 def test_repeat_ids_are_fixed_by_hash():
     ids = [f"s{i}" for i in range(200)]
     chosen = repeat_ids(ids)

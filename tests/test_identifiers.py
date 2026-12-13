@@ -276,3 +276,35 @@ def test_the_guardrail_types_are_the_ones_the_guardrail_is_built_with(ids):
     from infra.config import guardrail_types
 
     assert ids.guardrail_types == guardrail_types() == ["PHONE", "EMAIL", "NAME", "ADDRESS"]
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Wewnętrzny 22 100 20 34 do biura.", "22 100 20 34"),
+        ("Tel. (12) 100 20 35 po południu.", "(12) 100 20 35"),
+    ],
+)
+def test_landline_number_in_groups_is_a_phone(ids, text, value):
+    [m] = ids.find(text)
+    assert (m.kind, m.value) == ("PHONE", value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kwota 600 700 801 zł",  # three groups of three: an amount as much as a mobile number
+        "Seria 22 100 20 34 56 i dalej",  # a longer chain of groups
+        "Seria 7 22 100 20 34",
+        "Numer 22 100 20 345",
+        "Wartość 02 100 20 34",  # an area code does not start with 0
+    ],
+)
+def test_other_groups_of_digits_are_no_phone(ids, text):
+    assert [m for m in ids.find(text) if m.kind == "PHONE"] == []
+
+
+def test_national_id_in_groups_of_a_landline_stays_one_identifier(ids):
+    """12 345 67 89 03 begins like a landline number; the whole chain is the identifier."""
+    text = "ID 12 345 67 89 03 given"
+    assert ids.replace(text, lambda kind, _: f"<{kind}>") == "ID <NATIONAL_ID> given"

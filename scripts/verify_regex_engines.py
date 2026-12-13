@@ -49,11 +49,13 @@ ELEVEN = re.compile(rf"(?<!\d)\d(?:[{re.escape(SEPARATORS)}]?\d){{10}}(?!\d)")
 
 
 def python_spans(text: str) -> list[tuple[int, int]]:
-    """What the tokenizer replaces: every run a pattern matches and every valid identifier
-    written with separators."""
+    """What the tokenizer replaces of the patterns the log groups have masking rules for: every
+    run such a pattern matches and every valid identifier of it written with separators."""
     identifiers = Identifiers.load()
-    runs = {m.span() for p in identifiers.patterns for m in p.regex.finditer(text)}
-    return sorted(runs | {(m.start, m.end) for m in identifiers.find(text)})
+    patterns = [p for p in identifiers.patterns if p.masked_in_logs]
+    kinds = {p.name for p in patterns}
+    runs = {m.span() for p in patterns for m in p.regex.finditer(text)}
+    return sorted(runs | {(m.start, m.end) for m in identifiers.find(text) if m.kind in kinds})
 
 
 def maskable(text: str) -> set[int]:

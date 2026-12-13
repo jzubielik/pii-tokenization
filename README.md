@@ -441,7 +441,8 @@ of the demonstration:
 - Detection of names, addresses, phone numbers and e-mail addresses in free text is
   probabilistic. A value the detector does not find reaches the agent in plain form.
 - A national ID is recognised when written together or in groups joined by one separator (a
-  space, a period, a slash or a hyphen); other spellings are not.
+  space, a period, a slash or a hyphen); other spellings are not. A landline number written as
+  `22 100 20 34` or `(12) 100 20 35` is recognised by its shape, without the detector.
 - Tokens are deterministic within an environment until they are reissued: they do not reveal
   a value, and they do show that two conversations concern the same person.
 - An erasure does not reach the backups of the vault for their 35 days; it is repeated after a

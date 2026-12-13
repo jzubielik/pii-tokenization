@@ -8,6 +8,7 @@ import hashlib
 import math
 import string
 
+from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Finding, places
 
 THRESHOLDS = (0.2, 0.4, 0.6, 0.8, 1.0)
@@ -38,14 +39,20 @@ def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
 
 
 def replaced_places(
-    sample: dict, findings: list[Finding], kinds: list[str], prefixes: dict[str, list[str]]
+    sample: dict,
+    findings: list[Finding],
+    kinds: list[str],
+    prefixes: dict[str, list[str]],
+    identifiers: Identifiers | None = None,
 ) -> list[tuple[int, int, str]] | None:
-    """The places the tokenizer replaces for these findings; None when it cannot place them
-    (reported by placement_problems)."""
+    """The places the tokenizer replaces for these findings and, with identifiers, the runs its
+    patterns replace with a token or a marker; None when it cannot place the findings (reported
+    by placement_problems)."""
     try:
-        return places(sample["text"], findings, kinds, prefixes)
+        placed = places(sample["text"], findings, kinds, prefixes)
     except ValueError:
         return None
+    return placed + (identifiers.replaced(sample["text"]) if identifiers else [])
 
 
 def pii_result(

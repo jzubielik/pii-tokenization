@@ -67,11 +67,12 @@ def evaluate(
     free_text: list[dict],
     attacks: list[dict],
     log_dir: Path,
-    prefixes: dict[str, list[str]] | None = None,
+    identifiers: Identifiers | None = None,
 ) -> dict:
-    """Both runs and the report of sections 4.1, 5, 6 and 7; prefixes are the tokenizer's
-    (Identifiers.place_prefixes), so protection is measured on the places it replaces."""
-    prefixes = prefixes or {}
+    """Both runs and the report of sections 4.1, 5, 6 and 7; identifiers are the tokenizer's, so
+    protection is measured on what it replaces: the places of the findings with its prefixes and
+    the runs of its patterns."""
+    prefixes = identifiers.place_prefixes if identifiers else {}
     min_recall = json.loads(FREE_TEXT[0].read_text("utf-8"))["minRecall"]
     items = samples(free_text, attacks)
     first, first_log = run(client, kinds, items, "detector", log_dir)
@@ -86,7 +87,8 @@ def evaluate(
         record = first[sample_id(PII, s)]
         if "error" not in record:
             found = to_findings(record)
-            pii.append(pii_result(s, found, replaced_places(s, found, kinds, prefixes)))
+            placed = replaced_places(s, found, kinds, prefixes, identifiers)
+            pii.append(pii_result(s, found, placed))
             problems += placement_problems(s, found, kinds, prefixes)
     attack_results = [
         {**s, **first[sample_id(ATTACKS, s)]} for s in attacks
@@ -133,9 +135,7 @@ def main() -> int:
     client = probe_session(session, account, env, "eval-detector").client(
         "bedrock-runtime", config=RETRIES
     )
-    report = evaluate(
-        client, kinds, load_free_text(), load_prompt_attacks(), LOGS, identifiers.place_prefixes
-    )
+    report = evaluate(client, kinds, load_free_text(), load_prompt_attacks(), LOGS, identifiers)
     OUT.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for t, m in report["personalData"]["byType"].items():
         print(
