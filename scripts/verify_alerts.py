@@ -45,7 +45,7 @@ def notification(body: str) -> dict[str, Any] | None:
     try:
         envelope = json.loads(body)
         message = json.loads(envelope["Message"])
-    except (ValueError, KeyError, TypeError):
+    except ValueError, KeyError, TypeError:
         return None
     return message if isinstance(message, dict) else None
 

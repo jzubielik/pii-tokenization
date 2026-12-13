@@ -165,7 +165,7 @@ def _post_form(url: str, fields: dict[str, str]) -> dict[str, Any]:
         except ValueError:
             code = ""
         raise TokenError(code or f"http_{error.code}") from None
-    except (urllib.error.URLError, OSError):
+    except urllib.error.URLError, OSError:
         raise TokenError("unreachable") from None
 
 
@@ -175,7 +175,7 @@ def _claims(token: str) -> dict[str, Any]:
         padded = payload + "=" * (-len(payload) % 4)
         claims: dict[str, Any] = json.loads(base64.urlsafe_b64decode(padded))
         return claims
-    except (IndexError, ValueError):
+    except IndexError, ValueError:
         return {}
 
 
@@ -263,7 +263,7 @@ def access_token(ep: Endpoints, env: str, user: str, now: Any = time.time) -> st
     hint = _login_hint(env, user)
     try:
         cache = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except OSError, ValueError:
         raise LoginRequired(f"'{user}' is not logged in to env {env}; {hint}") from None
     if cache.get("client_id") != ep.client_id:
         # The environment was destroyed and deployed again: a new user pool and app client.

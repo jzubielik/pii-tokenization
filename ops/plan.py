@@ -213,7 +213,7 @@ FLAGS_CHECK = (
 PACKAGE_SCRIPT = (
     "set -e; rm -rf build/agent; "
     "pip install --quiet --no-cache-dir --no-compile --target build/agent "
-    "--platform manylinux2014_aarch64 --implementation cp --python-version 3.13 "
+    "--platform manylinux2014_aarch64 --implementation cp --python-version 3.14 "
     "--only-binary=:all: --require-hashes -r agent/requirements.txt; "
     "mkdir build/agent/agent; "
     "cp agent/__init__.py agent/app.py agent/logs.py agent/memory.py agent/scripted_model.py "
@@ -229,7 +229,7 @@ PACKAGE_SCRIPT = (
 LAMBDA_PACKAGE_SCRIPT = (
     "set -e; rm -rf build/lambda; "
     "pip install --quiet --no-cache-dir --no-compile --target build/lambda "
-    "--platform manylinux2014_aarch64 --implementation cp --python-version 3.13 "
+    "--platform manylinux2014_aarch64 --implementation cp --python-version 3.14 "
     "--only-binary=:all: --require-hashes -r lambdas/requirements.txt; "
     "cp -r lambdas piitoken build/lambda/; "
     "python -I -c "

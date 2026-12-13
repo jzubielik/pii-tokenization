@@ -51,8 +51,8 @@ image:
 # name the direct dependencies, make lock resolves them into the *.txt files (pip-compile) and
 # cdk-cli/package-lock.json (npm), and the image and the agent package install only those
 # files. Run after changing a *.in file or cdk-cli/package.json, with network.
-PYTHON_IMAGE := python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-NODE_IMAGE := node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
+PYTHON_IMAGE := python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+NODE_IMAGE := node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 PIP_TOOLS := pip-tools==7.7.0
 COMPILE := /tmp/.local/bin/pip-compile --quiet --generate-hashes --allow-unsafe --strip-extras \
 	--no-emit-index-url

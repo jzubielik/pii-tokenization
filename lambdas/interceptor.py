@@ -151,7 +151,7 @@ def _claims(request: dict[str, Any]) -> dict[str, Any]:
         return {}
     try:
         claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         return {}
     return claims if isinstance(claims, dict) else {}
 
@@ -194,7 +194,7 @@ def _agent_request(
 ) -> dict[str, Any]:
     try:
         request = json.loads(base64.b64decode(body or "", validate=True))
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         return _agent_reply(request_id, 400, {"error": "body must be JSON"})
     if not isinstance(request, dict) or not isinstance(request.get("prompt"), str):
         return _agent_reply(request_id, 400, {"error": "field prompt (string) required"})
@@ -225,7 +225,7 @@ def _agent_response(
         return unchanged
     try:
         answer = json.loads(base64.b64decode(response["body"], validate=True))
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         return unchanged
     if not isinstance(answer, dict) or not isinstance(answer.get("answer"), str):
         return unchanged

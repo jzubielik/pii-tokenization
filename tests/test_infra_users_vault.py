@@ -131,7 +131,7 @@ def test_functions(app):
             {
                 "FunctionName": name,
                 "Handler": handler,
-                "Runtime": "python3.13",
+                "Runtime": "python3.14",
                 "Architectures": ["arm64"],
             },
         )

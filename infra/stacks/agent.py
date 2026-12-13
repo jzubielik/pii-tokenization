@@ -135,7 +135,7 @@ class AgentStack(Stack):
             execution_role=self.role.without_policy_updates(),
             agent_runtime_artifact=agentcore.AgentRuntimeArtifact.from_code_asset(
                 path=str(PACKAGE),
-                runtime=agentcore.AgentCoreRuntime.PYTHON_3_13,
+                runtime=agentcore.AgentCoreRuntime.PYTHON_3_14,
                 entrypoint=["opentelemetry-instrument", "main.py"],
                 exclude=["**/__pycache__", "*.pyc"],
             ),

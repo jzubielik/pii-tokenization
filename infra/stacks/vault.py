@@ -351,7 +351,7 @@ class VaultStack(Stack):
             self,
             construct_id,
             function_name=name,
-            runtime=lambda_.Runtime.PYTHON_3_13,
+            runtime=lambda_.Runtime.PYTHON_3_14,
             architecture=lambda_.Architecture.ARM_64,
             handler=handler,
             code=self.code,
@@ -375,7 +375,7 @@ class VaultStack(Stack):
              "project (runbook, limitations)."},
         ]})  # fmt: skip
         acknowledge(function, "AwsSolutions-L1",
-                    "Python 3.13 is the version the tests run on (Dockerfile) and the version "
-                    "of the agent's Runtime, which shares the tokenizer; the three move "
-                    "together.")  # fmt: skip
+                    "Python 3.14 is the newest version AgentCore Runtime offers, and the agent's "
+                    "Runtime shares the tokenizer with the functions and the tests (Dockerfile); "
+                    "they move together. Lambda python3.15 is in public preview.")  # fmt: skip
         return function

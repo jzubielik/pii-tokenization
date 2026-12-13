@@ -138,7 +138,7 @@ class Identifiers:
         self.patterns = [_pattern(entry) for entry in config["patterns"]]
 
     @classmethod
-    def load(cls, path: Path = DEFAULT_CONFIG) -> "Identifiers":
+    def load(cls, path: Path = DEFAULT_CONFIG) -> Identifiers:
         return cls(json.loads(path.read_text()))
 
     def field_kind(self, name: str) -> str | None:

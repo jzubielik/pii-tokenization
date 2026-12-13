@@ -1,11 +1,11 @@
 [project]
 name = "pii-tokenization"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
@@ -32,7 +32,7 @@ show_missing = true
 
 [tool.mypy]
 strict = true
-python_version = "3.13"
+python_version = "3.14"
 files = ["piitoken", "lambdas", "agent", "infra", "scripts", "ops", "evals"]
 explicit_package_bases = true
 exclude = ["^evals/tests/"]

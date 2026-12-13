@@ -42,7 +42,7 @@ def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
     assert props["RequestHeaderConfiguration"]["RequestHeaderAllowlist"] == ["Authorization"]
     code = props["AgentRuntimeArtifact"]["CodeConfiguration"]
     assert code["EntryPoint"] == ["opentelemetry-instrument", "main.py"]
-    assert code["Runtime"] == "PYTHON_3_13"
+    assert code["Runtime"] == "PYTHON_3_14"
     assert "cdk-piitoken-assets" in json.dumps(code)
     assert props["LifecycleConfiguration"]["IdleRuntimeSessionTimeout"] == 300
     assert props["EnvironmentVariables"]["UNIFIED_TRACES_DESTINATION_ENABLED"] == "true"
