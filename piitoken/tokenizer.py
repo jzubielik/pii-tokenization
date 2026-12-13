@@ -68,6 +68,11 @@ def _restated(stated: dict[str, Any], fields: set[str], kinds: set[str]) -> dict
     for key in ("allowed", "missing"):
         if isinstance(stated.get(key), list):
             parts[key] = [name for name in stated[key] if isinstance(name, str) and name in fields]
+    if isinstance(stated.get("token_with_other_text"), list):
+        parts["token_with_other_text"] = [
+            name for name in stated["token_with_other_text"]
+            if isinstance(name, str) and name in fields
+        ]  # fmt: skip
     refused = stated.get("token_not_accepted")
     if isinstance(refused, list):
         parts["token_not_accepted"] = [
@@ -238,11 +243,15 @@ class Tokenizer:
         passes on fields its schema does not name. A token is restored only in an argument
         configured to accept its kind (identifiers.json argumentKinds), and refuses the call
         anywhere else: restoring every token would hand a value to whichever argument the
-        model put it in."""
+        model put it in. An argument with a token holds that token and nothing else but
+        surrounding whitespace, which is dropped: a model writes a space before a token
+        (measured), and a tool that compares the value exactly would not find it. A token
+        with other text refuses the call, so no value is restored into a longer text."""
         if not isinstance(arguments, dict):
             raise ArgumentsRefused({"error": "invalid_arguments", "allowed": sorted(fields)})
         found: list[tuple[str, str]] = []
-        self._argument_tokens(arguments, None, fields, found)
+        mixed: set[str] = set()
+        arguments = self._argument_tokens(arguments, None, fields, found, mixed)
         accepted = self.identifiers.argument_kinds
         refused = sorted({name for name, kind in found if kind not in accepted.get(name, [])})
         if refused:
@@ -252,22 +261,38 @@ class Tokenizer:
                     {"field": name, "accepts": accepted.get(name, [])} for name in refused
                 ],
             })  # fmt: skip
+        if mixed:
+            raise ArgumentsRefused({
+                "error": "invalid_arguments",
+                "token_with_other_text": sorted(mixed),
+            })  # fmt: skip
         return self.detokenize(arguments)
 
     def _argument_tokens(
-        self, node: Any, field: str | None, fields: set[str], found: list[tuple[str, str]]
-    ) -> None:
-        """Collects (argument, kind) for every token in the arguments."""
+        self,
+        node: Any,
+        field: str | None,
+        fields: set[str],
+        found: list[tuple[str, str]],
+        mixed: set[str],
+    ) -> Any:
+        """The arguments with the whitespace around a token dropped. Collects (argument, kind)
+        for every token, and in mixed the arguments that hold a token with other text."""
         if isinstance(node, dict):
             if not set(node) <= fields:
                 raise ArgumentsRefused({"error": "invalid_arguments", "allowed": sorted(fields)})
-            for key, value in node.items():
-                self._argument_tokens(value, key, fields, found)
-        elif isinstance(node, list):
-            for value in node:
-                self._argument_tokens(value, field, fields, found)
-        elif isinstance(node, str):
-            found += [(field or "", token_kind(token)) for token in TOKEN.findall(node)]
+            return {
+                key: self._argument_tokens(value, key, fields, found, mixed)
+                for key, value in node.items()
+            }
+        if isinstance(node, list):
+            return [self._argument_tokens(value, field, fields, found, mixed) for value in node]
+        if isinstance(node, str) and (tokens := TOKEN.findall(node)):
+            found += [(field or "", token_kind(token)) for token in tokens]
+            if TOKEN.fullmatch(node.strip()):
+                return node.strip()
+            mixed.add(field or "")
+        return node
 
     def _substitute(self, call: _Call) -> Callable[[str, str], str]:
         def substitute(kind: str, value: str) -> str:

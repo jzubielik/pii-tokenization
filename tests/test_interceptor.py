@@ -750,6 +750,27 @@ def test_a_token_is_restored_only_in_an_argument_that_accepts_its_kind(handler, 
     }
 
 
+def test_an_argument_that_is_a_token_between_spaces_reaches_the_tool_as_the_value_alone(
+    handler, vault
+):
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    body = call_body(8, "Policies___find_by_national_id", {"nationalId": f" {national_id}\n"})
+    out = handler(request_event(body), CONTEXT)["mcp"]["transformedGatewayRequest"]["body"]
+    assert out["params"]["arguments"] == {"nationalId": "12345678903"}
+
+
+def test_a_token_with_other_text_in_an_argument_refuses_the_call(handler, vault, caplog):
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    for argument in (f"PESEL {national_id}", f"{national_id} {national_id}"):
+        with caplog.at_level(logging.INFO):
+            answer = refused(handler, "Policies___find_by_national_id", {"nationalId": argument})
+        assert answer == {"error": "invalid_arguments", "token_with_other_text": ["nationalId"]}
+    assert "12345678903" not in caplog.text
+    assert through_both_phases(
+        handler, "Policies___find_by_national_id", {"nationalId": f"PESEL {national_id}"}
+    ) == {"error": "invalid_arguments", "token_with_other_text": ["nationalId"]}
+
+
 def test_a_refused_call_restores_nothing_and_logs_no_value(handler, vault, caplog):
     token = vault.tokenize("NAME", "Jane Doe")
     with caplog.at_level(logging.INFO):
@@ -807,12 +828,14 @@ def test_a_structured_error_keeps_only_parts_from_the_schema_and_the_configurati
         "missing": ["Jane Doe"],
         "token_not_accepted": [{"field": "claimId", "accepts": ["NAME", "Jane Doe"]},
                                {"field": "Jane Doe", "accepts": []}],
+        "token_with_other_text": ["claimId", "Jane Doe"],
         "note": "Jane Doe",
     }  # fmt: skip
     assert error_shown(handler, json.dumps(forged)) == {
         "error": "invalid_arguments",
         "allowed": ["claimId"],
         "token_not_accepted": [{"field": "claimId", "accepts": ["NAME"]}],
+        "token_with_other_text": ["claimId"],
     }
     for other in ({"error": "Jane Doe"}, {"claimantName": "Jane Doe"}):
         assert error_shown(handler, json.dumps(other)) == {"error": "tool_failed"}
