@@ -114,7 +114,7 @@ MATRIX: dict[str, dict[str, tuple[bool, str | None]]] = {
     "key GenerateMac": {p: (False, None) for p in (*PEOPLE, "agent role")},
     "Memory ListEvents": {
         "developer": (True, None), "gw-operator": (False, None),
-        "auditor": (False, None), "agent role": (False, None),
+        "auditor": (False, None), "agent role": (True, None),
     },
 }  # fmt: skip
 

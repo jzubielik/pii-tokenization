@@ -1,0 +1,14 @@
+{
+  "time": "2026-12-13T07:57:37+00:00",
+  "target": "prod",
+  "counts": {
+    "passed": 1
+  },
+  "tests": [
+    {
+      "test": "acceptance/test_erasure.py::test_erase_removes_entries_then_reports_no_entry",
+      "outcome": "passed",
+      "entriesDeleted": 2
+    }
+  ]
+}

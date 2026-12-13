@@ -84,10 +84,10 @@ names the entry gateway. The Runtime accepts requests relayed by the entry gatew
 - **Alarms by function.** Each outcome alarm has its metric filter on the log group of the
   function that logs the outcome: `tokenization-unavailable` and `result-withheld` on the
   tokenizer, `arguments-refused` and `answer-unavailable` on the restorer.
-- **Not yet measured on an account:** one policy engine associated with two gateways, the two
-  authorizers, a `RESPONSE` configuration without request headers and the `dynamodb:LeadingKeys`
-  conditions (`make smoke-interceptor` exercises the last: the restorer reads the token entry the
-  tokenizer wrote).
+- **Measured on an account:** one policy engine serves both gateways, each gateway refuses the
+  token of the other side, and a question is answered with the values the restorer read from
+  the entries the tokenizer wrote, each function under its own role (`acceptance/test_access.py`
+  and `acceptance/test_invocation.py`, record in `docs/evidence/environment-tests.json`).
 
 ## Alternatives considered
 

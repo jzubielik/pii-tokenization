@@ -1,0 +1,23 @@
+{
+  "time": "2026-12-13T07:58:11+00:00",
+  "target": "sandbox",
+  "counts": {
+    "passed": 3
+  },
+  "tests": [
+    {
+      "test": "acceptance/test_account_roles.py::test_account_roles_admit_exactly_the_identities_their_settings_name",
+      "outcome": "passed",
+      "pairs": 20,
+      "allowed": 4
+    },
+    {
+      "test": "acceptance/test_account_roles.py::test_no_identity_is_let_into_two_account_roles",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_account_roles.py::test_every_account_role_lets_in_an_identity_tried",
+      "outcome": "passed"
+    }
+  ]
+}

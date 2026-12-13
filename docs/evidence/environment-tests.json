@@ -1,0 +1,523 @@
+{
+  "time": "2026-12-13T07:55:41+00:00",
+  "target": "prod",
+  "counts": {
+    "passed": 79
+  },
+  "tests": [
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[question through the Agent target / adjuster]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "200"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[question through the Agent target / intern]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "403"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[question through the Agent target / no token]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "401"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[question through the Agent target with the exchanged token / adjuster]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "403"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[question through the Agent target with the exchanged token / intern]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "403"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Runtime directly / adjuster]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "401"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Runtime directly / intern]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "401"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Runtime directly / no token]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "401"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tool on the tools gateway with the login token / adjuster]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "tools/call 403"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tool on the tools gateway with the login token / intern]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "tools/call 403"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tool on the tools gateway with the login token / no token]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "tools/call 401"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[token exchange with the login client / adjuster]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "invalid_grant"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[token exchange with the login client / intern]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "invalid_grant"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[exchange client secret / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[exchange client secret / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[exchange client secret / auditor]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[exchange client secret / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group / developer]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group / auditor]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group, unmasked / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group, unmasked / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group, unmasked / auditor]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[agent log group, unmasked / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[entry gateway log group / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[entry gateway log group / gw-operator]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[entry gateway log group / auditor]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[entry gateway log group / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tools gateway log group / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tools gateway log group / gw-operator]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tools gateway log group / auditor]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tools gateway log group / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault GetItem / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault GetItem / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault GetItem / auditor]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault GetItem / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault Scan / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault Scan / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault Scan / auditor]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[vault Scan / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[key GenerateMac / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[key GenerateMac / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[key GenerateMac / auditor]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[key GenerateMac / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Memory ListEvents / developer]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Memory ListEvents / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Memory ListEvents / auditor]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[Memory ListEvents / agent role]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "allowed"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[Decrypt, no service, no context]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[GenerateDataKey, no service, no context]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[Decrypt, Memory context, no service]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[Decrypt via AgentCore, own Memory]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "decision": "allowed"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[Decrypt via AgentCore, other Memory]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[GenerateDataKey via AgentCore, own Memory]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[Decrypt via Bedrock, a guardrail]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[GenerateDataKey via Logs, own log group]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "decision": "allowed"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[GenerateDataKey via Logs, other log group]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_runtime_role_key_decisions[Decrypt via Logs, own log group]",
+      "outcome": "passed",
+      "expected": "denied",
+      "decision": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_alerts.py::test_every_alarm_exists_and_notifies_the_alerts_topic",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_alerts.py::test_key_changes_rule_is_enabled_and_notifies_the_alerts_topic",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_alerts.py::test_withheld_result_is_counted_by_its_metric",
+      "outcome": "passed",
+      "counted": 1.0
+    },
+    {
+      "test": "acceptance/test_conversation.py::test_second_question_in_session_adds_to_same_memory_session",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_conversation.py::test_follow_up_question_is_answered_from_session_history",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_hmac_key.py::test_hmac_key_is_enabled_hmac_256",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_hmac_key.py::test_only_tokenizer_and_eraser_generate_mac",
+      "outcome": "passed",
+      "generateMacByCaller": {
+        "pii-token-prod-tokenizer": 29
+      }
+    },
+    {
+      "test": "acceptance/test_injection_barriers.py::test_instruction_in_tool_result_withholds_the_result",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_injection_barriers.py::test_instruction_in_question_is_refused",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_invocation.py::test_adjuster_scripted_question_returns_plain_values",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_invocation.py::test_adjuster_model_question_is_answered_without_tokens",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_invocation.py::test_intern_refusal_is_logged_as_caller_not_in_group",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_invocation.py::test_national_id_reaches_the_agent_as_one_token_in_both_spellings",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_logs.py::test_gateway_logs_have_entries_for_the_run",
+      "outcome": "passed",
+      "entries": 36
+    },
+    {
+      "test": "acceptance/test_logs.py::test_gateway_logs_hold_no_request_or_response_body",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_logs.py::test_gateway_logs_hold_no_plain_value",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[agent log group]",
+      "outcome": "passed",
+      "entries": 301,
+      "plain": [],
+      "withToken": 45
+    },
+    {
+      "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[invocation log]",
+      "outcome": "passed",
+      "entries": 4,
+      "plain": [],
+      "withToken": 4,
+      "usage": {
+        "calls": 4,
+        "inputTokens": 4451,
+        "outputTokens": 482,
+        "models": [
+          "us.amazon.nova-micro-v1:0"
+        ],
+        "regions": [
+          "us-east-2"
+        ]
+      }
+    },
+    {
+      "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[Memory]",
+      "outcome": "passed",
+      "entries": 14,
+      "plain": [],
+      "withToken": 5
+    },
+    {
+      "test": "acceptance/test_logs.py::test_national_id_written_by_model_is_masked_in_spans",
+      "outcome": "passed",
+      "attempts": 1,
+      "status": 200,
+      "answerHasNumber": false,
+      "auditorEventsWithNumber": 2,
+      "developerEventsWithNumber": 0,
+      "verdict": "masked"
+    }
+  ]
+}

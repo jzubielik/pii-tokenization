@@ -1,6 +1,7 @@
 import os
 import pty
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -382,14 +383,22 @@ def test_exec_login_listens_in_the_container_and_prints_the_address(monkeypatch,
     assert argv[argv.index("--listen-host") + 1] == "0.0.0.0"  # noqa: S104 - compared, not bound
 
 
-def test_exec_under_a_terminal_keeps_hidden_input_out_of_the_log(monkeypatch, tmp_path, capfd):
+def test_exec_under_a_terminal_keeps_hidden_input_out_of_the_log(tmp_path):
     """The container's terminal is replaced by a pseudo-terminal of the test; the child asks
-    for a value as erase does (getpass)."""
-    text = _logged(monkeypatch, tmp_path)
+    for a value as erase does (getpass). execute runs in a process of its own, because it forks
+    and the process of the tests has a second thread (the jsii kernel of the infra tests)."""
+    asks = (
+        "import getpass, sys; v = getpass.getpass('value: '); "
+        "print('tty' if sys.stdin.isatty() else 'pipe', len(v)); sys.exit(4)"
+    )
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from ops import log, run\n"
+        f"log.LOG_DIR = Path({str(tmp_path)!r})\n"
+        f"sys.exit(run.execute('erase', [[sys.executable, '-c', {asks!r}]], [], False, [], None))\n"
+    )
     keyboard, terminal = pty.openpty()
-    saved = os.dup(0)
-    os.dup2(terminal, 0)
-    monkeypatch.setattr(sys, "stdin", os.fdopen(os.dup(0), closefd=True))
 
     def type_value():
         time.sleep(1)
@@ -398,31 +407,23 @@ def test_exec_under_a_terminal_keeps_hidden_input_out_of_the_log(monkeypatch, tm
     typist = threading.Thread(target=type_value)
     typist.start()
     try:
-        code = run.execute(
-            "erase",
-            [
-                [
-                    sys.executable,
-                    "-c",
-                    "import getpass, sys; v = getpass.getpass('value: '); "
-                    "print('tty' if sys.stdin.isatty() else 'pipe', len(v)); sys.exit(4)",
-                ]
-            ],
-            [],
-            False,
-            [],
-            None,
+        done = subprocess.run(  # noqa: S603 - the interpreter of the test with a fixed script
+            [sys.executable, "-c", script],
+            stdin=terminal,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "ENV": "dev"},
+            timeout=60,
+            check=False,
         )
     finally:
         typist.join()
-        os.dup2(saved, 0)
-        os.close(saved)
         os.close(terminal)
         os.close(keyboard)
-    captured = capfd.readouterr()
-    assert code == 4
-    assert "tty 12" in captured.out and "s3cret" not in captured.out
-    assert "value: " in text() and "tty 12" in text() and "s3cret" not in text()
+    text = next(tmp_path.iterdir()).read_text()
+    assert done.returncode == 4
+    assert "tty 12" in done.stdout and "s3cret" not in done.stdout
+    assert "value: " in text and "tty 12" in text and "s3cret" not in text
 
 
 # ---- Repository ----------------------------------------------------------------------------

@@ -66,7 +66,10 @@ actor and session.
   messages is logged and the agent answers without them (`bedrock-agentcore` 1.27.0,
   `session_manager.py`, `list_messages`).
 - The evaluation is unchanged: `make eval-agent` asks every sample in a session of its own.
-- Not yet run on an account (runbook, section 16).
+- Measured on an account: a second question is stored in the Memory session of the first, and
+  the model answers a further question from the earlier messages, with the two actions of the
+  Runtime role above (`acceptance/test_conversation.py`, record in
+  `docs/evidence/environment-tests.json`).
 
 ## Alternatives considered
 

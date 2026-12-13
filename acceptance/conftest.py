@@ -89,6 +89,18 @@ class Environment:
         return role_session(self.session, self.account, self.name, name, "acceptance-tests")
 
 
+@pytest.fixture
+def record_property(request: pytest.FixtureRequest) -> Callable[[str, object], None]:
+    """Replaces pytest's fixture of this name, which warns in every test that uses it when a
+    JUnit report in the xunit2 format is written; the properties reach the record and the report
+    alike."""
+
+    def append(name: str, value: object) -> None:
+        request.node.user_properties.append((name, value))
+
+    return append
+
+
 @pytest.fixture(scope="session")
 def environment() -> Environment:
     name = os.environ.get("ENV")
