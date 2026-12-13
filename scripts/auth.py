@@ -38,8 +38,11 @@ from typing import Any
 PORT = 8976
 REDIRECT_URI = f"http://localhost:{PORT}/callback"
 CACHE_ROOT = Path.home() / ".config" / "pii-tokenization"
-# Refresh when the access token has less than this many seconds left.
-MIN_VALIDITY = 60
+# Refresh when the access token has less than this many seconds left. The gateways refuse a
+# token that expires within the next minute (measured, docs/runbook.md section 17), at every
+# hop of a call, and a call may last 60 seconds (scripts/mcp_call.py): a token sent with less
+# than 120 seconds left can be refused before the call ends.
+MIN_VALIDITY = 180
 LOGIN_TIMEOUT = 300
 # Printed after a login, never the token itself.
 SHOWN_CLAIMS = ("aud", "client_id", "cognito:groups", "scope", "username")
