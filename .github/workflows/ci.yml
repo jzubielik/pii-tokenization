@@ -20,3 +20,5 @@ jobs:
           fetch-depth: 0
       - run: make image
       - run: make check
+      # The one check with network access: the advisory databases.
+      - run: make audit

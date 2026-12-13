@@ -1,0 +1,24 @@
+# Known vulnerabilities that make audit accepts: lock file, advisory, reason. An entry is
+# removed as soon as a release that fixes the advisory can be pinned; make audit fails on every
+# advisory not listed here.
+#
+# All entries concern checkov.txt. Those packages are installed only in checkov's own
+# environment of the tools image (Dockerfile) and are in no deployed package. make checkov runs
+# without network and without AWS credentials, with the repository mounted read-only, on the
+# templates this repository synthesizes (ops/plan.py).
+
+# asteval: an expression given to its interpreter can escape it. Fixed in 1.0.9; checkov pins
+# asteval==1.0.6, in its newest release 3.4.15 too.
+checkov.txt PYSEC-2026-3807
+checkov.txt GHSA-9w56-46f6-3qhx
+
+# ecdsa: timing attack on signing with a private key. No release fixes it. The check holds no
+# key and has no network.
+checkov.txt PYSEC-2026-1325
+
+# orjson: memory errors and a key mix-up on input an attacker controls. No release fixes them
+# (3.13.0 is the newest). The input here is the repository's own templates.
+checkov.txt PYSEC-2026-4403
+checkov.txt PYSEC-2026-4404
+checkov.txt PYSEC-2026-4405
+checkov.txt PYSEC-2026-4406

@@ -16,6 +16,20 @@ ignore = ["S101"]
 # and a SafeLoader subclass that reads CloudFormation tags.
 "tests/*" = ["S105", "S311", "S506"]
 
+# Measured by make test; the data file is outside the repository, which the checks mount
+# read-only.
+[tool.coverage.run]
+source = ["piitoken", "lambdas", "agent", "infra", "scripts", "ops"]
+branch = true
+data_file = "/tmp/coverage"
+
+[tool.coverage.report]
+# The total measured when the threshold was set; make test fails below it. The scripts that
+# call AWS are exercised on an account (make test-env), which this figure does not count.
+fail_under = 68
+skip_covered = true
+show_missing = true
+
 [tool.mypy]
 strict = true
 python_version = "3.13"

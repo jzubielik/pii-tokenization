@@ -241,6 +241,15 @@ LAMBDA_PACKAGE_SCRIPT = (
     "test $size -lt 250"
 )
 
+# The files make lock writes for pip.
+LOCKED = (
+    "requirements-dev.txt",
+    "agent/requirements.txt",
+    "lambdas/requirements.txt",
+    "checkov.txt",
+    "evals.txt",
+)
+
 # The checks: no network, no AWS credentials, the repository read-only.
 CHECKOV = "checkov --compact --skip-download --framework cloudformation"
 LOCAL = {
@@ -259,7 +268,30 @@ LOCAL = {
     "lint": (True, (), [["sh", "-c", "ruff check . && ruff format --check ."]]),
     # mypy in strict mode on every package but the tests (pyproject.toml).
     "types": (True, (), [["mypy", "--cache-dir", "/tmp/mypy"]]),  # noqa: S108 - in the container
-    "test": (True, (), [["pytest", "-p", "no:cacheprovider", "-q"]]),
+    # With the branch coverage of the packages named in pyproject.toml.
+    "test": (True, (), [["pytest", "-p", "no:cacheprovider", "-q", "--cov"]]),
+    # Known vulnerabilities of every pinned dependency, from the advisory databases: the one
+    # check that needs the network, so it is not part of make check.
+    "audit": (
+        False,
+        (),
+        [
+            # One run per file: the files pin different versions of one package. The accepted
+            # advisories of a file, each with its reason, are in audit-exceptions.txt.
+            *(
+                [
+                    "sh",
+                    "-c",
+                    "pip-audit --disable-pip --require-hashes --progress-spinner off "
+                    f"--cache-dir {CONTAINER_HOME}/pip-audit "
+                    f'$(awk \'$1 == "{file}" {{ print "--ignore-vuln", $2 }}\' '
+                    f"audit-exceptions.txt) -r {file}",
+                ]
+                for file in LOCKED
+            ),
+            ["npm", "audit", "--prefix", "cdk-cli", "--package-lock-only", "--no-update-notifier"],
+        ],
+    ),
     # The tests of the evaluation tasks, outside testpaths: they need the evals environment.
     "test-evals": (
         True,

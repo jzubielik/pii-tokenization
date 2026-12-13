@@ -16,6 +16,7 @@ from these intended differences:
 - login and refresh-login, which ran on the host, run in a container;
 - checkov lists every check, not only the failed ones (no ``--quiet``), and runs once per
   directory: given both in one run, it reported on cdk.out only;
+- test measures coverage (``--cov``);
 - the probes mount docs/evidence for their evidence, in place of results/;
 - with make's terminal every target gets one, not only those that read standard input.
 """
@@ -452,6 +453,8 @@ def test_plan_runs_the_makefiles_container(name):
             )
             for a in recorded
         ]
+    if target == "test":
+        recorded = [*recorded, "--cov"]
     if target.startswith("probe-"):
         recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
     at = recorded.index(IMAGE)
