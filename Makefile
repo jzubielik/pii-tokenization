@@ -41,7 +41,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	$(if $(strip $(2)),mkdir -p $(2) && )$(if $(strip $(3)),mkdir -m 700 -p $(3) && )\
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
-.PHONY: image lock check secrets lint types test test-evals audit outdated eval-detector eval-agent measure-latency flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
+.PHONY: image lock check secrets lint types test test-evals audit outdated eval-detector eval-agent measure-latency measure-token-arguments flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
 	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
@@ -362,6 +362,13 @@ eval-agent:
 # the gateways' metrics, written to docs/evidence/latency.json (scripts/measure_latency.py).
 measure-latency:
 	$(call ops,measure-latency,docs/evidence)
+
+# The form of the token the model passes to a tool argument, under the system prompt and under
+# a control without its sentences on a token's kind: 24 questions, three runs of each, locally
+# with the probe role; written to docs/evidence/token-arguments.json
+# (scripts/measure_token_arguments.py).
+measure-token-arguments:
+	$(call ops,measure-token-arguments,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
 # client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).

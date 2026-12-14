@@ -61,6 +61,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "eval-detector",
     "eval-agent",
     "measure-latency",
+    "measure-token-arguments",
     "observability",
     "whoami",
     "model-route",
@@ -512,6 +513,9 @@ AWS = {
         writable=("docs/evidence",),
         tokens=True,
         refresh=("adjuster",),
+    ),
+    "measure-token-arguments": Aws(
+        "env", tuple(_eval_module("measure_token_arguments")), writable=("docs/evidence",)
     ),
     "measure-latency": Aws(
         "env",

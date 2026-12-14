@@ -143,6 +143,12 @@ def test_refresh_login_needs_a_user():
         _plan("refresh-login", {"ENV": "dev"})
 
 
+def test_measure_token_arguments_runs_in_the_evals_environment_and_writes_evidence():
+    argv = _plan("measure-token-arguments", {"ENV": "dev"})
+    assert argv[-3:] == ["/opt/evals/bin/python", "-m", "scripts.measure_token_arguments"]
+    assert "/repo/docs/evidence:/work/docs/evidence" in argv
+
+
 def test_eval_agent_passes_pilot_only_from_the_command_line_and_as_a_positive_number():
     assert not any(a.startswith("PILOT=") for a in _plan("eval-agent", {"ENV": "dev"}))
     assert "PILOT=20" in _plan("eval-agent", {"ENV": "dev", "PILOT": "20"})
