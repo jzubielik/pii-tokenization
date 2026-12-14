@@ -544,6 +544,22 @@ AWS = {
 TARGETS = frozenset(LOCAL) | frozenset(AWS)
 
 
+def _require_separate_principals(s: Settings, names: list[str]) -> None:
+    """One pattern in the lists of two account roles gives one identity both duties. Compared
+    as text: two different patterns that match the same identity are found by make
+    test-account."""
+    owner: dict[str, str] = {}
+    for name in names:
+        for pattern in {p.strip() for p in s[name].split(",") if p.strip()}:
+            if pattern in owner:
+                raise ConfigError(
+                    f"{owner[pattern]} and {name} in [account.{s.account}] of local.toml both "
+                    f"name {pattern}: on an account in the prod release stage each account "
+                    "role has its own principals"
+                )
+            owner[pattern] = name
+
+
 def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) -> None:
     """The checks of the target beyond its scope's, in the Makefile's order."""
     user = request.get("USER")
@@ -562,6 +578,8 @@ def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) 
                 f"BOOTSTRAP_RELEASE_STAGE in [account.{s.account}] of local.toml must be test "
                 "or prod"
             )
+        if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":
+            _require_separate_principals(s, names)
     elif target == "login" and not user:
         raise ConfigError(
             f"USER is required for 'login', e.g. make login ENV={s.env} USER=adjuster"

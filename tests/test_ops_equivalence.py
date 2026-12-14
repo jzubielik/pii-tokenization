@@ -529,6 +529,21 @@ def test_errors_are_the_makefiles(name):
     assert str(raised.value) == new
 
 
+def test_one_principal_for_two_account_roles_is_refused_in_the_prod_release_stage():
+    shared = "arn:aws:iam::222222222222:role/b"
+    with pytest.raises(ConfigError) as raised:
+        _plan("bootstrap", {"ACCOUNT": "prodacct", "RESTORE_PRINCIPALS": f" {shared} "})
+    assert str(raised.value) == (
+        "BACKUP_ADMIN_PRINCIPALS and RESTORE_PRINCIPALS in [account.prodacct] of local.toml "
+        f"both name {shared}: on an account in the prod release stage each account role has "
+        "its own principals"
+    )
+
+
+def test_one_principal_for_two_account_roles_is_accepted_in_the_test_release_stage():
+    assert _plan("bootstrap", {**SANDBOX, "PIPELINE_PRINCIPALS": KEYS})
+
+
 def test_every_target_gets_the_terminal_when_make_has_one():
     tty = Host("/repo", "/home/op", "1000", "1000", IMAGE, tty=True)
     for target, cli in (
