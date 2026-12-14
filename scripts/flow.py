@@ -25,7 +25,7 @@ from lambdas import interceptor, tools
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Finding, Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
-from scripts.caller import headers
+from scripts.caller import SUBJECT, headers
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
@@ -81,7 +81,7 @@ class LocalGateway:
             "gatewayRequest": {
                 "path": "/Agent/invocations",
                 "httpMethod": "POST",
-                "headers": headers([REQUIRED_GROUP]),
+                "headers": headers([REQUIRED_GROUP], SUBJECT),
                 "body": _encode({"prompt": prompt}),
             }
         }
@@ -117,7 +117,7 @@ class LocalGateway:
             "gatewayRequest": {
                 "path": "/mcp",
                 "httpMethod": "POST",
-                "headers": headers([REQUIRED_GROUP]),
+                "headers": headers([REQUIRED_GROUP], SUBJECT),
                 "body": body,
             }
         }

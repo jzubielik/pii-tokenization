@@ -23,6 +23,8 @@ from piitoken.tokenizer import Finding, PromptAttack, Tokenizer
 from piitoken.vault import MemoryStore, Vault, local_mac
 from scripts.caller import headers
 
+SUB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
 
 def make_handler(tokenizer: Tokenizer):
     handlers = {s: make_interceptor(tokenizer, REQUIRED_GROUP, s) for s in (TOKENIZE, RESTORE)}
@@ -100,7 +102,7 @@ def request_event(request_body, request_headers=None):
             "gatewayRequest": {
                 "path": "/mcp",
                 "httpMethod": "POST",
-                "headers": headers([REQUIRED_GROUP])
+                "headers": headers([REQUIRED_GROUP], SUB)
                 if request_headers is None
                 else request_headers,
                 "body": request_body,
@@ -157,6 +159,32 @@ def test_a_tool_call_from_outside_the_group_restores_nothing(handler, vault, req
     response = out["mcp"]["transformedGatewayResponse"]
     assert response["body"]["result"]["content"][0]["text"] == FORBIDDEN
     assert "12345678903" not in json.dumps(out)
+
+
+@pytest.mark.parametrize("sub", [None, "Jane Doe"])
+def test_a_tool_call_from_a_caller_without_a_subject_restores_nothing(handler, vault, caplog, sub):
+    """A restore is recorded with the user it was made for: without one there is none."""
+    token = vault.tokenize("NATIONAL_ID", "12345678903")
+    body = call_body(2, "Policies___find_by_national_id", {"nationalId": token})
+    with caplog.at_level(logging.INFO):
+        out = handler(request_event(body, headers([REQUIRED_GROUP], sub)), CONTEXT)
+    response = out["mcp"]["transformedGatewayResponse"]
+    assert response["body"]["result"]["content"][0]["text"] == FORBIDDEN
+    assert "12345678903" not in json.dumps(out) + caplog.text
+    logged = json.loads(caplog.records[0].getMessage())
+    assert (logged["direction"], logged["error"]) == ("tool-request", "CallerUnknown")
+
+
+def test_a_token_the_vault_does_not_hold_is_not_recorded_as_restored(handler, caplog):
+    unknown = "NATIONAL_ID_00000000-00000000-00000000"
+    body = call_body(8, "Policies___find_by_national_id", {"nationalId": unknown})
+    with caplog.at_level(logging.INFO):
+        out = handler(request_event(body, headers([REQUIRED_GROUP], SUB)), CONTEXT)
+    assert out["mcp"]["transformedGatewayRequest"]["body"]["params"]["arguments"] == {
+        "nationalId": unknown
+    }
+    logged = json.loads(caplog.records[0].getMessage())
+    assert logged["replacements"] == 0 and "tokens" not in logged
 
 
 def test_tools_list_passes_unchanged(handler, guardrail):
@@ -620,9 +648,6 @@ def test_structured_content_that_is_no_object_withholds_the_result(vault, guardr
         tokenizer.tokenize_tool_result(answer, set())
 
 
-SUB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-
-
 def tool_result_record(handler, caplog, name: str, data: dict, sub=SUB) -> tuple[dict, dict]:
     """The result the agent receives for this data of a tool, and the record logged for it."""
     event = response_event(call_body(1, name, {}), text_result(json.dumps(data)))
@@ -769,6 +794,27 @@ def test_a_token_with_other_text_in_an_argument_refuses_the_call(handler, vault,
     assert through_both_phases(
         handler, "Policies___find_by_national_id", {"nationalId": f"PESEL {national_id}"}
     ) == {"error": "invalid_arguments", "token_with_other_text": ["nationalId"]}
+
+
+def escaped(token: str) -> str:
+    """The token as JSON text writes it when the underscore is an escape."""
+    return token.replace("_", "\\u005f")
+
+
+def test_a_token_a_json_parser_would_reveal_is_text_and_is_not_restored(handler, vault):
+    """A text is no token because a JSON parser would make one of it: the argument reaches the
+    tool as it was written."""
+    name = vault.tokenize("NAME", "Jane Doe")
+    national_id = vault.tokenize("NATIONAL_ID", "12345678903")
+    for tool, field, argument in (
+        ("Claims___get_claim", "claimId", f'["{escaped(name)}"]'),
+        ("Claims___get_claim", "claimId", f'{{"id": "{escaped(name)}"}}'),
+        ("Policies___find_by_national_id", "nationalId", f'["{escaped(national_id)}"]'),
+        ("Policies___find_by_national_id", "nationalId", json.dumps([f'["{escaped(name)}"]'])),
+    ):
+        body = call_body(8, tool, {field: argument})
+        out = handler(request_event(body), CONTEXT)["mcp"]["transformedGatewayRequest"]["body"]
+        assert out["params"]["arguments"] == {field: argument}
 
 
 def test_a_refused_call_restores_nothing_and_logs_no_value(handler, vault, caplog):

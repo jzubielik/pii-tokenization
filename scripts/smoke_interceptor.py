@@ -28,7 +28,7 @@ from infra.config import REQUIRED_GROUP
 from infra.naming import Names, validate_env
 from lambdas.interceptor import RESTORE, TOKENIZE, served_by
 from piitoken.vault import TOKEN
-from scripts.caller import headers
+from scripts.caller import SUBJECT, headers
 
 CLAIM = {
     "claimId": "CLM-1001",
@@ -62,7 +62,7 @@ def mcp_event(body: dict[str, Any], result: dict[str, Any] | None = None) -> dic
         "gatewayRequest": {
             "path": "/mcp",
             "httpMethod": "POST",
-            "headers": headers([REQUIRED_GROUP]),
+            "headers": headers([REQUIRED_GROUP], SUBJECT),
             "body": body,
         },
     }

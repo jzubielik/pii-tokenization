@@ -296,9 +296,10 @@ class GatewayStack(Stack):
                         pass_request_headers=True
                     ),
                 ),
-                # A response checks no group: the request it answers was checked. Its function
-                # names the caller in its record, of the tokens restored in an answer or of the
-                # records and tokens of a tool result, so it reads the headers too.
+                # The function reads the headers too. Before it restores the tokens of an
+                # answer it refuses a caller outside the group or without a subject, and its
+                # record names the caller: of the tokens restored in an answer, or of the
+                # records and tokens of a tool result.
                 G.GatewayInterceptorConfigurationProperty(
                     interception_points=["RESPONSE"],
                     interceptor=interceptor(response),

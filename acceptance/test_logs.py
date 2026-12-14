@@ -53,9 +53,9 @@ def test_restorer_records_who_received_the_values_of_which_tokens(
     calls = [r for r in restorer_records(start, direction="tool-request") if r.get("tokens")]
     record_property("answersWithCaller", len(answers))
     record_property("callsWithTokens", len(calls))
-    record_property("callsWithCaller", sum("caller" in r for r in calls))
+    record_property("callsWithCaller", sum(r.get("caller") == adjuster_subject for r in calls))
     assert any(r.get("tokens") for r in answers)
-    assert calls and all("caller" in r for r in calls)
+    assert calls and all(r.get("caller") == adjuster_subject for r in calls)
 
 
 def test_tokenizer_records_who_received_which_record_under_which_tokens(

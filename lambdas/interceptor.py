@@ -169,7 +169,8 @@ _SUBJECT = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
 def caller_id(request: dict[str, Any]) -> str | None:
     """The subject of the caller's token, for the record of who had which tokens restored;
-    None without a readable token or with a subject that is no UUID."""
+    None without a readable token or with a subject that is no UUID. Nothing is restored for
+    a caller without one: the record of the restore would name nobody."""
     sub = _claims(request).get("sub")
     return sub if isinstance(sub, str) and _SUBJECT.fullmatch(sub) else None
 
@@ -186,7 +187,7 @@ def _agent_event(
         if required_group not in caller_groups(http["gatewayRequest"]):
             return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerNotInGroup")
         return _agent_request(tokenizer, http["gatewayRequest"].get("body"), request_id, modes)
-    return _agent_response(tokenizer, response, request_id, caller_id(http["gatewayRequest"]))
+    return _agent_response(tokenizer, response, request_id, http["gatewayRequest"], required_group)
 
 
 def _agent_request(
@@ -218,7 +219,11 @@ def _agent_request(
 
 
 def _agent_response(
-    tokenizer: Tokenizer, response: dict[str, Any], request_id: str | None, caller: str | None
+    tokenizer: Tokenizer,
+    response: dict[str, Any],
+    request_id: str | None,
+    request: dict[str, Any],
+    required_group: str,
 ) -> dict[str, Any]:
     unchanged = {"interceptorOutputVersion": OUTPUT_VERSION, "http": {}}
     if response.get("statusCode") != 200 or response.get("body") is None:
@@ -229,10 +234,16 @@ def _agent_response(
         return unchanged
     if not isinstance(answer, dict) or not isinstance(answer.get("answer"), str):
         return unchanged
+    # The same conditions as for a tool call: the answer is where values are restored for the
+    # caller, so it does not rely on the request having been refused earlier.
+    if required_group not in caller_groups(request):
+        return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerNotInGroup")
+    caller = caller_id(request)
+    if caller is None:
+        return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerUnknown")
     try:
         shown, removed = without_links(answer["answer"])
-        tokens = _TOKEN.findall(shown)
-        answer["answer"] = tokenizer.vault.detokenize(shown)
+        answer["answer"], tokens = tokenizer.vault.restored(shown)
     except Exception as exc:
         return _agent_reply(request_id, 502, {"error": "answer unavailable"}, type(exc).__name__)
     # The agent has no task that needs a link: one in an answer is a model that followed an
@@ -326,11 +337,19 @@ def _tool_event(
             "transformedGatewayResponse",
             {"statusCode": 200, "body": _tool_error(body.get("id"), FORBIDDEN)},
         )
+    caller = caller_id(mcp["gatewayRequest"])
+    if caller is None:
+        _log(request_id, "tool-request", 0, error="CallerUnknown")
+        return _output(
+            "mcp",
+            "transformedGatewayResponse",
+            {"statusCode": 200, "body": _tool_error(body.get("id"), FORBIDDEN)},
+        )
     params = body.get("params")
     params = params if isinstance(params, dict) else {}
     tool = logged_tool(params.get("name"))
     try:
-        arguments, count = tokenizer.detokenize_arguments(
+        arguments, tokens = tokenizer.detokenize_arguments(
             params.get("arguments", {}), argument_fields(params.get("name"))
         )
     except ArgumentsRefused as refused:
@@ -351,8 +370,7 @@ def _tool_event(
             "transformedGatewayResponse",
             {"statusCode": 200, "body": _tool_error(body.get("id"), REJECTED)},
         )
-    _log(request_id, "tool-request", count, tool=tool, caller=caller_id(mcp["gatewayRequest"]),
-         tokens=_TOKEN.findall(json.dumps(params.get("arguments", {}))))  # fmt: skip
+    _log(request_id, "tool-request", len(tokens), tool=tool, caller=caller, tokens=tokens)
     new_body = {**body, "params": {**params, "arguments": arguments}}
     return _output("mcp", "transformedGatewayRequest", {"body": new_body})
 

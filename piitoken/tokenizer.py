@@ -233,12 +233,11 @@ class Tokenizer:
         text += source[done:]
         return self.identifiers.replace(text, substitute), call.replacements
 
-    def detokenize(self, node: Any) -> tuple[Any, int]:
-        count = [0]
-        return self._walk(node, lambda text: self._detokenize_text(text, count)), count[0]
-
-    def detokenize_arguments(self, arguments: Any, fields: set[str]) -> tuple[dict[str, Any], int]:
-        """The arguments of a tool call with tokens restored to values. fields are the names in
+    def detokenize_arguments(
+        self, arguments: Any, fields: set[str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        """The arguments of a tool call with tokens restored to values, and the tokens that
+        were restored: a token the vault does not hold stays as is. fields are the names in
         the tool's input schema: an argument outside them refuses the call, because the gateway
         passes on fields its schema does not name. A token is restored only in an argument
         configured to accept its kind (identifiers.json argumentKinds), and refuses the call
@@ -246,7 +245,10 @@ class Tokenizer:
         model put it in. An argument with a token holds that token and nothing else but
         surrounding whitespace, which is dropped: a model writes a space before a token
         (measured), and a tool that compares the value exactly would not find it. A token
-        with other text refuses the call, so no value is restored into a longer text."""
+        with other text refuses the call, so no value is restored into a longer text. What
+        is restored is what was checked: a text that is one token. A text is not parsed as
+        JSON, which would make tokens of texts the check did not see as tokens (an escaped
+        underscore)."""
         if not isinstance(arguments, dict):
             raise ArgumentsRefused({"error": "invalid_arguments", "allowed": sorted(fields)})
         found: list[tuple[str, str]] = []
@@ -266,7 +268,19 @@ class Tokenizer:
                 "error": "invalid_arguments",
                 "token_with_other_text": sorted(mixed),
             })  # fmt: skip
-        return self.detokenize(arguments)
+        tokens: list[str] = []
+        return self._restored(arguments, tokens), tokens
+
+    def _restored(self, node: Any, tokens: list[str]) -> Any:
+        if isinstance(node, dict):
+            return {key: self._restored(value, tokens) for key, value in node.items()}
+        if isinstance(node, list):
+            return [self._restored(value, tokens) for value in node]
+        if isinstance(node, str) and TOKEN.fullmatch(node):
+            value, replaced = self.vault.restored(node)
+            tokens += replaced
+            return value
+        return node
 
     def _argument_tokens(
         self,
@@ -398,22 +412,6 @@ class Tokenizer:
             self.identifiers.guardrail_types,
             self.identifiers.place_prefixes,
         )
-
-    def _detokenize_text(self, text: str, count: list[int]) -> str:
-        count[0] += len(TOKEN.findall(text))
-        return self.vault.detokenize(text)
-
-    def _walk(self, node: Any, on_text: Callable[[str], str]) -> Any:
-        if isinstance(node, dict):
-            return {k: self._walk(v, on_text) for k, v in node.items()}
-        if isinstance(node, list):
-            return [self._walk(v, on_text) for v in node]
-        if isinstance(node, str):
-            parsed = _parse_json(node)
-            if parsed is not None:
-                return json.dumps(self._walk(parsed, on_text), ensure_ascii=False)
-            return on_text(node)
-        return node
 
 
 def _with_prefix(text: str, start: int, floor: int, prefixes: list[str]) -> int:

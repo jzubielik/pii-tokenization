@@ -40,9 +40,11 @@ refuses an event meant for the other one. MCP events other than `tools/call` (`t
 the key, the vault or the guardrail. The entry gateway sends such events as well: when a Policy
 is created for the Agent target, the service lists that target's tools live through the
 gateway, and the listing passes through both interception points (measured on 2026-12-11; a
-refusal there makes the Policy, and with it the Agent stack, fail). Only the `REQUEST` configuration receives the request
-headers: the group check (`CallerNotInGroup`) is made on a request, and a response answers a
-request that was already checked.
+refusal there makes the Policy, and with it the Agent stack, fail). Both configurations receive the request
+headers. The group check (`CallerNotInGroup`) is made on a request, and again on the answer of
+the Agent target before its tokens are restored: the restore does not rely on the refusal of
+the request. The restorer restores nothing for a caller whose token has no `sub` claim in the
+form of a UUID (`CallerUnknown`), because the record of a restore names that caller.
 
 The roles divide the vault by its keys (ADR 0001: index entries `mac:<MAC>`, token entries
 `<KIND>_<random>`), with the `dynamodb:LeadingKeys` condition, `ForAllValues` and a `Null` check

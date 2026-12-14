@@ -327,8 +327,14 @@ class Vault:
     def detokenize(self, text: str) -> str:
         """Replace tokens with their values; a token absent from the store, or expired, stays
         as is."""
-        tokens = set(TOKEN.findall(text))
-        if not tokens:
-            return text
-        values = self.store.get_many(tokens, int(self._now()))
-        return TOKEN.sub(lambda m: values.get(m.group(), m.group()), text)
+        return self.restored(text)[0]
+
+    def restored(self, text: str) -> tuple[str, list[str]]:
+        """The text of detokenize and the tokens replaced in it, one for each replacement: a
+        token that stayed as is was not restored and is not among them."""
+        found = TOKEN.findall(text)
+        if not found:
+            return text, []
+        values = self.store.get_many(set(found), int(self._now()))
+        replaced = [token for token in found if token in values]
+        return TOKEN.sub(lambda m: values.get(m.group(), m.group()), text), replaced

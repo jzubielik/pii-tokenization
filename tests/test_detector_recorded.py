@@ -92,5 +92,5 @@ def test_every_recorded_finding_leaves_the_question_and_returns_in_the_answer(te
     for found in run["detected"]:
         assert found["match"] not in tokenized
     assert (replaced > 0) == bool(run["detected"])
-    restored, _ = subject.detokenize(tokenized)
+    restored = subject.vault.detokenize(tokenized)
     assert restored == expected_answer(text, run)

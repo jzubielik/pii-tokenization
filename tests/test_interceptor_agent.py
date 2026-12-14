@@ -25,6 +25,7 @@ def make_handler(tokenizer: Tokenizer):
 
 QUESTION = "Does the person with ID 12345678903 hold a policy, and is claim CLM-1001 theirs?"
 CONTEXT = SimpleNamespace(aws_request_id="req-1")
+SUB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 
 
 def encode(document) -> str:
@@ -43,7 +44,7 @@ def request_event(body: str | None, request_headers: dict | None = None) -> dict
             "gatewayRequest": {
                 "path": "/Agent/invocations",
                 "httpMethod": "POST",
-                "headers": headers([REQUIRED_GROUP])
+                "headers": headers([REQUIRED_GROUP], SUB)
                 if request_headers is None
                 else request_headers,
                 "body": body,
@@ -358,9 +359,6 @@ def test_the_tokens_outside_links_are_restored(handler, vault, caplog):
     assert (logged["outcome"], logged["replacements"]) == ("links_removed", 2)
 
 
-SUB = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-
-
 def answer_record(handler, caplog, text: str, request_headers: dict | None) -> dict:
     event = response_event(200, encode({"answer": text}))
     if request_headers is None:
@@ -382,10 +380,48 @@ def test_a_restored_answer_is_logged_with_its_caller_and_its_tokens(handler, vau
     assert "Jane Doe" not in caplog.text and "Springfield" not in caplog.text
 
 
-def test_an_answer_without_the_request_headers_is_logged_without_a_caller(handler, vault, caplog):
+def refused_answer(handler, vault, caplog, request_headers: dict | None) -> dict:
+    """The record of an answer with a token that the restorer does not restore."""
     token = vault.tokenize("NAME", "Jane Doe")
-    logged = answer_record(handler, caplog, f"It is {token}.", None)
-    assert "caller" not in logged and logged["tokens"] == [token]
+    event = response_event(200, encode({"answer": f"It is {token}."}))
+    if request_headers is None:
+        del event["http"]["gatewayRequest"]["headers"]
+    else:
+        event["http"]["gatewayRequest"]["headers"] = request_headers
+    read = vault.store.get_many
+    vault.store.get_many = lambda *a: pytest.fail("the vault was read")
+    try:
+        with caplog.at_level(logging.INFO):
+            status, body = reply(handler(event, CONTEXT))
+    finally:
+        vault.store.get_many = read
+    assert (status, body) == (403, {"error": "forbidden"})
+    assert "Jane Doe" not in caplog.text
+    return json.loads(caplog.records[0].getMessage())
+
+
+@pytest.mark.parametrize("request_headers", [None, headers([], SUB), headers(["interns"], SUB)])
+def test_an_answer_for_a_caller_outside_the_group_restores_nothing(
+    handler, vault, caplog, request_headers
+):
+    logged = refused_answer(handler, vault, caplog, request_headers)
+    assert (logged["direction"], logged["error"]) == ("agent-reply", "CallerNotInGroup")
+
+
+@pytest.mark.parametrize("sub", [None, "Jane Doe", 7])
+def test_an_answer_for_a_caller_without_a_subject_restores_nothing(handler, vault, caplog, sub):
+    """A restore is recorded with the user it was made for: without one there is none."""
+    logged = refused_answer(handler, vault, caplog, headers([REQUIRED_GROUP], sub))
+    assert (logged["direction"], logged["error"]) == ("agent-reply", "CallerUnknown")
+
+
+def test_only_the_tokens_the_vault_restored_are_recorded_as_restored(handler, vault, caplog):
+    name = vault.tokenize("NAME", "Jane Doe")
+    unknown = "NAME_00000000-00000000-00000000"
+    logged = answer_record(
+        handler, caplog, f"{name}, {name} and {unknown}.", headers([REQUIRED_GROUP], SUB)
+    )
+    assert (logged["tokens"], logged["replacements"]) == ([name], 2)
 
 
 @pytest.mark.parametrize("sub", ["Jane Doe", "", 7, None, SUB + "x", SUB.upper()])
