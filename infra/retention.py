@@ -1,4 +1,4 @@
-"""How long an environment keeps data. Each period is a setting of the environment in local.mk
+"""How long an environment keeps data. Each period is a setting of the environment in local.toml
 (MEMORY_EXPIRY_DAYS_<env> and the others below), passed by make deploy as CDK context; the
 defaults are the demo's values, not a recommendation for production.
 
@@ -58,7 +58,7 @@ class Retention:
 
 
 DEFAULTS = Retention()
-# The context key and the local.mk setting of each period.
+# The context key and the local.toml setting of each period.
 CONTEXT = {
     "memory_expiry_days": "memoryExpiryDays",
     "log_retention_days": "logRetentionDays",
@@ -91,7 +91,7 @@ def from_context(get: Any) -> Retention:
 
 
 def from_environ(environ: Any) -> Retention:
-    """The periods set for the environment in local.mk, for the scripts that act outside CDK."""
+    """The periods set for the environment in local.toml, for the scripts that act outside CDK."""
     setting = {CONTEXT[name]: SETTINGS[name] for name in CONTEXT}
     return from_context(lambda key: environ.get(setting[key]))
 

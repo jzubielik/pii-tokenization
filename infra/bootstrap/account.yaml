@@ -20,7 +20,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 #   The key administrator holds the data keys and the backup administrator the backup key, so
 #   neither alone can make both the table and its backups unreadable.
 # Each role a person assumes trusts its own list of principals (parameters KeyAdminPrincipals,
-# PipelinePrincipals, BackupAdminPrincipals, RestorePrincipals; local.mk): the duties are
+# PipelinePrincipals, BackupAdminPrincipals, RestorePrincipals; local.toml): the duties are
 # separate settings of the account, and one principal holds two only where both lists name it.
 # Ids of AgentCore resources are <name>-<10 characters>. Region parts are wildcards: a managed
 # policy is account-wide (IAM is global). Names: infra/naming.py.

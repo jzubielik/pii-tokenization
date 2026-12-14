@@ -43,8 +43,8 @@ actor and session.
   tokenized before it reached the agent: the question by the tokenizer at the entry gateway,
   each tool result by the tokenizer at the tools gateway. The answer is stored as the model
   wrote it, before the restorer, so a restored value never enters Memory. The same value has
-  the same token in every turn (ADR 0001), so the model can relate a new question to an earlier
-  tool result.
+  the same token in every turn until the token is reissued (ADR 0001, ADR 0004), so the model
+  can relate a new question to an earlier tool result.
 - **Memory holds more than before**: tool calls, tool results and the model's reasoning text,
   where it held the question and the answer. All of it is what the model saw. A value the
   detector missed in a tool result is stored there as the model received it, as it was already

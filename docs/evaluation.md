@@ -1,8 +1,9 @@
 # Evaluation of the detector and of the agent
 
-**Status:** method fixed on 2026-12-11, before any measurement; version 6 (section 10). The
-rules, datasets, thresholds and gates below are not changed after results are seen; a change is a
-new version of this document with its reason, and the measurement is repeated.
+**Status:** version 7 (section 10). The method was fixed on 2026-12-11, before any measurement,
+and has been changed six times since, each time after a result was seen; section 10 gives every
+change with its reason. After a change the measurement is repeated on the same datasets, which
+section 9 states as a limitation.
 
 ## 1. Purpose
 
@@ -208,6 +209,9 @@ scenario's tool result is longer than a utility question's.
 - **Correlated samples.** Values in one text and questions from one template are not independent;
   the intervals are narrower than the data justify.
 - **Languages.** English and Polish only.
+- **No held-out set for changes of the system.** The tokenizer's rules, the expected facts and
+  the system prompt were changed after results and measured again on the same test sets
+  (versions 2, 3, 5 and 7).
 
 ## 10. Versions
 

@@ -19,7 +19,7 @@ setting of an environment table as `<SETTING>_<env>`: `ADMIN_PROFILE_<account>` 
 | Pull request environment | An environment named `pr-<n>`, created for a pull request and removed with it. Its data is deleted together with its stacks. |
 | Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE_<account>`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
 | Retained data | The data keys, vault table, user pool with its group, and Memory of an environment that is not a pull request environment. These resources are kept when their stacks are deleted (DeletionPolicy `Retain`). |
-| Detector | The checks of Amazon Bedrock Guardrails that the tokenizer calls with `InvokeGuardrailChecks` for every question and free-text field: personal data of the types in `guardrailTypes`, and prompt attacks ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). Distinct from the agent's guardrail, which masks personal data in the agent's model calls. |
+| Detector | The checks of Amazon Bedrock Guardrails that the tokenizer calls with `InvokeGuardrailChecks` for every question and free-text field: personal data of the types in `guardrailTypes`, and prompt attacks ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). |
 | Pipeline | The role `pii-token-pipeline-sso`, assumed by an operator, with the managed policy `PiiTokenPipeline`. The account preparation creates no role for GitHub OIDC; a CI role is to carry the same policy. |
 
 ## 2. Roles and responsibilities
@@ -392,22 +392,23 @@ the previous version automatically.
 
 **Purpose:** create the test users and confirm the authorization rules end to end.
 
-**Prerequisites:** section 6 completed.
+**Prerequisites:** section 6 completed. Step 4 requires an environment deployed with
+`SCRIPTED_MODEL_<env> = 1` (section 3.2); in an environment without it the step is skipped.
 
 | Step | Command | Executed by | Expected result |
 | --- | --- | --- | --- |
 | 1 | `make users ENV=<env>` | account administrator | Users `adjuster` and `intern` created; their passwords written to `state/users/<env>.txt` (mode 0600), whose path is the only output. |
 | 2 | `make login ENV=<env> USER=adjuster` | account administrator | Login address printed; after the login in the browser (PKCE), token stored. |
 | 3 | `make login ENV=<env> USER=intern` | account administrator | Login address printed and opened in a private browser window; token stored. |
+| 4 | `make run ENV=<env> USER=adjuster MODE=scripted` | account administrator | HTTP 200; the answer contains plain values. |
+| 5 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
+| 6 | `make run ENV=<env> USER=intern MODE=model` | account administrator | HTTP 403: the user is not a member of the adjusters' group. The tokenizer refuses the question before tokenizing it; its log entry has `error` `CallerNotInGroup`. |
+| 7 | `make run-direct ENV=<env> USER=adjuster` | account administrator | HTTP 401: the Runtime is reachable only through the entry gateway. |
 
 `make login` runs in the tools image with its listener published on `127.0.0.1:8976` only; the
 browser on the workstation returns to `http://localhost:8976/callback`. The stored logins are
 kept in `~/.config/pii-tokenization`; the targets that use them refresh them in their
 container before the script runs.
-| 4 | `make run ENV=<env> USER=adjuster MODE=scripted` | account administrator | HTTP 200; the answer contains plain values. |
-| 5 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
-| 6 | `make run ENV=<env> USER=intern MODE=scripted` | account administrator | HTTP 403: the user is not a member of the adjusters' group. The tokenizer refuses the question before tokenizing it; its log entry has `error` `CallerNotInGroup`. |
-| 7 | `make run-direct ENV=<env> USER=adjuster` | account administrator | HTTP 401: the Runtime is reachable only through the entry gateway. |
 
 An expired login is renewed with `make refresh-login ENV=<env> USER=<user>`. The expectations
 of steps 4 to 7 are also tests of `make test-env` (section 8.5).
@@ -473,7 +474,7 @@ and the subscription is confirmed from the message that SNS sends.
 | Alarm `pii-token-<env>-answer-unavailable` | The restorer replaced the agent's answer with HTTP 502 (log entry `direction` `agent-reply`, `status` 502). | At least 1 in 5 minutes: the vault could not be read; the function answers instead of failing, so its error alarm does not see it. |
 | Rule `pii-token-<env>-key-changes` | `PutKeyPolicy`, `ScheduleKeyDeletion` or `DisableKey` on the vault, HMAC or Memory key of the environment. | Every call. CloudTrail delivers these events to EventBridge only if the account has a trail that logs management events; `make bootstrap` creates one on an account without it (section 5). |
 
-The six interceptor metrics (namespace `pii-token/<env>`) are produced by metric filters on
+The seven interceptor metrics (namespace `pii-token/<env>`) are produced by metric filters on
 the categories that the interceptor functions log (direction, status, error type, outcome),
 each on the log group of the function that logs the outcome; no filter reads a value. The rule is part of `PiiToken-<env>-Masking`, which the pipeline deploys, and
 not of `PiiToken-<env>-Keys`: on an account in the `prod` release stage the key administrator
@@ -903,7 +904,7 @@ Step details:
    functions, the Runtime, the two gateways with their targets and rules, the Cognito clients and the
    agent's log group. The users keep their passwords.
 
-**Verification:** `make run ENV=<env> USER=adjuster MODE=scripted` returns HTTP 200 with plain
+**Verification:** `make run ENV=<env> USER=adjuster MODE=model` returns HTTP 200 with plain
 values, and the Memory events of a new session contain the same tokens for the same values as
 sessions created before the removal.
 
@@ -983,7 +984,7 @@ restore operator and the pipeline.
 | 5 | `make import ENV=<env>` | pipeline | The retained resources are imported into `Users`, `Vault` and `Agent`. |
 | 6 | `make deploy ENV=<env> APPROVE=never` | pipeline | All stacks complete. |
 | 7 | `make login ENV=<env> USER=adjuster` | account administrator | A new login with the unchanged password. |
-| 8 | `make run ENV=<env> USER=adjuster MODE=scripted` | account administrator | HTTP 200; the answer contains plain values. |
+| 8 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
 
 Step details:
 
@@ -1203,7 +1204,7 @@ conditions of docs/threat-model.md, section 7.
 | The names of fields below a tokenized or free-text field are not checked. | A tool that used personal data as a field name there would pass it to the agent. | Field names are fixed by the tool's `outputSchema`. |
 | On an account in the `test` release stage the CloudFormation execution role can change the key policies. | A template deployed through that role can add a reader to a key policy; narrowing the role's KMS permissions does not protect against such a template. | Keys of production data are kept on an account in the `prod` release stage, where every key policy denies key management to all principals except `pii-token-key-admin` (section 4). |
 | The validation of the principal lists compares them as text. | On an account in the `prod` release stage `make bootstrap` refuses a pattern named in the lists of two account roles (`KEY_ADMIN_PRINCIPALS`, `PIPELINE_PRINCIPALS`, `BACKUP_ADMIN_PRINCIPALS`, `RESTORE_PRINCIPALS`). Two different patterns that match the same identity are not detected, and on an account in the `test` release stage one principal may hold several roles. | `make test-account` (section 5.1) reports every profile that can assume a role other than its own. |
-| The detector and KMS receive plain values. | `InvokeGuardrailChecks` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; the documentation does not state whether the checks process it outside the Region of the call. `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser for `make erase` only (`make test-env`). The detector is called by the tokenizer and, for the checks of section 8, by the `probe` role; the action has no resource, so IAM cannot limit it to a configuration ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). The guardrail trace of the agent's model calls is disabled. |
+| The detector and KMS receive plain values. | `InvokeGuardrailChecks` receives the text of the question and the free text of tool results, with names, addresses and phone numbers; the documentation does not state whether the checks process it outside the Region of the call. `GenerateMac` receives every value that becomes a token. | `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser for `make erase` only (`make test-env`). The detector is called by the tokenizer and, for the checks of section 8, by the `probe` role; the action has no resource, so IAM cannot limit it to a configuration ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). |
 | Recovery points hold the plain values of the vault for 35 days. | On an account in the `prod` release stage every recovery point holds the rows of the vault table, including entries erased or expired after the backup. | The recovery points are encrypted with the backup key; the backup administrator is denied restore and copy, and a restore is performed only by `pii-token-restore` (section 11). |
 | Personal data detected in the free text of a tool result is not returned to the user. | A name or a phone number in a claim description reaches the user as `{NAME}` or `{PHONE}`; the same values in the user's question become tokens and are restored in the answer. | A value that the user needs is returned by the tool in a field with a kind of its own (section 15). |
 | A result field in no list withholds the whole result of the tool. | A tool extended by a field returns no data until the field is classified. | `make test` fails when a field declared in `outputSchema` is not classified (section 15, step 4). |

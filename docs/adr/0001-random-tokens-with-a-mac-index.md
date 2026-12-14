@@ -1,6 +1,8 @@
 # ADR 0001: Random tokens in a vault, found by a MAC of the value
 
-**Status:** accepted, 2026-12-10
+**Status:** accepted, 2026-12-10; amended by ADR 0004: a token is reissued before its vault
+entry expires, so requirement 1 holds until the reissue, and conversations more than one cycle
+apart refer to the same value by different tokens.
 
 ## Context
 

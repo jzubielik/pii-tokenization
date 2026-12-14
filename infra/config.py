@@ -43,7 +43,7 @@ def scripted_model_context(environ: Mapping[str, str]) -> list[str]:
 
 
 CALLBACK_URL = "http://localhost:8976/callback"
-# The roles a person assumes in an environment, and the setting of local.mk that names who may
+# The roles a person assumes in an environment, and the setting of local.toml that names who may
 # assume each (context readerPrincipals): three read its logs, the eraser deletes a person's
 # entries from the vault (make erase), and two serve the checks and the evaluations.
 READER_PRINCIPALS = {

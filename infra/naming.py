@@ -9,7 +9,7 @@ the length:
 - Gateways pii-token-<env>-gateway-entry and -gateway-tools: ^([0-9a-zA-Z][-]?){1,48}$, no two
   hyphens in a row (AWS::BedrockAgentCore::Gateway schema).
 - Cognito prefix domain pii-token-<env>-<login suffix>: ^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$,
-  unique in the region across all of AWS; the random suffix (LOGIN_SUFFIX_<env> in local.mk)
+  unique in the region across all of AWS; the random suffix (LOGIN_SUFFIX_<env> in local.toml)
   makes it unique without the account id, which a browser would show in the login address.
 - Audiences https://pii-token-<env>.invalid/agent and /internal: Cognito binds a token only to
   a URL-formatted resource; nothing is served there.
@@ -236,14 +236,14 @@ def names(env: str, account: str, region: str, login_suffix: str, release_stage:
     if release_stage not in RELEASE_STAGES:
         raise ValueError(
             f"invalid release stage {release_stage!r}: test or prod "
-            "(BOOTSTRAP_RELEASE_STAGE_<account> in local.mk)"
+            "(BOOTSTRAP_RELEASE_STAGE_<account> in local.toml)"
         )
     if not _ACCOUNT.fullmatch(account):
         raise ValueError("invalid account: expected 12 digits")
     if not _LOGIN_SUFFIX.fullmatch(login_suffix):
         raise ValueError(
             "invalid login suffix: expected 8 lowercase hexadecimal characters "
-            "(LOGIN_SUFFIX_<env> in local.mk; make one with: openssl rand -hex 4)"
+            "(LOGIN_SUFFIX_<env> in local.toml; make one with: openssl rand -hex 4)"
         )
     return Names(env=env, account=account, region=region, login_suffix=login_suffix,
                  release_stage=release_stage)  # fmt: skip

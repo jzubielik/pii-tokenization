@@ -61,7 +61,7 @@ defaults:
 ### Erasure: `make erase`, run as `pii-token-<env>-eraser`
 
 1. A separate role, `pii-token-<env>-eraser`, is assumed by the principals of
-   `ERASER_PRINCIPALS_<account>`. It is created in the `Keys` stack, because a key policy can
+   the account's setting `ERASER_PRINCIPALS` (`local.toml`). It is created in the `Keys` stack, because a key policy can
    name only a role that exists, and on an account in the `prod` release stage the key
    administrator therefore decides who may erase.
 2. The role may compute MACs with the HMAC key (key policy statement `EraserMac`), read index

@@ -135,7 +135,8 @@ class VaultStack(Stack):
                 conditions={"ForAllValues:StringLike": index, **present},
             )
         )
-        # InvokeGuardrailChecks has no resource to name (ADR 0010): only this role holds it.
+        # InvokeGuardrailChecks has no resource to name (ADR 0010); the probe role of the
+        # checks holds it as well (infra/stacks/masking.py).
         tokenizer.add_to_principal_policy(
             iam.PolicyStatement(actions=["bedrock:InvokeGuardrailChecks"], resources=["*"])
         )

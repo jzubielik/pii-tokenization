@@ -7,7 +7,7 @@ In the prod release stage (Names.release_stage) the pipeline leaves the Keys sta
 are denied it (infra/bootstrap). The key administrator deploys it (make keys):
 
 1. the caller must be the role pii-token-key-admin (KEY_ADMIN_PROFILE_<account>);
-2. the app is synthesized with placeholder model route and guardrail version (stack_template);
+2. the app is synthesized with a placeholder model route (stack_template);
 3. a change set with the caller's credentials, no CloudFormation service role
    (apply_as_caller, shared with scripts/backup.py);
 4. its changes are printed; a replacement or removal of a key is refused (scripts/deploy.py
@@ -82,7 +82,7 @@ def principals_for(n: Any, part: str, environ: Any) -> dict[str, list[str]]:
                 "ERASER_PRINCIPALS", environ.get("ERASER_PRINCIPALS", ""), n.account
             )
         except ValueError as e:
-            raise SystemExit(f"{e} (local.mk); nothing done") from None
+            raise SystemExit(f"{e} (local.toml); nothing done") from None
     return found
 
 

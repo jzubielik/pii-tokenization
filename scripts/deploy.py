@@ -161,7 +161,7 @@ def environment(session: Any) -> tuple[dict[str, Any], Names]:
 
 
 def reader_context(account: str) -> list[str]:
-    """Who may assume each reader role, from the settings of local.mk, as context of the app;
+    """Who may assume each reader role, from the settings of local.toml, as context of the app;
     stops on a missing or invalid setting before anything is synthesized."""
     try:
         given = {
@@ -169,7 +169,8 @@ def reader_context(account: str) -> list[str]:
             for role, setting in READER_PRINCIPALS.items()
         }
     except ValueError as e:
-        raise SystemExit(f"{e} ({os.environ['ACCOUNT_NAME']} in local.mk); nothing done") from None
+        account = os.environ["ACCOUNT_NAME"]
+        raise SystemExit(f"{e} ({account} in local.toml); nothing done") from None
     return ["-c", f"readerPrincipals={json.dumps(given)}"]
 
 

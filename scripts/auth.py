@@ -52,7 +52,7 @@ ENV = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 
 @dataclass(frozen=True)
 class Endpoints:
-    """From the stack outputs LoginDomain and UserPoolClientId."""
+    """From the stack outputs LoginDomain and LoginClientId."""
 
     login_domain: str
     client_id: str

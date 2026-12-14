@@ -415,8 +415,8 @@ The properties of a deployed environment are confirmed against the account. The 
 tests (`acceptance/`, pytest) call the environment and compare what AWS returns with what the
 design requires; each target writes the record of its run to `docs/evidence/` and takes
 `ENV=<env>`, or `ACCOUNT=<name>` for the account roles. The runbook lists every test
-([8.5 Acceptance tests](docs/runbook.md#85-acceptance-tests)). The acceptance tests have not
-yet run on an account ([Limitations](docs/runbook.md#16-limitations)).
+([8.5 Acceptance tests](docs/runbook.md#85-acceptance-tests)). The record of their last run on
+an account is `docs/evidence/environment-tests.json`.
 
 | Acceptance tests | Confirm |
 | --- | --- |
@@ -459,8 +459,9 @@ of the demonstration:
 - A national ID is recognised when written together or in groups joined by one separator (a
   space, a period, a slash or a hyphen); other spellings are not. A landline number written as
   `22 100 20 34` or `(12) 100 20 35` is recognised by its shape, without the detector.
-- Tokens are deterministic within an environment until they are reissued: they do not reveal
-  a value, and they do show that two conversations concern the same person.
+- Within an environment the same value gets the same token until the token is reissued: a
+  token does not reveal a value, and it does show that two conversations concern the same
+  person.
 - An erasure does not reach the backups of the vault for their 35 days; it is repeated after a
   restore.
 - Every member of the group that may ask the agent can have any token of the environment
@@ -475,7 +476,8 @@ of the demonstration:
   barriers of the threat model hold whatever it detects.
 - The agent's answer is not assessed by a content filter; the users are the organisation's
   adjusters and the tools only read.
-- The CI workflow runs the linters and the tests only; no environment is deployed by CI.
+- The CI workflow runs the checks that need no AWS account (`make check`, `make audit`); no
+  environment is deployed by CI.
 - The rebuild of an environment from its retained data
   ([section 10 of the runbook](docs/runbook.md#10-rebuild-with-retained-data)) is covered by
   unit tests of the import plan and templates; the full procedure has not been run on an

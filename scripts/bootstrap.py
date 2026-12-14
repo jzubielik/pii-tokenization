@@ -164,7 +164,7 @@ def run(cmd: list[str], cwd: str | None = None) -> None:
     subprocess.run(cmd, check=True, cwd=cwd)  # noqa: S603 - argument list, no shell
 
 
-# Account role -> (setting in local.mk and the environment, parameter of account.yaml).
+# Account role -> (setting in local.toml and the environment, parameter of account.yaml).
 ROLE_PRINCIPALS = {
     KEY_ADMIN_ROLE: ("KEY_ADMIN_PRINCIPALS", "KeyAdminPrincipals"),
     PIPELINE_ROLES[1]: ("PIPELINE_PRINCIPALS", "PipelinePrincipals"),
@@ -186,7 +186,8 @@ def account_role_principals(account: str, stage: str) -> dict[str, tuple[str, li
             for role, (setting, parameter) in roles.items()
         }
     except ValueError as e:
-        raise SystemExit(f"{e} ({os.environ['ACCOUNT_NAME']} in local.mk); nothing done") from None
+        account = os.environ["ACCOUNT_NAME"]
+        raise SystemExit(f"{e} ({account} in local.toml); nothing done") from None
 
 
 # Service-linked roles of the account that the project needs: record in the preflight file ->
@@ -376,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
     me = caller(session, os.environ["ACCOUNT"])
     print(f"account check: the profile is in account {os.environ['ACCOUNT_NAME']}; Region {region}")
     if args.command == "preflight":
-        print("preflight: this identity as a pattern for the *_PRINCIPALS settings in local.mk: "
+        print("preflight: this identity as a pattern for the *_PRINCIPALS settings in local.toml: "
               + ",".join(derive_patterns(me["Arn"])))  # fmt: skip
         out = PREFLIGHT
         if out.exists():
