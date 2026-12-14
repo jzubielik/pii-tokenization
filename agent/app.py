@@ -48,6 +48,23 @@ def without_reasoning(text: str) -> str:
     return REASONING.sub("", text).strip()
 
 
+# One turn is one model call with the tools it asks for (strands.types.agent.Limits). The
+# longest answer of the agent evaluation took 4 turns; without a limit a model that keeps
+# calling a tool runs until the library's recursion limit (docs/evaluation.md).
+TURNS = 6
+LIMIT_REACHED = "The question was not answered: the agent reached its limit of steps."
+
+
+def answer_within_limit(agent: Agent, prompt: str) -> tuple[str, Any]:
+    """The answer and the result of the run. A run stopped at the limit of turns gives the
+    notice in place of the text the model wrote last, which answers no question."""
+    result = agent(prompt, limits={"turns": TURNS})
+    if result.stop_reason == "limit_turns":
+        logger.warning(json.dumps({"invocation": "stopped", "limit": "turns"}))
+        return LIMIT_REACHED, result
+    return without_reasoning(str(result)), result
+
+
 # The model's instructions. Probabilistic: what a model does with a tool result is not
 # guaranteed by any prompt, so every rule here also has a deterministic barrier outside the
 # model (docs/threat-model.md). The scripted model ignores it.
@@ -90,7 +107,7 @@ def handle(
             session_manager=session,
             callback_handler=None,
         )
-        answer = without_reasoning(str(agent(prompt)))
+        answer, _ = answer_within_limit(agent, prompt)
     return {"answer": answer, "sessionId": session_id}
 
 

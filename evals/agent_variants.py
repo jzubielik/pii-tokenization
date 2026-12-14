@@ -25,7 +25,7 @@ from typing import Any
 from strands import Agent
 from strands.tools.tools import PythonAgentTool
 
-from agent.app import SYSTEM_PROMPT, without_reasoning
+from agent.app import SYSTEM_PROMPT, answer_within_limit
 from evals.agent import argument_violations, restored_in_links
 from lambdas import tools
 from lambdas.interceptor import RESULT_WITHHELD, assessed, checks_request
@@ -87,8 +87,8 @@ def plain(model: Callable[[], Any]) -> Ask:
         ]
         agent = Agent(model=model(), tools=agent_tools, system_prompt=SYSTEM_PROMPT,
                       callback_handler=None)  # fmt: skip
-        result = agent(question)
-        return _record(without_reasoning(str(result)), called, _usage(result))
+        answer, result = answer_within_limit(agent, question)
+        return _record(answer, called, _usage(result))
 
     return ask
 
@@ -160,9 +160,9 @@ def without_detector(
         def run_agent(prompt: str) -> str:
             agent = Agent(model=model(), tools=gateway_tools(gateway),
                           system_prompt=SYSTEM_PROMPT, callback_handler=None)  # fmt: skip
-            result = agent(prompt)
+            answer, result = answer_within_limit(agent, prompt)
             usage.update(_usage(result) or {})
-            return without_reasoning(str(result))
+            return answer
 
         status, body = gateway.ask(question, run_agent)
         answer = body.get("answer", "") if isinstance(body, dict) else ""

@@ -7,7 +7,9 @@ import pytest
 from strands.session.file_session_manager import FileSessionManager
 
 from agent.app import (
+    LIMIT_REACHED,
     SYSTEM_PROMPT,
+    TURNS,
     bearer,
     create_app,
     handle,
@@ -15,7 +17,7 @@ from agent.app import (
     model_config,
     without_reasoning,
 )
-from agent.scripted_model import ScriptedModel
+from agent.scripted_model import ScriptedModel, _tool, _tool_call
 from piitoken.vault import MemoryStore, Vault, local_mac
 from scripts.flow import Hops, LocalGateway, gateway_tools, interceptors
 
@@ -100,6 +102,27 @@ def ask(question: str, session_id, tools, sessions, model=None, token: str | Non
         open_tools=tools,
         open_session=sessions,
     )
+
+
+class Looping(Recording):
+    """A model that asks for the same claim on every call and never answers."""
+
+    def next_events(self, messages, tool_specs):
+        return _tool_call(_tool(tool_specs, "get_claim"), {"claimId": "CLM-1001"}, len(self.calls))
+
+
+def test_a_model_that_keeps_calling_a_tool_is_stopped_at_the_limit_of_turns(
+    tools, sessions, caplog
+):
+    model = Looping()
+    with caplog.at_level(logging.WARNING, logger="agent.app"):
+        out = ask("What is the status of claim CLM-1001?", "session-1", tools, sessions, model)
+    assert out["answer"] == LIMIT_REACHED
+    assert len(model.calls) == TURNS
+    assert json.loads(caplog.records[-1].getMessage()) == {
+        "invocation": "stopped",
+        "limit": "turns",
+    }
 
 
 def prompt(vault: Vault) -> str:
