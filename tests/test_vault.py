@@ -17,6 +17,7 @@ from piitoken.vault import (
     MemoryStore,
     TokenTaken,
     Vault,
+    VaultReadIncomplete,
     VaultWriteCancelled,
     erase,
     kms_mac,
@@ -420,6 +421,8 @@ class FakeResource:
     def __init__(self):
         self.items = {}
         self.calls = 0
+        self.unprocessed_calls = 1
+        self.consistent = []
         self.client = FakeClient(self.items)
         self.meta = type("Meta", (), {"client": self.client})
         self.table = FakeTable(self.items)
@@ -430,10 +433,12 @@ class FakeResource:
     def batch_get_item(self, RequestItems):
         self.calls += 1
         [(name, request)] = RequestItems.items()
+        self.consistent.append(request.get("ConsistentRead"))
         keys = request["Keys"]
-        served, rest = (keys[:-1], keys[-1:]) if self.calls == 1 else (keys, [])
+        held = self.calls <= self.unprocessed_calls
+        served, rest = (keys[:-1], keys[-1:]) if held else (keys, [])
         found = [self.items[k["token"]] for k in served if k["token"] in self.items]
-        unprocessed = {name: {"Keys": rest}} if rest else {}
+        unprocessed = {name: {**request, "Keys": rest}} if rest else {}
         return {"Responses": {name: found}, "UnprocessedKeys": unprocessed}
 
 
@@ -444,6 +449,39 @@ def test_dynamo_store_retries_unprocessed_keys():
     b = vault.tokenize("ADDRESS", "12 Example Street")
     assert vault.detokenize(f"{a} / {b}") == "Jane Doe / 12 Example Street"
     assert resource.calls == 2
+
+
+def test_dynamo_store_reads_tokens_consistently_in_every_attempt():
+    resource = FakeResource()
+    store = DynamoStore(resource, "vault")
+    store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000)
+    store.add("mac:2", "NAME_b", "NAME", "John Roe", 2_000)
+    store.get_many({"NAME_a", "NAME_b"}, 1_000)
+    assert resource.consistent == [True, True]
+
+
+def test_dynamo_store_waits_longer_before_each_retry_of_unprocessed_keys(monkeypatch):
+    waits = []
+    monkeypatch.setattr("piitoken.vault.time.sleep", waits.append)
+    monkeypatch.setattr("piitoken.vault.random.uniform", lambda low, high: high)
+    resource = FakeResource()
+    resource.unprocessed_calls = 3
+    store = DynamoStore(resource, "vault")
+    store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000)
+    assert store.get_many({"NAME_a"}, 1_000) == {"NAME_a": "Jane Doe"}
+    assert waits == [0.05, 0.1, 0.2]
+
+
+def test_dynamo_store_stops_reading_keys_that_stay_unprocessed(monkeypatch):
+    waits = []
+    monkeypatch.setattr("piitoken.vault.time.sleep", waits.append)
+    resource = FakeResource()
+    resource.unprocessed_calls = 1_000
+    store = DynamoStore(resource, "vault")
+    store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000)
+    with pytest.raises(VaultReadIncomplete):
+        store.get_many({"NAME_a"}, 1_000)
+    assert resource.calls == 5 and len(waits) == 4
 
 
 def test_dynamo_store_writes_the_token_and_its_index_together_and_only_once():

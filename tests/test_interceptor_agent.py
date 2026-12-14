@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from infra.config import REQUIRED_GROUP
-from lambdas.interceptor import RESTORE, TOKENIZE, served_by, without_mac
+from lambdas.interceptor import MAX_QUESTION, RESTORE, TOKENIZE, served_by, without_mac
 from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Finding, PromptAttack, Tokenizer, places
@@ -288,6 +288,28 @@ def test_a_cancelled_vault_write_logs_its_reason_codes_only(caplog):
     assert logged["error"] == "VaultWriteCancelled"
     assert logged["reasons"] == ["None", "ValidationError"]
     assert "12345678903" not in caplog.text
+
+
+def test_a_question_over_the_length_limit_is_413_before_any_check(caplog):
+    vault = Vault(local_mac(b"k" * 32), MemoryStore())
+
+    def find(text):
+        pytest.fail("the detector was called")
+
+    handler = make_handler(Tokenizer(Identifiers.load(), vault, find))
+    with caplog.at_level(logging.INFO):
+        out = handler(request_event(encode({"prompt": "a" * (MAX_QUESTION + 1)})), CONTEXT)
+    assert set(out["http"]) == {"transformedGatewayResponse"}
+    assert reply(out) == (413, {"error": "question too long"})
+    logged = json.loads(caplog.records[0].getMessage())
+    assert (logged["status"], logged["error"]) == (413, "QuestionTooLong")
+    assert vault.store.items == {}
+
+
+def test_a_question_of_the_length_limit_reaches_the_agent(vault):
+    handler = make_handler(Tokenizer(Identifiers.load(), vault, lambda text: []))
+    out = handler(request_event(encode({"prompt": "a" * MAX_QUESTION})), CONTEXT)
+    assert set(out["http"]) == {"transformedGatewayRequest"}
 
 
 def test_a_question_with_a_prompt_attack_is_400_and_is_not_forwarded(caplog):

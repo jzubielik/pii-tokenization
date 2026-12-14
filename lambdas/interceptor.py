@@ -89,6 +89,9 @@ CHECKS = ("sensitiveInformation", "promptAttack")
 ATTACK_CATEGORIES = ("JAILBREAK", "PROMPT_INJECTION", "PROMPT_LEAKAGE")
 ATTACK_THRESHOLD = 0.6
 TEXT_UNIT = 1000
+# The characters of a question. Each started TEXT_UNIT is billed by both checks, and each value
+# found is a KMS call and a vault write, so the caller would otherwise set the cost of a call.
+MAX_QUESTION = 2000
 # The scripted model answers without a model call. A request may ask for it only in an
 # environment deployed with it (SCRIPTED_MODEL of the environment, off by default).
 MODEL_MODE, SCRIPTED_MODE = "model", "scripted"
@@ -201,6 +204,8 @@ def _agent_request(
         return _agent_reply(request_id, 400, {"error": "field prompt (string) required"})
     if request.setdefault("mode", MODEL_MODE) not in modes:
         return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(modes)}"})
+    if len(request["prompt"]) > MAX_QUESTION:
+        return _agent_reply(request_id, 413, {"error": "question too long"}, "QuestionTooLong")
 
     # Only the two fields the agent reads go on: any other would pass without tokenization.
     request = {"prompt": request["prompt"], "mode": request["mode"]}

@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import random
 import re
 import secrets
 import time
@@ -26,6 +27,11 @@ REISSUE_WINDOW = 7 * 86400 + 28800
 KEPT_AFTER_EXPIRY = 30 * 86400
 # TransactWriteItems takes 100 actions: the index entry, the bound token and the earlier ones.
 MAX_PREVIOUS = 98
+# BatchGetItem returns the keys it did not read (throttling, an internal failure); a retry at
+# once meets the same throttling (DynamoDB Developer Guide, "Batch operations and error
+# handling"). The wait before retry n is random up to READ_WAIT * 2**(n - 1) seconds.
+READ_ATTEMPTS = 5
+READ_WAIT = 0.05
 
 
 def listed_tokens(retention: int, reissue_window: int) -> int:
@@ -104,6 +110,11 @@ def normalize(kind: str, value: str) -> str:
 
 class TokenTaken(Exception):
     """The drawn token is already issued for another value."""
+
+
+class VaultReadIncomplete(Exception):
+    """DynamoDB left keys unread in every attempt: no text is restored from a part of its
+    values."""
 
 
 class VaultWriteCancelled(Exception):
@@ -244,14 +255,23 @@ class DynamoStore:
         found: dict[str, str] = {}
         keys = [{"token": t} for t in sorted(tokens)]
         for i in range(0, len(keys), self.BATCH):
-            request = {self.table_name: {"Keys": keys[i : i + self.BATCH]}}
-            while request:
+            # Consistent, as find: a token written a moment ago is read, not left in the text.
+            batch = {"Keys": keys[i : i + self.BATCH], "ConsistentRead": True}
+            request = {self.table_name: batch}
+            for attempt in range(READ_ATTEMPTS):
+                if attempt:
+                    # A spread of waits between concurrent readers, no secret.
+                    time.sleep(random.uniform(0, READ_WAIT * 2 ** (attempt - 1)))  # noqa: S311
                 response = self.resource.batch_get_item(RequestItems=request)
                 for item in response["Responses"].get(self.table_name, []):
                     # TTL deletes an expired item within days; until then it is still read.
                     if int(item.get(EXPIRES_AT, 0)) > now:
                         found[item["token"]] = item["value"]
                 request = response.get("UnprocessedKeys") or {}
+                if not request:
+                    break
+            else:
+                raise VaultReadIncomplete
         return found
 
     def remove(self, index: str, bound: str, tokens: list[str]) -> bool:
