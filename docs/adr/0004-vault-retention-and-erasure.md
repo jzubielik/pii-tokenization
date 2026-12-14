@@ -31,7 +31,7 @@ defaults:
 | Memory event expiry | 7 days | 3–3650 days (`EventExpiryDuration`) |
 | Log retention | 30 days | one of the periods CloudWatch Logs accepts |
 | Vault retention | 30 days | longer than the reissue window below |
-| Runtime idle timeout, maximum lifetime | 300 s, 28800 s | 60–28800 s, idle not above lifetime |
+| Runtime idle timeout, maximum lifetime | 60 s, 28800 s | 60–28800 s, idle not above lifetime |
 | Model invocation log (one per account) | 1 day | one of the periods CloudWatch Logs accepts |
 
 ## Decision

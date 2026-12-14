@@ -315,7 +315,7 @@ for the model invocation log, per account (`[account.<account>]`); the defaults 
 | Vault entry | 30 days from its creation, deleted by DynamoDB time to live | `VAULT_RETENTION_DAYS` |
 | Memory event | 7 days | `MEMORY_EXPIRY_DAYS` |
 | Log groups of the environment | 30 days | `LOG_RETENTION_DAYS` |
-| Runtime session | 5 minutes idle, 8 hours at most | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` |
+| Runtime session | 1 minute idle, 8 hours at most | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` |
 | Model invocation log, shared by the account's environments | 1 day | `INVOCATION_LOG_RETENTION_DAYS` |
 
 A token is reissued when less than the Memory expiry plus the Runtime lifetime remains before

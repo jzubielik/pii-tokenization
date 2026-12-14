@@ -29,7 +29,7 @@ class Retention:
     # The vault's entries, from their creation; longer than the reissue window.
     vault_retention_days: int = 30
     # AgentCore Runtime on microVMs: 60 to 28800 seconds, idle not above the lifetime.
-    runtime_idle_seconds: int = 300
+    runtime_idle_seconds: int = 60
     runtime_max_lifetime_seconds: int = 28800
 
     def __post_init__(self) -> None:

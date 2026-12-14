@@ -13,7 +13,6 @@ WILDCARD_ONLY = {
     "xray:PutTelemetryRecords",
     "xray:GetSamplingRules",
     "xray:GetSamplingTargets",
-    "cloudwatch:PutMetricData",
 }
 
 
@@ -44,8 +43,14 @@ def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
     assert code["EntryPoint"] == ["opentelemetry-instrument", "main.py"]
     assert code["Runtime"] == "PYTHON_3_14"
     assert "cdk-piitoken-assets" in json.dumps(code)
-    assert props["LifecycleConfiguration"]["IdleRuntimeSessionTimeout"] == 300
+    assert props["LifecycleConfiguration"]["IdleRuntimeSessionTimeout"] == 60
     assert props["EnvironmentVariables"]["UNIFIED_TRACES_DESTINATION_ENABLED"] == "true"
+
+
+def test_runtime_exports_no_metrics_and_may_not_write_any(t):
+    variables = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]["EnvironmentVariables"]
+    assert variables["OTEL_METRICS_EXPORTER"] == "none"
+    assert "cloudwatch:PutMetricData" not in json.dumps(t.find_resources("AWS::IAM::Policy"))
 
 
 def test_runtime_is_created_after_its_role_policy(t):
@@ -104,13 +109,6 @@ def test_policies_use_specific_resources(t):
                 listed = statement["Action"]
                 actions = {listed} if isinstance(listed, str) else set(listed)
                 assert actions <= WILDCARD_ONLY, actions
-    put_metric = [
-        s
-        for p in t.find_resources("AWS::IAM::Policy").values()
-        for s in p["Properties"]["PolicyDocument"]["Statement"]
-        if s["Action"] == "cloudwatch:PutMetricData"
-    ]
-    assert all("cloudwatch:namespace" in json.dumps(s["Condition"]) for s in put_metric)
 
 
 def test_readers(t):

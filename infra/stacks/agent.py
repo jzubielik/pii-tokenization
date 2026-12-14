@@ -152,6 +152,10 @@ class AgentStack(Stack):
                 "MEMORY_ID": self.memory_id,
                 "MODEL_ID": model_route["modelId"],
                 "UNIFIED_TRACES_DESTINATION_ENABLED": "true",
+                # The telemetry package exports metrics unless this is set, with the id of
+                # each turn and each tool call as a dimension: every question added about
+                # ten custom metrics to the account (measured). Traces and logs stay.
+                "OTEL_METRICS_EXPORTER": "none",
                 **({SCRIPTED_MODEL_SETTING: "1"} if scripted_model else {}),
             },
             # A session cannot be stopped through the gateway.
@@ -272,11 +276,6 @@ class AgentStack(Stack):
                 resources=["*"],
             ),
             iam.PolicyStatement(
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-                conditions={"StringEquals": {"cloudwatch:namespace": "bedrock-agentcore"}},
-            ),
-            iam.PolicyStatement(
                 actions=["bedrock-agentcore:GetWorkloadAccessToken",
                          "bedrock-agentcore:GetWorkloadAccessTokenForJWT"],
                 resources=[directory, identities],
@@ -292,8 +291,7 @@ class AgentStack(Stack):
         acknowledge_wildcard(policy, assets, "The Runtime reads its code package from the "
                              "project's CDK asset bucket, by a name known at deploy.")  # fmt: skip
         acknowledge(policy, "AwsSolutions-IAM5[Resource::*]",
-                    "X-Ray and PutMetricData support no resource-level permissions; "
-                    "PutMetricData is limited to the bedrock-agentcore namespace.")  # fmt: skip
+                    "The X-Ray actions support no resource-level permissions.")  # fmt: skip
         return role
 
     def _exchange_provider(

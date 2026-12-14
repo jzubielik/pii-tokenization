@@ -54,7 +54,7 @@ def test_agent_role_has_no_account_wide_log_access(templates):
                 if isinstance(statement["Action"], list)
                 else [statement["Action"]]
             )
-            assert all(a.startswith(("xray:", "cloudwatch:PutMetricData")) for a in actions)
+            assert all(a.startswith("xray:") for a in actions)
     assert not any(n.startswith("RuntimeExecutionRole") for n in agent["Resources"])
 
 
