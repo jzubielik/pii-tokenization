@@ -97,7 +97,8 @@ transaction, and a second erasure of the same value finds no entry (`acceptance/
 record in `docs/evidence/erasure-tests.json`). The answer of DynamoDB to a writer
 whose index entry was bound or replaced by another writer first, which the tokenizer reads to
 take the other writer's token, and Time to Live on the attribute the tokenizer writes are
-verified by `acceptance/test_vault_table.py`; this test has not yet run on an account.
+verified on an account by `acceptance/test_vault_table.py` (record in
+`docs/evidence/environment-tests.json`).
 
 ## Alternatives considered
 

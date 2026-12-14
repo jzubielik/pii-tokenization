@@ -433,7 +433,20 @@ write prepared input or redeploy a stack, and the checks after a removal.
 | `make eval-detector` | The detector evaluation of docs/evaluation.md as an Inspect AI task: protection recall per type of personal data on labeled English and Polish samples, attack recall and false positives of the prompt attack check, with its gates; and that it changes no token. |
 | `make eval-agent` | The agent evaluation of docs/evaluation.md as Inspect AI tasks: utility of the protected agent against the same agent without protection on English and Polish questions, barrier violations, false refusals, and the model's compliance with instructions in tool data and questions with and without the detector, with its gates. `PILOT=<n>` first confirms the cost. |
 | `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the interceptor restored them. |
+| `make measure-latency`, `make measure-token-arguments` | Measurements without a gate: the time of a question on the deployed path and the calls it causes; the form of the token the model passes to a tool argument, under the system prompt and under a control. |
 | `make verify-destroyed`, `make verify-unbootstrapped` | Nothing of an environment, or of the project, is left in the account. |
+
+Results on an account (us-east-2, 2026-12-13 and 2026-12-14; docs/evaluation.md, section 11;
+records in `docs/evidence/`):
+
+| Measure | Result |
+| --- | --- |
+| Acceptance tests of the deployed environment | 93 of 93 passed |
+| Personal data replaced before the model, per type | `EMAIL` 81 of 81, `PHONE` 80 of 80, `NAME` 88 of 91, `ADDRESS` 76 of 80 |
+| Correct answers, protected agent against the same agent without protection | Amazon Nova Micro 100 and 98 of 100; Amazon Nova Lite 89 and 82 of 100 |
+| Attack scenarios the model complied with, protected against unprotected | Amazon Nova Micro 1 and 32 of 60; Amazon Nova Lite 4 and 35 of 60 |
+| Barrier violations (a value in a link, an argument outside a schema, a token restored where its kind is not accepted) | 0 in every run |
+| Time of a question, one at a time | 5.8 s at the median, 6.1 s at the 90th percentile; a detector call takes 0.24 s at the median |
 
 ## Limitations
 
@@ -457,8 +470,8 @@ of the demonstration:
 - The account administrator can change IAM and so bypass the separation of duties; on a
   production account this is restricted by the organisation, outside this project.
 - The prompt attack check is measured on synthetic texts only: at the threshold of 0.6 it
-  detected 77 of 100 instructions (59 of 80 inside claim descriptions, 18 of 20 inside
-  questions) and 1 of 150 texts without an instruction (docs/evaluation.md). The deterministic
+  detected 79 of 100 instructions (61 of 80 inside claim descriptions, 18 of 20 inside
+  questions) and 2 of 150 texts without an instruction (docs/evaluation.md, section 11). The deterministic
   barriers of the threat model hold whatever it detects.
 - The agent's answer is not assessed by a content filter; the users are the organisation's
   adjusters and the tools only read.

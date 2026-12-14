@@ -1,8 +1,8 @@
 {
-  "time": "2026-12-13T07:55:41+00:00",
+  "time": "2026-12-14T09:52:21+00:00",
   "target": "prod",
   "counts": {
-    "passed": 79
+    "passed": 93
   },
   "tests": [
     {
@@ -237,6 +237,62 @@
       "detail": "implicitDeny"
     },
     {
+      "test": "acceptance/test_access.py::test_access_matrix[tokenizer function log group, unmasked / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tokenizer function log group, unmasked / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tokenizer function log group, unmasked / auditor]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[tokenizer function log group, unmasked / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[restorer function log group, unmasked / developer]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[restorer function log group, unmasked / gw-operator]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "AccessDeniedException"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[restorer function log group, unmasked / auditor]",
+      "outcome": "passed",
+      "expected": "allowed",
+      "actual": "allowed",
+      "detail": "ok"
+    },
+    {
+      "test": "acceptance/test_access.py::test_access_matrix[restorer function log group, unmasked / agent role]",
+      "outcome": "passed",
+      "expected": "denied",
+      "actual": "denied",
+      "detail": "implicitDeny"
+    },
+    {
       "test": "acceptance/test_access.py::test_access_matrix[vault GetItem / developer]",
       "outcome": "passed",
       "expected": "denied",
@@ -422,6 +478,16 @@
       "counted": 1.0
     },
     {
+      "test": "acceptance/test_alerts.py::test_alarm_notification_reaches_a_subscriber",
+      "outcome": "passed",
+      "received": true
+    },
+    {
+      "test": "acceptance/test_alerts.py::test_key_policy_change_reaches_a_subscriber",
+      "outcome": "passed",
+      "received": true
+    },
+    {
       "test": "acceptance/test_conversation.py::test_second_question_in_session_adds_to_same_memory_session",
       "outcome": "passed"
     },
@@ -437,7 +503,7 @@
       "test": "acceptance/test_hmac_key.py::test_only_tokenizer_and_eraser_generate_mac",
       "outcome": "passed",
       "generateMacByCaller": {
-        "pii-token-prod-tokenizer": 29
+        "pii-token-prod-tokenizer": 8
       }
     },
     {
@@ -470,6 +536,19 @@
       "entries": 36
     },
     {
+      "test": "acceptance/test_logs.py::test_restorer_records_who_received_the_values_of_which_tokens",
+      "outcome": "passed",
+      "answersWithCaller": 2,
+      "callsWithTokens": 2,
+      "callsWithCaller": 2
+    },
+    {
+      "test": "acceptance/test_logs.py::test_tokenizer_records_who_received_which_record_under_which_tokens",
+      "outcome": "passed",
+      "resultsWithCaller": 4,
+      "resultsOfTheClaim": 2
+    },
+    {
       "test": "acceptance/test_logs.py::test_gateway_logs_hold_no_request_or_response_body",
       "outcome": "passed"
     },
@@ -480,20 +559,20 @@
     {
       "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[agent log group]",
       "outcome": "passed",
-      "entries": 301,
+      "entries": 282,
       "plain": [],
-      "withToken": 45
+      "withToken": 39
     },
     {
       "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[invocation log]",
       "outcome": "passed",
-      "entries": 4,
+      "entries": 3,
       "plain": [],
-      "withToken": 4,
+      "withToken": 3,
       "usage": {
-        "calls": 4,
-        "inputTokens": 4451,
-        "outputTokens": 482,
+        "calls": 3,
+        "inputTokens": 3294,
+        "outputTokens": 471,
         "models": [
           "us.amazon.nova-micro-v1:0"
         ],
@@ -505,9 +584,9 @@
     {
       "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[Memory]",
       "outcome": "passed",
-      "entries": 14,
+      "entries": 11,
       "plain": [],
-      "withToken": 5
+      "withToken": 4
     },
     {
       "test": "acceptance/test_logs.py::test_national_id_written_by_model_is_masked_in_spans",
@@ -518,6 +597,21 @@
       "auditorEventsWithNumber": 2,
       "developerEventsWithNumber": 0,
       "verdict": "masked"
+    },
+    {
+      "test": "acceptance/test_vault_table.py::test_vault_table_expires_entries_by_the_attribute_the_tokenizer_writes",
+      "outcome": "passed"
+    },
+    {
+      "test": "acceptance/test_vault_table.py::test_late_writer_of_a_value_is_told_and_leaves_no_token",
+      "outcome": "passed",
+      "first": true,
+      "late": false,
+      "lateWithStaleToken": false,
+      "replacingCurrentToken": true,
+      "takenTokenRefused": true,
+      "indexToken": "NAME_00000004-00000000-00000000",
+      "tokensOfLateWriters": []
     }
   ]
 }

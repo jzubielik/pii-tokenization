@@ -1,7 +1,7 @@
 # ADR 0014: The agent's model is a setting of the environment, admitted by the evaluation
 
-**Status:** accepted, 2026-12-13. The evaluation of the second model has not yet run on an
-account.
+**Status:** accepted, 2026-12-13. Both models passed the evaluation on 2026-12-14
+(`docs/evaluation.md`, section 11).
 
 ## Context
 

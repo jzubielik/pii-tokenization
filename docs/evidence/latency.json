@@ -1,0 +1,2834 @@
+{
+  "probe": "latency",
+  "time": "2026-12-14T11:23:41+00:00",
+  "region": "us-east-2",
+  "questions": {
+    "sequential": 20,
+    "bursts": 3,
+    "concurrent": 10
+  },
+  "model": "us.amazon.nova-micro-v1:0",
+  "phases": [
+    {
+      "phase": "sequential",
+      "asked": 20,
+      "window": [
+        1797247070795,
+        1797247186556
+      ],
+      "statuses": {
+        "200": 20
+      },
+      "clientMs": {
+        "n": 19,
+        "min": 5378,
+        "p50": 5835,
+        "p90": 6143,
+        "max": 6146
+      },
+      "firstClientMs": 6038,
+      "functions": {
+        "tokenizer": {
+          "invocations": 80,
+          "invocationsPerQuestion": 4.0,
+          "coldStarts": 0,
+          "initMs": {
+            "n": 0
+          },
+          "durationMs": {
+            "n": 80,
+            "min": 1.6,
+            "p50": 5.3,
+            "p90": 336.11,
+            "max": 515.29
+          },
+          "ownMs": {
+            "n": 40,
+            "min": 1.6100000000000136,
+            "p50": 3.1499999999999773,
+            "p90": 35.93000000000001,
+            "max": 42.879999999999995
+          },
+          "directions": {
+            "agent-request": 20,
+            "tool-response": 20
+          },
+          "kmsCalls": 40,
+          "detectorCalls": 40,
+          "kmsCallsPerQuestion": 2.0,
+          "detectorCallsPerQuestion": 2.0,
+          "kmsMsPerInvocation": {
+            "n": 20,
+            "min": 19,
+            "p50": 27,
+            "p90": 96,
+            "max": 109
+          },
+          "detectorMsPerInvocation": {
+            "n": 40,
+            "min": 196,
+            "p50": 239,
+            "p90": 313,
+            "max": 456
+          }
+        },
+        "restorer": {
+          "invocations": 80,
+          "invocationsPerQuestion": 4.0,
+          "coldStarts": 0,
+          "initMs": {
+            "n": 0
+          },
+          "durationMs": {
+            "n": 80,
+            "min": 1.51,
+            "p50": 1.8,
+            "p90": 6.22,
+            "max": 20.14
+          },
+          "ownMs": {
+            "n": 40,
+            "min": 1.72,
+            "p50": 1.91,
+            "p90": 11.19,
+            "max": 20.14
+          },
+          "directions": {
+            "tool-request": 20,
+            "agent-response": 20
+          },
+          "kmsCalls": 0,
+          "detectorCalls": 0,
+          "kmsCallsPerQuestion": 0.0,
+          "detectorCallsPerQuestion": 0.0,
+          "kmsMsPerInvocation": {
+            "n": 0
+          },
+          "detectorMsPerInvocation": {
+            "n": 0
+          }
+        }
+      }
+    },
+    {
+      "phase": "concurrent-1",
+      "asked": 10,
+      "window": [
+        1797247191558,
+        1797247203824
+      ],
+      "statuses": {
+        "200": 10
+      },
+      "clientMs": {
+        "n": 10,
+        "min": 5745,
+        "p50": 11842,
+        "p90": 12055,
+        "max": 12266
+      },
+      "functions": {
+        "tokenizer": {
+          "invocations": 39,
+          "invocationsPerQuestion": 3.9,
+          "coldStarts": 8,
+          "initMs": {
+            "n": 8,
+            "min": 94.76,
+            "p50": 132.41,
+            "p90": 137.01,
+            "max": 137.01
+          },
+          "durationMs": {
+            "n": 39,
+            "min": 1.64,
+            "p50": 266.42,
+            "p90": 6308.41,
+            "max": 6371.68
+          },
+          "ownMs": {
+            "n": 20,
+            "min": 2.240000000000009,
+            "p50": 122.99000000000001,
+            "p90": 5873.19,
+            "max": 5949.68
+          },
+          "directions": {
+            "agent-request": 10,
+            "tool-response": 10
+          },
+          "kmsCalls": 20,
+          "detectorCalls": 20,
+          "kmsCallsPerQuestion": 2.0,
+          "detectorCallsPerQuestion": 2.0,
+          "kmsMsPerInvocation": {
+            "n": 10,
+            "min": 27,
+            "p50": 100,
+            "p90": 114,
+            "max": 114
+          },
+          "detectorMsPerInvocation": {
+            "n": 20,
+            "min": 210,
+            "p50": 275,
+            "p90": 437,
+            "max": 507
+          }
+        },
+        "restorer": {
+          "invocations": 39,
+          "invocationsPerQuestion": 3.9,
+          "coldStarts": 0,
+          "initMs": {
+            "n": 0
+          },
+          "durationMs": {
+            "n": 39,
+            "min": 1.53,
+            "p50": 1.88,
+            "p90": 2.38,
+            "max": 6.27
+          },
+          "ownMs": {
+            "n": 19,
+            "min": 1.68,
+            "p50": 2.09,
+            "p90": 2.59,
+            "max": 6.27
+          },
+          "directions": {
+            "tool-request": 10,
+            "agent-response": 9
+          },
+          "kmsCalls": 0,
+          "detectorCalls": 0,
+          "kmsCallsPerQuestion": 0.0,
+          "detectorCallsPerQuestion": 0.0,
+          "kmsMsPerInvocation": {
+            "n": 0
+          },
+          "detectorMsPerInvocation": {
+            "n": 0
+          }
+        }
+      }
+    },
+    {
+      "phase": "concurrent-2",
+      "asked": 10,
+      "window": [
+        1797247208827,
+        1797247215742
+      ],
+      "statuses": {
+        "200": 10
+      },
+      "clientMs": {
+        "n": 10,
+        "min": 5180,
+        "p50": 5536,
+        "p90": 6911,
+        "max": 6913
+      },
+      "functions": {
+        "tokenizer": {
+          "invocations": 42,
+          "invocationsPerQuestion": 4.2,
+          "coldStarts": 0,
+          "initMs": {
+            "n": 0
+          },
+          "durationMs": {
+            "n": 42,
+            "min": 1.62,
+            "p50": 1.94,
+            "p90": 410.54,
+            "max": 559.34
+          },
+          "ownMs": {
+            "n": 22,
+            "min": 1.65,
+            "p50": 9.259999999999991,
+            "p90": 42.370000000000005,
+            "max": 128.01999999999998
+          },
+          "directions": {
+            "agent-request": 10,
+            "tool-response": 12
+          },
+          "kmsCalls": 20,
+          "detectorCalls": 20,
+          "kmsCallsPerQuestion": 2.0,
+          "detectorCallsPerQuestion": 2.0,
+          "kmsMsPerInvocation": {
+            "n": 10,
+            "min": 25,
+            "p50": 99,
+            "p90": 107,
+            "max": 112
+          },
+          "detectorMsPerInvocation": {
+            "n": 20,
+            "min": 197,
+            "p50": 254,
+            "p90": 322,
+            "max": 376
+          }
+        },
+        "restorer": {
+          "invocations": 42,
+          "invocationsPerQuestion": 4.2,
+          "coldStarts": 0,
+          "initMs": {
+            "n": 0
+          },
+          "durationMs": {
+            "n": 42,
+            "min": 1.64,
+            "p50": 2.05,
+            "p90": 10.86,
+            "max": 15.2
+          },
+          "ownMs": {
+            "n": 22,
+            "min": 2.01,
+            "p50": 2.16,
+            "p90": 3.17,
+            "max": 13.46
+          },
+          "directions": {
+            "tool-request": 12,
+            "agent-response": 10
+          },
+          "kmsCalls": 0,
+          "detectorCalls": 0,
+          "kmsCallsPerQuestion": 0.0,
+          "detectorCallsPerQuestion": 0.0,
+          "kmsMsPerInvocation": {
+            "n": 0
+          },
+          "detectorMsPerInvocation": {
+            "n": 0
+          }
+        }
+      }
+    },
+    {
+      "phase": "concurrent-3",
+      "asked": 10,
+      "window": [
+        1797247220744,
+        1797247231667
+      ],
+      "statuses": {
+        "200": 10
+      },
+      "clientMs": {
+        "n": 10,
+        "min": 5441,
+        "p50": 5445,
+        "p90": 6416,
+        "max": 10920
+      },
+      "functions": {
+        "tokenizer": {
+          "invocations": 40,
+          "invocationsPerQuestion": 4.0,
+          "coldStarts": 0,
+          "initMs": {
+            "n": 0
+          },
+          "durationMs": {
+            "n": 40,
+            "min": 1.3,
+            "p50": 20.62,
+            "p90": 434.69,
+            "max": 553.84
+          },
+          "ownMs": {
+            "n": 20,
+            "min": 1.6499999999999773,
+            "p50": 2.6200000000000045,
+            "p90": 31.30000000000001,
+            "max": 43.84000000000003
+          },
+          "directions": {
+            "agent-request": 10,
+            "tool-response": 10
+          },
+          "kmsCalls": 20,
+          "detectorCalls": 20,
+          "kmsCallsPerQuestion": 2.0,
+          "detectorCallsPerQuestion": 2.0,
+          "kmsMsPerInvocation": {
+            "n": 10,
+            "min": 22,
+            "p50": 95,
+            "p90": 106,
+            "max": 109
+          },
+          "detectorMsPerInvocation": {
+            "n": 20,
+            "min": 214,
+            "p50": 295,
+            "p90": 334,
+            "max": 418
+          }
+        },
+        "restorer": {
+          "invocations": 40,
+          "invocationsPerQuestion": 4.0,
+          "coldStarts": 1,
+          "initMs": {
+            "n": 1,
+            "min": 130.78,
+            "p50": 130.78,
+            "p90": 130.78,
+            "max": 130.78
+          },
+          "durationMs": {
+            "n": 40,
+            "min": 1.65,
+            "p50": 1.94,
+            "p90": 2.29,
+            "max": 5645.43
+          },
+          "ownMs": {
+            "n": 20,
+            "min": 1.86,
+            "p50": 2.07,
+            "p90": 2.21,
+            "max": 12.09
+          },
+          "directions": {
+            "tool-request": 10,
+            "agent-response": 10
+          },
+          "kmsCalls": 0,
+          "detectorCalls": 0,
+          "kmsCallsPerQuestion": 0.0,
+          "detectorCallsPerQuestion": 0.0,
+          "kmsMsPerInvocation": {
+            "n": 0
+          },
+          "detectorMsPerInvocation": {
+            "n": 0
+          }
+        }
+      }
+    }
+  ],
+  "lambda": {
+    "tokenizer": {
+      "Throttles": 0.0,
+      "Errors": 0.0,
+      "ConcurrentExecutions": 10.0
+    },
+    "restorer": {
+      "Throttles": 0.0,
+      "Errors": 0.0,
+      "ConcurrentExecutions": 4.0
+    }
+  },
+  "gateways": {
+    "Entry": [
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_agent-mthqjmma2m",
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_agent-mthqjmma2m",
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_agent-mthqjmma2m",
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_agent-mthqjmma2m",
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "DeterminingPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "DeterminingPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          4738.822502451124,
+          4737.922155802416,
+          4925.625710117717,
+          4941.105937870116
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          4738.822502451124,
+          4737.922155802416,
+          4925.625710117717,
+          4941.105937870116
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          4738.822502451124,
+          4737.922155802416,
+          4925.625710117717,
+          4941.105937870116
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          5900.293533954761,
+          5014.282836834699,
+          5122.550685057241,
+          5124.1810174033235
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          5900.293533954761,
+          5014.282836834699,
+          5122.550685057241,
+          5124.1810174033235
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          5900.293533954761,
+          5014.282836834699,
+          5122.550685057241,
+          5124.1810174033235
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "InboundAuthorizationFailure",
+        "statistic": "Sum",
+        "dimensions": {
+          "ExceptionType": "UnauthorizedInboundTokenException",
+          "ResourceId": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>"
+        },
+        "values": []
+      },
+      {
+        "metric": "InboundAuthorizationSuccess",
+        "statistic": "Sum",
+        "dimensions": {
+          "ResourceId": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          28.0,
+          11.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          28.0,
+          11.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          28.0,
+          11.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          4738.822502451124,
+          4737.922155802416,
+          4925.625710117717,
+          4941.105937870116
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          4738.822502451124,
+          4737.922155802416,
+          4925.625710117717,
+          4941.105937870116
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          4738.822502451124,
+          4737.922155802416,
+          4925.625710117717,
+          4941.105937870116
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          16.375155444336993,
+          19.657188902898564,
+          19.194342495775096,
+          16.952237598644057
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          5900.293533954761,
+          5014.282836834699,
+          5122.550685057241,
+          5124.1810174033235
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          5900.293533954761,
+          5014.282836834699,
+          5122.550685057241,
+          5124.1810174033235
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          5900.293533954761,
+          5014.282836834699,
+          5122.550685057241,
+          5124.1810174033235
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          25.547669861876656,
+          27.051223118751995,
+          27.15745817494886,
+          17.77770621333498
+        ]
+      },
+      {
+        "metric": "ResourceAccessTokenFetchSuccess",
+        "statistic": "Sum",
+        "dimensions": {
+          "ProviderName": "pii-token-prod-exchange",
+          "Type": "ON_BEHALF_OF_TOKEN_EXCHANGE",
+          "WorkloadIdentityDirectory": "default",
+          "TokenVault": "default",
+          "WorkloadIdentity": "pii-token-prod-gateway-entry-<id>"
+        },
+        "values": [
+          20.0,
+          18.0,
+          10.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "TotalMismatchedPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "TotalMismatchedPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-entry-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP",
+          "Name": "InvokeHttp"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "InvokeHttp",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "notifications/initialized",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "initialize",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": []
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-entry-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "HTTP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "WorkloadAccessTokenFetchSuccess",
+        "statistic": "Sum",
+        "dimensions": {
+          "ResourceId": "arn:aws:bedrock-agentcore:us-east-2:<account>:workload-identity-directory/default/workload-identity/pii-token-prod-gateway-entry-<id>"
+        },
+        "values": [
+          3.0,
+          5.0,
+          3.0,
+          4.0
+        ]
+      },
+      {
+        "metric": "WorkloadAccessTokenFetchSuccess",
+        "statistic": "Sum",
+        "dimensions": {
+          "WorkloadIdentityDirectory": "default",
+          "WorkloadIdentity": "pii-token-prod-gateway-entry-<id>"
+        },
+        "values": [
+          3.0,
+          5.0,
+          3.0,
+          4.0
+        ]
+      }
+    ],
+    "Tools": [
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_claims-h38nfhn9pq",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_policies-p4kftd2x47",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": []
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_claims-h38nfhn9pq",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_policies-p4kftd2x47",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE"
+        },
+        "values": []
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Policies___find_by_national_id",
+          "OperationName": "PartiallyAuthorizeActions",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Claims___get_claim",
+          "OperationName": "PartiallyAuthorizeActions",
+          "Mode": "ENFORCE",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "Mode": "ENFORCE"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Policies___find_by_national_id",
+          "OperationName": "PartiallyAuthorizeActions",
+          "Mode": "ENFORCE"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Claims___get_claim",
+          "OperationName": "PartiallyAuthorizeActions",
+          "Mode": "ENFORCE"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_claims-h38nfhn9pq",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_policies-p4kftd2x47",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": []
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_claims-h38nfhn9pq",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "Policy": "pii_token_prod_allow_policies-p4kftd2x47",
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": []
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Claims___get_claim",
+          "OperationName": "PartiallyAuthorizeActions",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Policies___find_by_national_id",
+          "OperationName": "PartiallyAuthorizeActions",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Policies___find_by_national_id",
+          "OperationName": "PartiallyAuthorizeActions"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "AllowDecisions",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "ToolName": "Claims___get_claim",
+          "OperationName": "PartiallyAuthorizeActions"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "DeterminingPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "DeterminingPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          106.71895716335975,
+          118.94033802536622,
+          116.84451170262817,
+          108.96717124054314
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          6.773456148732351,
+          5.831290473485079,
+          7.055861472916946,
+          7.578697270561194
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          102.56392220744804,
+          110.6022163079901,
+          106.71895716335975,
+          101.7525332185665
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          106.71895716335975,
+          118.94033802536622,
+          116.84451170262817,
+          108.96717124054314
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          92.99340258536282,
+          106.71895716335975,
+          107.22874103819869,
+          97.01723378487252
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          132.5820085113441,
+          125.34551829289258,
+          140.69554940917527,
+          114.55802738427012
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          10.135431652164204,
+          7.774646785822936,
+          9.849732675807628,
+          9.924581943743341
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          126.99400600767343,
+          128.51603223536154,
+          117.39085287969571,
+          134.93450737910166
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          132.5820085113441,
+          125.34551829289258,
+          140.69554940917527,
+          114.55802738427012
+        ]
+      },
+      {
+        "metric": "Duration",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          124.69516814398357,
+          125.78937365838121,
+          125.78937365838121,
+          116.05587644721102
+        ]
+      },
+      {
+        "metric": "InboundAuthorizationFailure",
+        "statistic": "Sum",
+        "dimensions": {
+          "ExceptionType": "UnauthorizedInboundTokenException",
+          "ResourceId": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>"
+        },
+        "values": []
+      },
+      {
+        "metric": "InboundAuthorizationSuccess",
+        "statistic": "Sum",
+        "dimensions": {
+          "ResourceId": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>"
+        },
+        "values": [
+          84.0,
+          32.0,
+          31.0,
+          16.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          82.0,
+          32.0,
+          31.0,
+          16.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "Invocations",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "PartiallyAuthorizeActions"
+        },
+        "values": [
+          27.0,
+          11.0,
+          10.0,
+          5.0
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          106.71895716335975,
+          118.94033802536622,
+          116.84451170262817,
+          108.96717124054314
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          6.773456148732351,
+          5.831290473485079,
+          7.055861472916946,
+          7.578697270561194
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          106.71895716335975,
+          118.94033802536622,
+          116.84451170262817,
+          108.96717124054314
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          102.56392220744804,
+          110.6022163079901,
+          106.71895716335975,
+          101.7525332185665
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          92.99340258536282,
+          106.71895716335975,
+          107.22874103819869,
+          97.01723378487252
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          17.119931305372333,
+          20.131196244377268,
+          23.59703252147561,
+          16.637352268080384
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p50",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "PartiallyAuthorizeActions"
+        },
+        "values": [
+          18.520426470310223,
+          19.501679769814558,
+          18.59412208796577,
+          22.144315868814996
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          132.5820085113441,
+          125.34551829289258,
+          140.69554940917527,
+          114.55802738427012
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          10.135431652164204,
+          7.774646785822936,
+          9.849732675807628,
+          9.924581943743341
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          132.5820085113441,
+          125.34551829289258,
+          140.69554940917527,
+          114.55802738427012
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          126.99400600767343,
+          128.51603223536154,
+          117.39085287969571,
+          134.93450737910166
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          124.69516814398357,
+          125.78937365838121,
+          125.78937365838121,
+          116.05587644721102
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          26.03933161301299,
+          24.0962416259714,
+          27.968833030560585,
+          19.89718609458047
+        ]
+      },
+      {
+        "metric": "Latency",
+        "statistic": "p90",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "PartiallyAuthorizeActions"
+        },
+        "values": [
+          24.709494201731783,
+          25.42621184596417,
+          25.547669861876656,
+          26.745742766514194
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "SystemErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          26.09454146812129,
+          26.9776588434341,
+          26.79462220126615,
+          23.22515441988786
+        ]
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          26.09454146812129,
+          26.9776588434341,
+          26.79462220126615,
+          23.22515441988786
+        ]
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p50",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          26.09454146812129,
+          26.9776588434341,
+          26.79462220126615,
+          23.22515441988786
+        ]
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          32.576366512032315,
+          30.912680532870763,
+          33.68139591018286,
+          26.50171564131647
+        ]
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          32.576366512032315,
+          30.912680532870763,
+          33.68139591018286,
+          26.50171564131647
+        ]
+      },
+      {
+        "metric": "TargetExecutionTime",
+        "statistic": "p90",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          32.576366512032315,
+          30.912680532870763,
+          33.68139591018286,
+          26.50171564131647
+        ]
+      },
+      {
+        "metric": "TargetType.LAMBDA",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "TargetType.LAMBDA",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "TargetType.LAMBDA",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "TargetType.LAMBDA",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          28.0,
+          10.0,
+          11.0,
+          6.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "Throttles",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "TotalMismatchedPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction",
+          "PolicyEngine": "pii_token_prod_policy-mjilyhk3ik"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "TotalMismatchedPolicies",
+        "statistic": "Sum",
+        "dimensions": {
+          "TargetResource": "pii-token-prod-gateway-tools-<id>",
+          "OperationName": "AuthorizeAction"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Policies___find_by_national_id"
+        },
+        "values": []
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP",
+          "Name": "Claims___get_claim"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "server/discover",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/call",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Method": "tools/list",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "metric": "UserErrors",
+        "statistic": "Sum",
+        "dimensions": {
+          "Resource": "arn:aws:bedrock-agentcore:us-east-2:<account>:gateway/pii-token-prod-gateway-tools-<id>",
+          "Operation": "InvokeGateway",
+          "Protocol": "MCP"
+        },
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    ]
+  }
+}

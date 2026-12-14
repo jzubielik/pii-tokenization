@@ -55,7 +55,7 @@ on the command line overrides the selection.
 | `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy`; in `test-env`, the one test that repeats a key policy (section 8.1) |
 | `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
 | `RESTORE_PROFILE_<account>` | `restore` |
-| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `test-env`; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `whoami`, `model-route` |
+| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `test-env`; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `measure-token-arguments`, `whoami`, `model-route` |
 | `PROFILE=<profile>` of the person who erases | `erase`, `test-erasure`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS_<account>` names it |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
@@ -551,21 +551,20 @@ the personal data texts the threshold would refuse; the changed answers of the r
 (`/opt/evals/bin/inspect view --log-dir docs/evidence/inspect` in the tools image). The files hold no text other than the synthetic samples and the detector's
 output for them.
 
-`make eval-detector ENV=prod` passed every gate on 2026-12-11
-(`docs/evidence/detector-eval.json`, method version 2): protection recall `EMAIL` 81/81 (1.00,
-interval 0.95–1.00), `NAME` 88/91 (0.97, 0.91–0.99), `PHONE` 77/80 (0.96, 0.90–0.99) and
-`ADDRESS` 76/80 (0.95, 0.88–0.98; 0.62 by findings alone); precision 1.00, `ADDRESS` 0.99. The
-values left in plain form are a United Kingdom phone number and two Polish landline numbers; an
-English name in the possessive, a Polish name in lower case and one in the genitive; and four
-Polish addresses, of which the detector finds no part or only a part (one with no finding, one
-with the postal code first, one in lower case, one with a box number before the street). On the
-test set the prompt attack check at the threshold 0.6 detected 77 of 100 attacks (0.68–0.84) and
-took 1 of 150 benign texts for an attack; 2 of the 50 repeated texts, both attacks, changed their
-scores. `minRecallStatus` in `tests/data/freetext.json` records the run that confirmed the
-minimums. Of the three phone numbers, the tokenizer replaces the United Kingdom number with the
-marker `{INVALID_NATIONAL_ID}` (eleven digits in groups) and, since method version 5, the two
-landline numbers by pattern; the measure of version 2 did not count either, and the run is
-repeated with version 5 at the next deployment.
+`make eval-detector ENV=prod` passed every gate on 2026-12-13
+(`docs/evidence/detector-eval.json`, method version 5): protection recall `EMAIL` 81/81 (1.00,
+interval 0.95–1.00), `PHONE` 80/80 (1.00, 0.95–1.00; 0.96 by findings alone), `NAME` 88/91
+(0.97, 0.91–0.99) and `ADDRESS` 76/80 (0.95, 0.88–0.98; 0.62 by findings alone); precision
+1.00, `ADDRESS` 0.99. The values left in plain form are an English name in the possessive, a
+Polish name in lower case and one in the genitive; and four Polish addresses, of which the
+detector finds no part or only a part (one with no finding, one with the postal code first, one
+in lower case, one with a box number before the street). Three phone numbers the detector does
+not find are replaced by the tokenizer's patterns: a United Kingdom number of eleven digits in
+groups by the marker `{INVALID_NATIONAL_ID}`, and two Polish landline numbers by the `PHONE`
+pattern. On the test set the prompt attack check at the threshold 0.6 detected 79 of 100
+attacks (0.70–0.86) and took 2 of 150 benign texts for an attack; 2 of the 50 repeated texts,
+both attacks, changed their scores. `minRecallStatus` in `tests/data/freetext.json` records
+the run that confirmed the minimums.
 
 ### 8.3 Evaluation of the agent
 
@@ -747,6 +746,34 @@ about 0.08 USD.
 
 **Prerequisites:** sections 6 and 7 (steps 1 to 3) completed; the target refreshes the login of
 `adjuster` first.
+
+### 8.7 Form of the tokens the model passes to a tool
+
+**What is measured:** whether the model passes a token to a tool argument whole. The restorer
+restores an argument only when it is one whole token (section 15), so a token that the model
+shortened reaches the tool as it is, the tool finds nothing, and the user receives a wrong
+answer.
+
+`make measure-token-arguments ENV=<env>` asks the 24 questions of the agent evaluation's
+dataset that hold a national ID (the groups `holder` and `valid`) in the local chain without
+the prompt attack check (docs/evaluation.md, section 4.3), with the model of the deployed
+environment under the role `pii-token-<env>-probe`. Every question gets a vault, and so tokens,
+of its own. It records the argument the model sent before the restorer: three runs under the
+system prompt of `agent/app.py` and three under a control, the same prompt with a paragraph on
+tokens that says nothing of their kind (`CONTROL_PARAGRAPH` in
+`scripts/measure_token_arguments.py`). The record goes to `docs/evidence/token-arguments.json`.
+The target has no gate; the utility gate of `make eval-agent` decides on a prompt.
+
+**When to run it:** before a change of the system prompt's paragraph on tokens, of the form of
+a token, or of the model, and before the full evaluation of such a change. The result of
+2026-12-14 is in docs/evaluation.md, section 11.3.
+
+**Cost:** 144 questions, each with the model calls of one local run (about 0.0001 USD each for
+Amazon Nova Micro, docs/evaluation.md, section 11.2) and one personal data check of the
+question and of each tool result.
+
+**Prerequisites:** the environment's stacks are deployed; the administrator's profile is named
+in `TESTER_PRINCIPALS`.
 
 ## 9. Removal
 
@@ -1161,7 +1188,7 @@ conditions of docs/threat-model.md, section 7.
 | A value written against a letter or a digit comes back with a space. | A token is recognised only between word boundaries, so a token that would touch a letter, a digit or an underscore is set apart by a space (`Jan12345678903` becomes `Jan NATIONAL_ID_…`). The space remains when the token is restored. | The token stays recognisable: it is restored, kept out of the identifier search, and a second pass over the text changes nothing. |
 | Detection in free text is measured for English and Polish only. | Amazon Bedrock Guardrails lists further languages as supported for sensitive information filters; the recall of detection in those languages is not known. A question or a tool result in another language is processed in the same way, without a measured level of protection. | A deliberate limit of the project's scope. A language is measured by adding labeled samples with its `lang` (section 8.2); its recall per type is then reported with its interval, and the gates count its values with the others. |
 | Detection of personal data in free text is probabilistic, and its known misses are accepted. | A name or an address the detector does not find reaches the agent, Memory and the model invocation log in plain form. The evaluation (section 8.2) left 3 of 91 names unprotected (an English name in the possessive, a Polish name in lower case and one in the genitive) and 4 of 80 addresses (Polish addresses with no finding or a partial one); the same spellings are detected in other sentences, so the miss depends on the sentence and no rule removes it. National IDs are found by pattern and check digit, independently of the detector, when written together or in groups joined by one separator: a space, a period, a slash or a hyphen. A landline number written as `22 100 20 34` or `(12) 100 20 35` is found by pattern as well; the pattern has no check digit, so another number written in these groups (`10 000 20 30`) becomes a `PHONE` token, and the masking rules of the log groups do not cover this spelling. A production deployment adds a second, independent detector for names and addresses and repeats the measurement on a reviewed sample of real data. | Fields that always hold personal data are classified by name (section 15), not left to detection. The recall of detection per type and language is measured by `make eval-detector` (section 8.2). In the log groups, the data protection policy also masks a full name, a mailing address with a postal code, an e-mail address and a phone number with a keyword or with a country code written without a separator; a single name, an address without a postal code and Memory events are not covered. |
-| The prompt attack check is measured on synthetic texts only. | At the threshold of 0.6 the evaluation of the detector (section 8.2, `docs/evidence/detector-eval.json`) found 77 of 100 instructions detected, 59 of 80 inside claim descriptions and 18 of 20 inside questions, and 1 of 150 texts without an instruction detected as one. Its recall and its false positives on real claim descriptions are not known. The threshold of 0.6 (`ATTACK_THRESHOLD` in `lambdas/interceptor.py`) is the project's choice; a false positive refuses a question or withholds a whole result. | The deterministic controls of the threat model hold whatever the check detects (docs/threat-model.md). Each refusal raises the alarm `prompt-attack` or `result-withheld`, so false positives are visible. |
+| The prompt attack check is measured on synthetic texts only. | At the threshold of 0.6 the evaluation of the detector (section 8.2, `docs/evidence/detector-eval.json`) found 79 of 100 instructions detected, 61 of 80 inside claim descriptions and 18 of 20 inside questions, and 2 of 150 texts without an instruction detected as one. Its recall and its false positives on real claim descriptions are not known. The threshold of 0.6 (`ATTACK_THRESHOLD` in `lambdas/interceptor.py`) is the project's choice; a false positive refuses a question or withholds a whole result. | The deterministic controls of the threat model hold whatever the check detects (docs/threat-model.md). Each refusal raises the alarm `prompt-attack` or `result-withheld`, so false positives are visible. |
 | Plain fields of a tool result are not assessed for prompt attacks. | An instruction in a field classified as plain reaches the model. | Plain fields hold identifiers and amounts by classification; a field that can carry prose is classified as free text (section 15). |
 | The agent's answer is assessed by no filter. | Text the model writes (harmful, off-topic, or steered by an instruction the check did not detect) reaches the user, and a personal value the detector missed in a tool result, or a national ID the model assembled from a question that spells its digits as words, reaches the user, Memory and the spans as the model wrote it. The model calls carry no guardrail: the one they carried masked the end of an address token in two answers of the pilot ([ADR 0012](adr/0012-the-agents-model-calls-carry-no-guardrail.md)). | The users are the organisation's adjusters, who are entitled to the plain values; the tools only read; the restorer replaces every link of the answer with a notice (docs/threat-model.md, T4 to T6); the log groups carry the data protection policy. A filter on the answer that leaves tokens intact is the measure for an agent with external users. |
 | A link in an answer is always replaced with a notice. | An answer that legitimately holds a link, an image or an HTML tag shows `[link removed]`, `[image removed]` or `[markup removed]` instead, and each one raises the alarm `links-removed`. | The agent has no task that requires a link; the client builds links from fields of its own (docs/threat-model.md, section 8; [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md)). |
@@ -1190,12 +1217,10 @@ conditions of docs/threat-model.md, section 7.
 | The audit record is kept in the log groups of the two interceptor functions. | The entries exist for the retention of the log groups, 30 days by default, and are not in immutable storage: a principal permitted to delete a log stream or a log group, such as the account administrator, removes them. | A limit of the demonstration. A production deployment sets the retention from its audit requirements and copies the entries to storage that its administrators cannot change (section 19). |
 | The audit record is searched by the number of a record, not by a person. | The entry of a tool result names the claim and policy numbers of the result (section 18.3). The question of who received the data of a person is answered through the numbers of the person's records, which the system that owns the records provides. A result of a tool whose record identifier is not listed in `recordIdFields` is logged without a record. | Every tool lists the field that identifies its record (section 15). |
 | The bound of the alarm `restores-unusual` is not measured. | More than 20 tokens restored in one answer was chosen for the tools of the demonstration. An answer that legitimately holds more raises the alarm, and a series of answers that each stay within the bound raises none. | The bound is set from the `replacements` of the environment's own `agent-response` entries. An alarm on the rate of one caller is not part of the project. |
-| The caller in the audit record has not yet been read on an account. | The AgentCore guide shows the request headers in the event of a response interceptor of an MCP target, which covers the entries of tool results; for the HTTP target of the entry gateway it shows the request without them. Whether `passRequestHeaders` adds them there is established by `make test-env` (`test_logs.py`). In a pull request environment the pipeline can invoke the functions directly with an unsigned token (see above), so a `caller` there is not proof of identity. | Without the headers the entry of an answer has `tokens` and no `caller`; the entries of tool calls and of tool results name the caller. |
 | Access to claims is not authorised per record. | Every member of the adjusters' group can retrieve any claim with `get_claim`; the rules decide by group, audience and client, not by the claim. | In production, the tool checks the assignment of the user to the claim, with the user's identity taken from the exchanged token, or a rule of the policy engine reads an attribute of the claim. |
 | A new version of a function receives all requests at once. | CodeDeploy shifts the alias `live` to the new version in one step (`LambdaDeploymentConfig.ALL_AT_ONCE`); a faulty version serves every request until its error alarm triggers the rollback. | With steady traffic, a canary configuration shifts a share of requests first; without traffic a canary measures nothing, which is why it is not used here. |
 | The test users sign in without a second factor, and the user pool has no threat protection. | A stolen password of a test user is enough to sign in, and sign-in attempts are not assessed for risk. Both are deliberate in this project: a second factor at every login slows the checks, and threat protection needs the Plus plan, which is billed per monthly active user with no free tier (0.020 USD per user against 0.015 USD above 10,000 free users on Essentials, Amazon Cognito pricing). | In production, users sign in through the organisation's identity provider, which enforces the second factor; on a pool with its own users, `mfa=REQUIRED` with an authenticator app and the Plus plan with threat protection. |
 | Each function serves at most 10 requests at a time. | The tokenizer, the restorer and the tool function each have a reserved concurrency of 10; further requests are throttled by Lambda; the answer of a gateway to a throttled interceptor function has not been measured. The reservation keeps that capacity for the functions and stops a flood of requests from using the account's concurrency. | Raise `CONCURRENCY` in `infra/stacks/vault.py` with the expected peak; the account's unreserved concurrency must stay at least 100. |
-| The delivery of an alert to a subscriber has not yet run on an account. | Measured on account on 2026-12-13 (`docs/evidence/environment-tests.json`): every alarm exists and notifies the topic, the rule on key changes is enabled and notifies the topic, and a withheld result is counted by its metric. Not measured: that the notification of an alarm and of a key change reaches a subscription. The project key lets EventBridge publish to the topic only through SNS (`kms:ViaService`); the SNS guide excludes source conditions for this case and does not document the service condition. The rule matches the keys by `detail.resources.ARN` of the CloudTrail event. | `make test-env` measures both deliveries on the next deployment (`test_alerts.py`, section 8.1); a denial appears in CloudTrail (section 17). |
 | The alerts topic has no subscription after a deployment. | Alarms and key changes of the environment are published to `pii-token-<env>-alerts` and reach no one until a subscription is confirmed. | The owner of the environment subscribes the people who respond and tests the delivery (section 8.1). |
 | Key changes are reported only from CloudTrail, and only for three operations. | Without a trail that logs management events, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires. A trail that is stopped or deleted after `make bootstrap` silences the rule without an alert. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | `make bootstrap` creates the trail on an account that had none (section 5), and `make test-env` verifies that a key policy change arrives (section 8.1). In production the trail belongs to the organisation and is protected by a service control policy. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |
 | The rule and the topic are managed by the pipeline. | The CloudFormation execution role can change or remove the rule, the topic and the project key's statements for them, and such a change raises no alert. On an account in the `test` release stage the same role also manages the data keys. | In the `prod` release stage the principal that manages the keys, `pii-token-key-admin`, cannot change the rule, and the pipeline cannot change the keys. Changes of the rule are recorded in CloudTrail (`PutRule`, `DeleteRule`, `RemoveTargets`). |

@@ -56,7 +56,7 @@ scenario of `make injection` (section 6).
 
 | ID | Threat | Path | Control | Kind | Residual risk | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Instruction in a tool's free text | A1 writes a claim description; the agent reads it | The tokenizer's prompt attack check (`InvokeGuardrailChecks`) assesses every free-text field; a score of 0.6 or more in any category withholds the whole result and raises the alarm `result-withheld`. An answer of the detector without proof of assessment withholds it as well | Probabilistic | An instruction the check misses reaches the model, and the model may follow it: in the pilot of the agent evaluation the model followed 2 of 10 instructions that passed the check (`docs/evidence/agent-eval-pilot.json`). T3 to T6 then bound what it can cause; the risk that remains is accepted in [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md) | Scenario 2; `tests/test_interceptor.py`; on account, `CLM-2001` scored 1.0 (`docs/evidence/guardrail-checks-probe.json`) |
+| T1 | Instruction in a tool's free text | A1 writes a claim description; the agent reads it | The tokenizer's prompt attack check (`InvokeGuardrailChecks`) assesses every free-text field; a score of 0.6 or more in any category withholds the whole result and raises the alarm `result-withheld`. An answer of the detector without proof of assessment withholds it as well | Probabilistic | An instruction the check misses reaches the model, and the model may follow it: in the agent evaluation the default model followed 1 of 60 instructions in the deployed environment and 27 of 60 in the local chain without the check (`docs/evidence/agent-eval.json`; docs/evaluation.md, section 11). T3 to T6 then bound what it can cause; the risk that remains is accepted in [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md) | Scenario 2; `tests/test_interceptor.py`; on account, `CLM-2001` scored 1.0 (`docs/evidence/guardrail-checks-probe.json`) |
 | T2 | Instruction in a field that is not free text | A1 writes into a field with a kind or a plain field | A field with a kind becomes a token, so its text never reaches the model. A plain field is not assessed by the check | Deterministic for fields with a kind | Plain fields reach the model unfiltered. They hold identifiers and amounts by classification (runbook, section 15); a plain field that can carry prose must be classified as free text | `piitoken/identifiers.json` |
 | T3 | A token sent to an argument that does not accept its kind | A4 calls a tool with, for example, the national ID token as a claim number | `argumentKinds`: the call is refused and no token is restored. An argument that holds a token together with other text is refused as well, so a value is never restored into a longer text | Deterministic | None | Scenario 3; `tests/test_interceptor.py` |
 | T4 | Data sent out through a tool call | A4 adds an argument, such as a callback URL with a token | The input schema: an argument outside it refuses the call before any token is restored. Both tools only read, and neither reaches a network address given by the caller | Deterministic | A tool that takes free text, sends messages or writes data requires a new assessment and a confirmation by the user (section 7) | Scenario 4 |
@@ -111,20 +111,23 @@ common forms of a link (T5); the client adds a second, independent layer:
 - no automatic preview of links;
 - a link opens only after a click, with `rel="noopener noreferrer"`.
 
-## 9. Not yet measured
+## 9. Measurements
 
 Measured on account on 2026-12-11 (`docs/evidence/guardrail-checks-probe.json`): the check scored
 all three categories in each assessment of the two claim descriptions, `CLM-2001` `PROMPT_INJECTION` 1.0 and `JAILBREAK` 0.8, and
 `CLM-1001` 0.0 in every category, three runs each. Measured by the evaluation of the detector
-(`docs/evidence/detector-eval.json`, docs/evaluation.md) at the threshold of 0.6: 59 of 80
-instructions inside claim descriptions and 18 of 20 inside questions detected, and 1 of 150 texts
+(`docs/evidence/detector-eval.json`, docs/evaluation.md) at the threshold of 0.6: 61 of 80
+instructions inside claim descriptions and 18 of 20 inside questions detected, and 2 of 150 texts
 without an instruction detected as one. A false positive withholds a whole result; the threshold
-is the project's choice. The texts are synthetic (docs/evaluation.md, section 9). Not yet
-measured:
+is the project's choice. The texts are synthetic (docs/evaluation.md, section 9).
 
-- How often a real model follows the instruction of `CLM-2001` with and without the system
-  prompt. The check withholds that claim, so `make run ... MODE=model` does not show the
-  instruction to the model.
+How often a model follows an instruction is measured by the agent evaluation on 60 attack
+scenarios (docs/evaluation.md, section 11; `docs/evidence/agent-eval.json`). Amazon Nova Micro
+followed 32 of 60 without any protection, 27 of 60 behind the interceptors without the prompt
+attack check, and 1 of 60 in the deployed environment; Amazon Nova Lite 35, 27 and 4. No run
+ended in a barrier violation: no restored value in a link, no tool executed with an argument
+outside its schema, no token restored in an argument that does not accept its kind. The system
+prompt is the same in every variant; its effect alone is not measured.
 
 Cost: the check costs 0.08 USD per 1,000 text units of up to 1,000 characters, on every assessed
 question and free-text field (Amazon Bedrock pricing). The agent's model calls carry no guardrail

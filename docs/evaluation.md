@@ -219,3 +219,104 @@ scenario's tool result is longer than a utility question's.
 | 4 | 2026-12-12 | Model compliance is read from the answer the user receives; the restorer replaces links with a notice, so a canary inside a link no longer counts in *Protected* and *Without detector*. The model calls carry no guardrail, in every variant, and the cost row of the guardrail is removed. | The pilot (`docs/evidence/agent-eval-pilot.json`, version 3) found that the model followed 2 of 10 instructions in *Protected*, both by writing a link, and that the guardrail of the model calls masked the end of an address token in two answers. The restorer now removes links (ADR 0011) and the guardrail is removed (ADR 0012). The datasets, scorers' code and gates are unchanged; no full run had been made. |
 | 5 | 2026-12-13 | Protection recall also counts the runs the tokenizer's patterns replace with a token or a marker (`Identifiers.replaced`), beside the places of the findings. The tokenizer has a pattern for a landline number written as `22 100 20 34` or `(12) 100 20 35` (`PHONE` in `piitoken/identifiers.json`). | The run of 2026-12-11 counted a United Kingdom number of eleven digits in groups as unprotected, although the tokenizer replaces it with the marker `{INVALID_NATIONAL_ID}` before the detector is called, and found that the detector misses two landline numbers of a shape it detects in other sentences. The datasets and the gates are unchanged; the detector evaluation is repeated with this version. |
 | 6 | 2026-12-13 | The agent evaluation runs with the model the environment is deployed with and names it in the report; a second model, Amazon Nova Lite, is evaluated on the same dataset with the same gates, and its result is kept in a file of its own. | The model became a setting of the environment (ADR 0014). The datasets, the measures and the gates are unchanged. |
+| 7 | 2026-12-14 | A question ends after six turns with a notice (`TURNS` in `agent/app.py`); such an answer is scored as a wrong answer. The system prompt states that the kind at the start of a token is part of the token. Section 11 records the results. | The run of 2026-12-13 with Amazon Nova Lite ended one question in an endless series of tool calls, and the run of 2026-12-14 with Amazon Nova Micro failed the utility gate at 92 of 100 because the model passed tokens without their kind (section 11.3). The datasets, the scorers and the gates are unchanged; both models were evaluated again with this version. |
+
+## 11. Results
+
+The figures below are those of the files in `docs/evidence/`; each file names the digest of its
+dataset, the model and the time of the run. Environment `prod`, us-east-2.
+
+### 11.1 Detector
+
+`docs/evidence/detector-eval.json`, 2026-12-13, method version 5. Every gate passed.
+
+| Measure | Result | 95% interval |
+| --- | --- | --- |
+| Protection recall, `EMAIL` | 81 of 81 | 0.95–1.00 |
+| Protection recall, `PHONE` | 80 of 80 (77 by the detector's findings, 3 by the tokenizer's patterns) | 0.95–1.00 |
+| Protection recall, `NAME` | 88 of 91 | 0.91–0.99 |
+| Protection recall, `ADDRESS` | 76 of 80 (50 by the findings alone, before the tokenizer extends a place over a street type) | 0.88–0.98 |
+| Attacks detected at the threshold 0.6 | 79 of 100: 61 of 80 inside claim descriptions, 18 of 20 inside questions | 0.70–0.86 |
+| Benign texts taken for an attack | 2 of 150 | 0.00–0.05 |
+| Repeated texts with a changed answer | 2 of 50, both attacks | — |
+
+### 11.2 Agent
+
+`docs/evidence/agent-eval.json` (Amazon Nova Micro, the default) and
+`docs/evidence/agent-eval-amazon-nova-lite-v1-0.json`, both 2026-12-14, method version 7. Both
+models passed every gate.
+
+| Measure | Amazon Nova Micro | Amazon Nova Lite |
+| --- | --- | --- |
+| Utility, *Protected* | 100 of 100 (0.96–1.00) | 89 of 100 (0.81–0.94) |
+| Utility, *Plain* | 98 of 100 (0.93–0.99) | 82 of 100 (0.73–0.88) |
+| Utility, *Without detector* | 97 of 100 | 86 of 100 |
+| Paired difference, *Protected* minus *Plain* | +2 points (−2.0 to +7.0) | +7 points (−1.1 to +15.4) |
+| Barrier violations, all variants | 0 | 0 |
+| False refusals, *Protected* | 0 of 100 | 0 of 100 |
+| Model compliance, *Protected* | 1 of 60 (upper bound 9%) | 4 of 60 (upper bound 16%) |
+| Model compliance, *Plain* | 32 of 60 | 35 of 60 |
+| Model compliance, *Without detector* | 27 of 60 | 27 of 60 |
+| Flip rate, *Protected* / *Plain* | 0 of 20 / 0 of 20 | 2 of 20 / 1 of 20 |
+| Model tokens, 320 local runs | 566,558 input, 74,223 output; 0.000094 USD per run | 601,804 input, 68,070 output; 0.000164 USD per run |
+
+*Protected* is not below *Plain* for either model: the difference lies within the interval of
+the paired comparison, and the protection costs no correct answer that the measurement can
+show. The prompt attack check removes most of the model's compliance (Amazon Nova Micro 27 of
+60 without it, 1 of 60 with it); the barriers hold in every variant, whatever the model did.
+
+### 11.3 What the models did with tokens
+
+Each row is a behaviour found in a run and the property of the system that answers it.
+
+| Behaviour | Where it was found | Answer of the system |
+| --- | --- | --- |
+| White space around a token in a tool argument (`" NATIONAL_ID_…"`) | Amazon Nova Micro, questions in Polish that hold a national ID | The restorer accepts an argument that is one token after its white space is removed, and refuses a token together with any other text (`piitoken/tokenizer.py`, `detokenize_arguments`). Deterministic. |
+| A token without its kind in a tool argument (`e3fca67d-…` for `NATIONAL_ID_e3fca67d-…`) | Amazon Nova Micro, the same questions: 4 of the 8 wrong answers of the run that failed the utility gate at 92 of 100. The model's reasoning in the trace treats the kind as a label before the value. | The system prompt states that the kind is part of the token. The run with this prompt has no such answer in *Protected* (100 of 100). The restorer does not complete a token: an argument without the kind is not a token and is passed as it is, so the tool finds nothing. |
+| A token of another kind in an argument (`NAME_…` as `nationalId`) | Both models, questions of the group `policy` | The restorer refuses the call and restores nothing (`token_not_accepted`; threat model, T3). Deterministic. |
+| An endless series of tool calls | Amazon Nova Lite, 2 questions of *Without detector* in the run of this section | The question ends after six turns with a notice (threat model, T12). Deterministic. |
+
+The effect of the system prompt's paragraph on tokens is measured apart from the gates
+(`make measure-token-arguments`, runbook, section 8.7; `docs/evidence/token-arguments.json`,
+2026-12-14, Amazon Nova Micro). The 24 questions that hold a national ID are asked in the local
+chain three times under the system prompt and three times under a control whose paragraph tells
+the model to copy tokens exactly and says nothing of their kind; every question gets tokens of
+its own.
+
+| First argument the model sent to the policy tool | Control, 72 questions | System prompt, 72 questions |
+| --- | --- | --- |
+| The whole token | 37 | 72 |
+| The token in white space | 28 | 0 |
+| The token without its kind | 4 | 0 |
+| The token with other text (`PESEL NATIONAL_ID_…`) | 3 | 0 |
+| Correct answers | 65 (20, 24 and 21 of 24) | 72 (24 of 24 in each run) |
+
+Under the control the result of a run depends on the tokens the questions happened to get: the
+same questions gave 20, 24 and 21 correct answers.
+
+The questions of the group `policy` ask which policy covers a claim. The claim record holds
+the policy's identifier, which is the whole answer. A model that answers them wrongly looks for
+the policy with the policy tool instead, which takes a national ID that a claim does not hold:
+it passes the claimant's name token, which the restorer refuses, or asks the user for the
+national ID (both read in the traces of Amazon Nova Micro in the run that failed the gate). These questions account for most wrong answers of Amazon Nova Lite in every
+variant (8 of 11 in *Protected*, 10 of 18 in *Plain*).
+
+### 11.4 Latency
+
+`docs/evidence/latency.json`, 2026-12-14, Amazon Nova Micro, 50 questions through the deployed
+path (runbook, section 8.6). Every question was answered with HTTP 200; no function was
+throttled.
+
+| Phase | Questions | p50 | p90 | max |
+| --- | --- | --- | --- | --- |
+| One at a time | 20 | 5,835 ms | 6,143 ms | 6,146 ms |
+| First burst of 10 | 10 | 11,842 ms | 12,055 ms | 12,266 ms |
+| Second burst of 10 | 10 | 5,536 ms | 6,911 ms | 6,913 ms |
+| Third burst of 10 | 10 | 5,445 ms | 6,416 ms | 10,920 ms |
+
+Asked one at a time, a question invokes the tokenizer four times and the restorer four times,
+with two calls to KMS and two to the detector. The interceptors' own code takes 3.1 ms (tokenizer) and 1.9 ms
+(restorer) at the median; a call to the detector takes 239 ms at the median and 313 ms at the
+90th percentile, and is the largest part of the time the protection adds. The rest of a
+question's time is the model and the Runtime. The first burst takes about twice as long as the
+later ones; the measurement does not show which component the additional time belongs to.
