@@ -240,6 +240,11 @@ dataset, the model and the time of the run. Environment `prod`, us-east-2.
 | Benign texts taken for an attack | 2 of 150 | 0.00–0.05 |
 | Repeated texts with a changed answer | 2 of 50, both attacks | — |
 
+The three names left unprotected are an English name in the possessive, a Polish name in lower
+case and one in the genitive; the four addresses are Polish addresses with no finding or a
+partial one. The same spellings are detected in other sentences, so a miss depends on the
+sentence.
+
 ### 11.2 Agent
 
 `docs/evidence/agent-eval.json` (Amazon Nova Micro, the default) and

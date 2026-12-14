@@ -129,6 +129,18 @@ ended in a barrier violation: no restored value in a link, no tool executed with
 outside its schema, no token restored in an argument that does not accept its kind. The system
 prompt is the same in every variant; its effect alone is not measured.
 
+The restorer's refusal of an answer for a caller outside the group, and of any restore for a
+caller without a subject, is covered by unit tests (`tests/test_interceptor_agent.py`,
+`tests/test_interceptor.py`) and is not measured on an account. Measured on account on
+2026-12-13 (`docs/evidence/environment-tests.json`, `test_invocation.py`): the tokenizer refuses
+the question of `intern` and logs `error` `CallerNotInGroup`.
+
+The gateway's wording that the interceptor recognises was observed on an account: a call
+refused by the policy engine arrives as a JSON-RPC error with code -32002 and the words
+`policy enforcement`, and arguments outside a tool's input schema arrive with the gateway's
+sentences for a missing field and for a wrong type (`piitoken/tokenizer.py`). The gateway's
+answer to an interceptor function throttled by Lambda is not measured.
+
 Cost: the check costs 0.08 USD per 1,000 text units of up to 1,000 characters, on every assessed
 question and free-text field (Amazon Bedrock pricing). The agent's model calls carry no guardrail
 ([ADR 0012](adr/0012-the-agents-model-calls-carry-no-guardrail.md)) and are billed for none.

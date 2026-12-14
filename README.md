@@ -476,6 +476,10 @@ of the demonstration:
 - The agent's answer is not assessed by a content filter; the users are the organisation's
   adjusters and the tools only read.
 - The CI workflow runs the linters and the tests only; no environment is deployed by CI.
+- The rebuild of an environment from its retained data
+  ([section 10 of the runbook](docs/runbook.md#10-rebuild-with-retained-data)) is covered by
+  unit tests of the import plan and templates; the full procedure has not been run on an
+  account with the current vault.
 
 ## License
 
