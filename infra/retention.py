@@ -12,6 +12,8 @@ from typing import Any
 
 from aws_cdk import aws_logs as logs
 
+from piitoken.vault import MAX_PREVIOUS, listed_tokens
+
 DAY = 86400
 # PutRetentionPolicy accepts these periods only, in the order of logs.RetentionDays.
 LOG_PERIODS = (
@@ -46,6 +48,12 @@ class Retention:
             raise ValueError(
                 "vaultRetentionDays must exceed memoryExpiryDays and the runtime lifetime: a token "
                 "must outlive every Memory event that can hold it"
+            )
+        retention = self.vault_retention_days * DAY
+        if listed_tokens(retention, self.reissue_window_seconds) > MAX_PREVIOUS:
+            raise ValueError(
+                "vaultRetentionDays too close to memoryExpiryDays: a value would get more tokens "
+                "than one erasure deletes"
             )
 
     @property

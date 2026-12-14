@@ -161,9 +161,9 @@ def _span_measure(session, account, env, group, ask, clock=None) -> dict:
     }
 
 
-def _erase(mac, store, kind: str, value: str) -> int:
+def _erase(mac, store, kind: str, value: str, now: int) -> int | None:
     erased.append(value)
-    return 2 if erased.count(value) == 1 else 0
+    return 1 if erased.count(value) == 1 else None
 
 
 @contextmanager

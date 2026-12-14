@@ -150,7 +150,9 @@ class VaultStack(Stack):
         )
         # make erase: the index entry of a value, then one transaction deletes it and every
         # token it lists; each Delete is authorized as a DeleteItem. No read of a token entry,
-        # so the eraser never sees a value.
+        # and no delete that returns the item (ReturnValues, or
+        # ReturnValuesOnConditionCheckFailure in a transaction), so the eraser never sees a
+        # value (DynamoDB Developer Guide, "Using IAM with DynamoDB transactions", example 4).
         eraser = self._keys_role("EraserRole", "eraser")
         eraser.add_to_principal_policy(
             iam.PolicyStatement(
@@ -160,7 +162,11 @@ class VaultStack(Stack):
             )
         )
         eraser.add_to_principal_policy(
-            iam.PolicyStatement(actions=["dynamodb:DeleteItem"], resources=[self.table.table_arn])
+            iam.PolicyStatement(
+                actions=["dynamodb:DeleteItem"],
+                resources=[self.table.table_arn],
+                conditions={"StringEqualsIfExists": {"dynamodb:ReturnValues": "NONE"}},
+            )
         )
 
         self.tools = self._function(

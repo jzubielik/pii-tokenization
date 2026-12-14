@@ -10,8 +10,10 @@ from botocore.config import Config
 from piitoken.identifiers import Identifiers
 from piitoken.vault import (
     INDEX,
+    KEPT_AFTER_EXPIRY,
     TOKEN,
     DynamoStore,
+    ErasureInterrupted,
     MemoryStore,
     TokenTaken,
     Vault,
@@ -159,17 +161,29 @@ def test_a_token_with_less_than_the_window_left_is_reissued_and_the_old_one_live
     assert vault.detokenize(f"{old} {new}") == f"{old} Jane Doe"
 
 
-def test_the_index_entry_keeps_the_earlier_tokens_that_still_live():
+def test_the_index_entry_keeps_an_earlier_token_until_ttl_has_had_time_to_delete_it():
+    """An expired entry holds its value until TTL deletes it, so it stays listed for an erasure."""
     clock = Clock()
     vault = timed(clock=clock)
-    vault.tokenize("NAME", "Jane Doe")
+    first = vault.tokenize("NAME", "Jane Doe")
     clock.now += RETENTION - WINDOW
     second = vault.tokenize("NAME", "Jane Doe")
     clock.now += RETENTION - WINDOW
     third = vault.tokenize("NAME", "Jane Doe")
     entry = vault.store.find(vault.index("NAME", "Jane Doe"))
-    # first expired before the second reissue: no longer listed.
-    assert entry.token == third and set(entry.previous) == {second}
+    assert vault.detokenize(first) == first  # expired
+    assert entry.token == third and set(entry.previous) == {first, second}
+    clock.now = entry.previous[first] + KEPT_AFTER_EXPIRY - WINDOW
+    fourth = vault.tokenize("NAME", "Jane Doe")
+    clock.now = entry.previous[first] + KEPT_AFTER_EXPIRY + RETENTION - WINDOW
+    fifth = vault.tokenize("NAME", "Jane Doe")
+    entry = vault.store.find(vault.index("NAME", "Jane Doe"))
+    assert entry.token == fifth and first not in entry.previous
+    assert {third, fourth} <= set(entry.previous) | {entry.token}
+
+
+def erased(vault, clock, value="Jane Doe"):
+    return erase(local_mac(KEY), vault.store, "NAME", value, clock.now)
 
 
 def test_erasing_a_value_removes_every_token_of_it_and_its_index_entry():
@@ -179,11 +193,62 @@ def test_erasing_a_value_removes_every_token_of_it_and_its_index_entry():
     clock.now += RETENTION - WINDOW
     second = vault.tokenize("NAME", "Jane Doe")
     other = vault.tokenize("NAME", "John Roe")
-    # Any spelling the normalization joins finds the entries.
-    assert erase(local_mac(KEY), vault.store, "NAME", "JANE  DOE") == 3
+    # Any spelling the normalization joins finds the entries. The number is of the tokens that
+    # could still be restored.
+    assert erased(vault, clock, "JANE  DOE") == 2
     assert vault.detokenize(f"{first} {second} {other}") == f"{first} {second} John Roe"
     assert len(vault.store.items) == 2
-    assert erase(local_mac(KEY), vault.store, "NAME", "Jane Doe") == 0
+    assert erased(vault, clock) is None
+
+
+def test_erasing_removes_an_expired_token_and_does_not_count_it():
+    clock = Clock()
+    vault = timed(clock=clock)
+    vault.tokenize("NAME", "Jane Doe")
+    clock.now += RETENTION - WINDOW
+    vault.tokenize("NAME", "Jane Doe")
+    clock.now += WINDOW  # the first token expired; TTL has not deleted its entry
+    assert len(vault.store.items) == 3
+    assert erased(vault, clock) == 1
+    assert vault.store.items == {}
+
+
+def reissuing(vault, clock, times: int) -> list[str]:
+    """The store reissues the value's token after each of the next reads of the index entry,
+    as a question that arrives between an erasure's read and its delete does."""
+    read, issued = vault.store.find, []
+
+    def find(index):
+        found = read(index)
+        if len(issued) < times:
+            vault.store.find = read
+            clock.now += RETENTION - WINDOW
+            issued.append(vault.tokenize("NAME", "Jane Doe"))
+            vault.store.find = find
+        return found
+
+    vault.store.find = find
+    return issued
+
+
+def test_a_token_reissued_during_an_erasure_is_erased_too():
+    clock = Clock()
+    vault = timed(clock=clock)
+    first = vault.tokenize("NAME", "Jane Doe")
+    issued = reissuing(vault, clock, 1)
+    assert erased(vault, clock) is not None
+    assert issued and vault.detokenize(f"{first} {issued[0]}") == f"{first} {issued[0]}"
+    assert vault.store.items == {}
+
+
+def test_an_erasure_that_never_reads_a_stable_entry_deletes_nothing_and_says_so():
+    clock = Clock()
+    vault = timed(clock=clock)
+    vault.tokenize("NAME", "Jane Doe")
+    issued = reissuing(vault, clock, 99)
+    with pytest.raises(ErasureInterrupted):
+        erased(vault, clock)
+    assert vault.detokenize(issued[-1]) == "Jane Doe"
 
 
 def test_an_expired_entry_is_neither_restored_nor_found_before_ttl_removes_it():
@@ -313,11 +378,22 @@ class FakeClient:
         old = put.get("ExpressionAttributeValues", {}).get(":old")
         return found is None or (old is not None and found.get("ref") == old)
 
+    def deletable(self, delete: dict) -> bool:
+        """No condition, or attribute_not_exists(#k) OR #r = :bound."""
+        found = self.items.get(delete["Key"]["token"])
+        if "ConditionExpression" not in delete or found is None:
+            return True
+        return found.get("ref") == delete["ExpressionAttributeValues"][":bound"]
+
     def transact_write_items(self, TransactItems):
         self.requests.append(TransactItems)
         if all("Delete" in t for t in TransactItems):
-            for t in TransactItems:
-                self.items.pop(t["Delete"]["Key"]["token"], None)
+            deletes = [t["Delete"] for t in TransactItems]
+            codes = ["None" if self.deletable(d) else "ConditionalCheckFailed" for d in deletes]
+            if "ConditionalCheckFailed" in codes:
+                raise Cancelled(codes)
+            for d in deletes:
+                self.items.pop(d["Key"]["token"], None)
             return
         puts = [t["Put"] for t in TransactItems]
         codes = ["None" if self.allowed(p) else "ConditionalCheckFailed" for p in puts]
@@ -416,9 +492,49 @@ def test_dynamo_store_removes_the_entries_in_one_transaction():
     resource = FakeResource()
     store = DynamoStore(resource, "vault")
     store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000)
-    assert store.remove(["mac:1", "NAME_a"]) == 2
+    assert store.remove("mac:1", "NAME_a", ["NAME_a", "NAME_gone"]) is True
     assert resource.items == {}
-    assert [list(t) for t in resource.client.requests[-1]] == [["Delete"], ["Delete"]]
+    index, *tokens = resource.client.requests[-1]
+    assert index["Delete"]["ConditionExpression"] == "attribute_not_exists(#k) OR #r = :bound"
+    assert index["Delete"]["ExpressionAttributeValues"] == {":bound": "NAME_a"}
+    assert [list(t["Delete"]) for t in tokens] == [["TableName", "Key"], ["TableName", "Key"]]
+
+
+def test_dynamo_store_removes_nothing_when_the_index_entry_names_another_token():
+    resource = FakeResource()
+    store = DynamoStore(resource, "vault")
+    store.add("mac:1", "NAME_a", "NAME", "Jane Doe", 2_000)
+    store.add("mac:1", "NAME_b", "NAME", "Jane Doe", 3_000, "NAME_a", {"NAME_a": 2_000})
+    assert store.remove("mac:1", "NAME_a", ["NAME_a"]) is False
+    assert set(resource.items) == {"mac:1", "NAME_a", "NAME_b"}
+    assert store.remove("mac:1", "NAME_b", ["NAME_b", "NAME_a"]) is True
+    assert store.remove("mac:1", "NAME_b", ["NAME_b", "NAME_a"]) is True  # already gone
+
+
+CONFLICTS = [["TransactionConflict", "None"], ["None", "TransactionConflict"]]
+
+
+@pytest.mark.parametrize("codes", CONFLICTS)
+def test_dynamo_store_reports_a_conflicting_write_as_nothing_removed(codes):
+    resource = FakeResource()
+
+    def conflict(TransactItems):
+        raise Cancelled(codes)
+
+    resource.client.transact_write_items = conflict
+    assert DynamoStore(resource, "vault").remove("mac:1", "NAME_a", ["NAME_a"]) is False
+
+
+def test_dynamo_store_passes_on_another_cancellation_of_a_removal_with_its_codes_only():
+    resource = FakeResource()
+
+    def throttled(TransactItems):
+        raise Cancelled(["ThrottlingError", "None"])
+
+    resource.client.transact_write_items = throttled
+    with pytest.raises(VaultWriteCancelled) as raised:
+        DynamoStore(resource, "vault").remove("mac:1", "NAME_a", ["NAME_a"])
+    assert raised.value.reasons == ["ThrottlingError", "None"]
 
 
 def test_dynamo_store_passes_on_other_cancellations_with_their_codes_only():
@@ -481,11 +597,13 @@ def test_dynamo_store_writes_attribute_values_in_the_dynamodb_format():
 
 
 def test_dynamo_store_removes_keys_in_the_dynamodb_format():
-    [items] = sent_transactions(lambda s: s.remove(["mac:1", "NAME_a"]))
+    [items] = sent_transactions(lambda s: s.remove("mac:1", "NAME_a", ["NAME_a"]))
     assert [t["Delete"]["Key"] for t in items] == [
         {"token": {"S": "mac:1"}},
         {"token": {"S": "NAME_a"}},
     ]
+    assert items[0]["Delete"]["ExpressionAttributeValues"] == {":bound": {"S": "NAME_a"}}
+    assert all("ReturnValuesOnConditionCheckFailure" not in t["Delete"] for t in items)
 
 
 class FakeKms:

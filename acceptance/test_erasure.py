@@ -5,6 +5,7 @@ creates: it runs after the tests of the environment, and the next question creat
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
 import pytest
@@ -24,7 +25,7 @@ def test_erase_removes_entries_then_reports_no_entry(
     eraser = environment.role("eraser")
     mac = kms_mac(eraser.client("kms"), hmac_key_arn(environment.session, environment.name))
     store = DynamoStore(eraser.resource("dynamodb"), environment.names.resource("vault"))
-    removed = erase(mac, store, KIND, VALUE)
-    record_property("entriesDeleted", removed)
-    assert removed >= 2, "no entry of the example's name: a question to the agent creates it"
-    assert erase(mac, store, KIND, VALUE) == 0
+    restorable = erase(mac, store, KIND, VALUE, int(time.time()))
+    record_property("tokensRestorableBefore", restorable)
+    assert restorable, "no live entry of the example's name: a question to the agent creates it"
+    assert erase(mac, store, KIND, VALUE, int(time.time())) is None

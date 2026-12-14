@@ -20,13 +20,14 @@ from __future__ import annotations
 import getpass
 import os
 import sys
+import time
 from typing import Any
 
 import boto3
 
 from infra.naming import Names, validate_env
 from piitoken.identifiers import Identifiers
-from piitoken.vault import DynamoStore, erase, kms_mac
+from piitoken.vault import DynamoStore, ErasureInterrupted, erase, kms_mac
 from scripts.verify_gateway_logs import role_session
 
 
@@ -61,16 +62,24 @@ def main() -> int:
     key_arn = hmac_key_arn(session.client("cloudformation"), n)
     eraser = role_session(session, account, env, "eraser", "make-erase")
     value = read_value(sys.stdin, sys.stdin.isatty())
-    removed = erase(
-        kms_mac(eraser.client("kms"), key_arn),
-        DynamoStore(eraser.resource("dynamodb"), n.resource("vault")),
-        kind,
-        value,
-    )
-    if removed:
-        print(f"make erase: {removed} entries deleted (the index entry and {removed - 1} tokens)")
-    else:
+    try:
+        restorable = erase(
+            kms_mac(eraser.client("kms"), key_arn),
+            DynamoStore(eraser.resource("dynamodb"), n.resource("vault")),
+            kind,
+            value,
+            int(time.time()),
+        )
+    except ErasureInterrupted:
+        raise SystemExit(
+            "make erase: the entries of this value changed during every attempt; "
+            "not erased, run the command again"
+        ) from None
+    if restorable is None:
         print("make erase: the vault holds no entry for this value")
+    else:
+        print(f"make erase: the entries of this value are deleted; {restorable} of its tokens "
+              "could still be restored")  # fmt: skip
     return 0
 
 

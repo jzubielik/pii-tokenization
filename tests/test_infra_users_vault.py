@@ -233,8 +233,11 @@ def test_the_eraser_finds_by_the_index_and_deletes_but_reads_no_value(app):
         "Null": {"dynamodb:LeadingKeys": "false"},
     }
     (delete,) = [s for s in eraser if s is not find]
-    # One transaction deletes the index entry and every token of the value.
+    # One transaction deletes the index entry and every token of the value. A delete can return
+    # the item it deletes, or the item a failed condition found: only without that is the role
+    # unable to read a value (DynamoDB Developer Guide, "Using IAM with DynamoDB transactions").
     assert actions([delete]) == {"dynamodb:DeleteItem"}
+    assert delete["Condition"] == {"StringEqualsIfExists": {"dynamodb:ReturnValues": "NONE"}}
     assert actions(statements(t, "pii-token-test-eraser")) == {
         "dynamodb:GetItem",
         "dynamodb:DeleteItem",

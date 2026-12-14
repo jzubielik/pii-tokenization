@@ -1328,7 +1328,7 @@ the account roles of section 3.3.
 
 | Step | Command | Executed by | Result |
 | --- | --- | --- | --- |
-| 1 | `make erase ENV=<env> KIND=<kind> PROFILE=<eraser's profile>`, then the value at the prompt | eraser | `make erase: <n> entries deleted (the index entry and <n-1> tokens)`, or `the vault holds no entry for this value`. |
+| 1 | `make erase ENV=<env> KIND=<kind> PROFILE=<eraser's profile>`, then the value at the prompt | eraser | `make erase: the entries of this value are deleted; <n> of its tokens could still be restored`, or `the vault holds no entry for this value`. |
 | 2 | Repeat step 1 for every other spelling of the value that the person's data contains. | eraser | As in step 1. |
 | 3 | Record the request, the kinds and the time of the erasure in the controller's register of requests. The register refers to the request, which the controller keeps with the person's data; it does not copy the value. | data controller | Entry in the register. |
 
@@ -1339,12 +1339,18 @@ Step details:
    of the shell history and the process list; without a terminal it is piped:
    `printf '%s' '<value>' | make erase ...`. The command computes the MAC of the kind and the
    normalized value with the HMAC key, reads the index entry, and deletes in one transaction
-   the index entry, the current token and the earlier tokens that are still alive. The role
-   reads no token entry; only the number of entries is printed. CloudTrail records the session
-   `make-erase` of the role.
+   the index entry, the current token and the earlier tokens the index entry lists, which
+   include expired ones until 30 days after their expiry. The role reads no token entry; only
+   the number of tokens that could still be restored is printed. CloudTrail records the session
+   `make-erase` of the role. The message `the entries of this value changed during every
+   attempt; not erased, run the command again` (exit code 1) means that a new token was issued
+   for the value during each of three attempts and nothing was deleted; the command is run
+   again.
 2. Normalization joins letter case, spacing, Unicode composition and phone separators only
    (section 16). `Zoe` and `Zoë`, or `St.` and `Street`, are separate values with separate
-   entries.
+   entries. A value found inside a longer one is stored with it under one token: a name inside
+   an address is part of the `ADDRESS` value (section 16, "Overlapping findings become one
+   token of one kind"), and is erased with `KIND=ADDRESS` and the whole address as the value.
 3. An erasure does not reach the recovery points or the point-in-time recovery of the vault
    table. A restore (section 12) or a point-in-time recovery returns every entry erased after
    the time it restores to. Every erasure in the register after that time is therefore

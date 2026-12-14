@@ -20,6 +20,21 @@ EXPIRES_AT = "expiresAt"
 PREVIOUS = "previous"
 VAULT_RETENTION = 30 * 86400
 REISSUE_WINDOW = 7 * 86400 + 28800
+# An expired entry holds its value until TTL deletes it, "typically within a few days" and
+# without a stated limit (DynamoDB Developer Guide, "Using time to live (TTL) in DynamoDB"). The
+# index entry lists an earlier token for this long after its expiry, so an erasure deletes it.
+KEPT_AFTER_EXPIRY = 30 * 86400
+# TransactWriteItems takes 100 actions: the index entry, the bound token and the earlier ones.
+MAX_PREVIOUS = 98
+
+
+def listed_tokens(retention: int, reissue_window: int) -> int:
+    """The most earlier tokens an index entry can list: a token is reissued no sooner than
+    retention - reissue_window after it was issued, and is listed until KEPT_AFTER_EXPIRY after
+    its expiry."""
+    return (retention + KEPT_AFTER_EXPIRY) // (retention - reissue_window) + 1
+
+
 PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
 # The parts of an answer a client may fetch or follow when it renders the answer: a Markdown
 # image or link with its destination, a reference definition, an HTML tag, a URL with a scheme,
@@ -100,9 +115,14 @@ class VaultWriteCancelled(Exception):
         self.reasons = reasons
 
 
+class ErasureInterrupted(Exception):
+    """The entries of the value changed between the read and the delete in every attempt.
+    Nothing was deleted by the last attempt; the erasure is to be run again."""
+
+
 class Entry(NamedTuple):
     """An index entry: the token bound to it, its expiry (0 when it has none) and the earlier
-    tokens of the value that have not expired yet, each with its expiry."""
+    tokens of the value whose entries may still exist, each with its expiry."""
 
     token: str
     expires_at: int
@@ -123,8 +143,10 @@ class Store(Protocol):
     def get_many(self, tokens: set[str], now: int) -> dict[str, str]:
         """The values of the tokens whose entries expire after now."""
 
-    def remove(self, keys: list[str]) -> int:
-        """Deletes the entries with these keys, all or none; their number."""
+    def remove(self, index: str, bound: str, tokens: list[str]) -> bool:
+        """Deletes the index entry and the entries of the tokens, all or none. The index entry
+        must be absent or still bound to bound: False otherwise, and nothing is deleted. A
+        token without an entry is no error."""
 
 
 class MemoryStore:
@@ -150,11 +172,13 @@ class MemoryStore:
         self.previous[index] = dict(previous or {})
         return True
 
-    def remove(self, keys: list[str]) -> int:
-        for key in keys:
+    def remove(self, index: str, bound: str, tokens: list[str]) -> bool:
+        if index in self.items and self.items[index][1] != bound:
+            return False
+        for key in (index, *tokens):
             self.items.pop(key, None)
-            self.previous.pop(key, None)
-        return len(keys)
+        self.previous.pop(index, None)
+        return True
 
     def get_many(self, tokens: set[str], now: int) -> dict[str, str]:
         return {
@@ -230,14 +254,33 @@ class DynamoStore:
                 request = response.get("UnprocessedKeys") or {}
         return found
 
-    def remove(self, keys: list[str]) -> int:
-        # Each Delete of a transaction is authorized as a DeleteItem on its own key.
-        self.client.transact_write_items(
-            TransactItems=[
-                {"Delete": {"TableName": self.table_name, "Key": {"token": key}}} for key in keys
-            ]
-        )
-        return len(keys)
+    def remove(self, index: str, bound: str, tokens: list[str]) -> bool:
+        # Each Delete of a transaction is authorized as a DeleteItem on its own key. No item is
+        # asked back, neither on success nor on a failed condition: the eraser's role is
+        # denied a delete that returns one (infra/stacks/vault.py).
+        def delete(key: str) -> dict[str, Any]:
+            return {"TableName": self.table_name, "Key": {"token": key}}
+
+        unchanged = {
+            "ConditionExpression": "attribute_not_exists(#k) OR #r = :bound",
+            "ExpressionAttributeNames": {"#k": "token", "#r": "ref"},
+            "ExpressionAttributeValues": {":bound": bound},
+        }
+        try:
+            self.client.transact_write_items(
+                TransactItems=[
+                    {"Delete": {**delete(index), **unchanged}},
+                    *({"Delete": delete(token)} for token in tokens),
+                ]
+            )
+        except self.client.exceptions.TransactionCanceledException as cancelled:
+            codes = [r.get("Code") for r in cancelled.response.get("CancellationReasons", [])]
+            # A reissue that finished (the condition) or is in progress (a conflict on any
+            # entry): the index entry is read again.
+            if codes[:1] == ["ConditionalCheckFailed"] or "TransactionConflict" in codes:
+                return False
+            raise VaultWriteCancelled([str(c) for c in codes]) from None
+        return True
 
 
 Mac = Callable[[bytes], bytes]
@@ -248,15 +291,24 @@ def index_of(mac: Mac, kind: str, value: str) -> str:
     return INDEX + mac(f"{kind}:{normalize(kind, value)}".encode()).hex()
 
 
-def erase(mac: Mac, store: Store, kind: str, value: str) -> int:
+def erase(mac: Mac, store: Store, kind: str, value: str, now: int) -> int | None:
     """Deletes every entry that holds the value of the kind: its index entry, the token bound
-    to it and the earlier tokens the index lists. Reads no value. The number of entries deleted;
-    0 when the vault holds no entry for the value."""
+    to it and the earlier tokens the index lists. Reads no value. The number of tokens that
+    could still be restored at now; None when the vault holds no entry for the value.
+
+    The delete applies only while the index entry names the token that was read: a token
+    reissued in between has an entry the read did not list, so the entry is read again
+    (DynamoDB Developer Guide, "Optimistic locking with version number"). ErasureInterrupted
+    after ATTEMPTS."""
     index = index_of(mac, kind, value)
-    found = store.find(index)
-    if not found:
-        return 0
-    return store.remove([index, found.token, *found.previous])
+    for _ in range(ATTEMPTS):
+        found = store.find(index)
+        if not found:
+            return None
+        tokens = {found.token: found.expires_at, **found.previous}
+        if store.remove(index, found.token, list(tokens)):
+            return sum(expiry > now for expiry in tokens.values())
+    raise ErasureInterrupted
 
 
 def local_mac(key: bytes) -> Mac:
@@ -296,7 +348,8 @@ class Vault:
         the spelling seen first. Both entries expire retention seconds after they are written.
         A token is returned only while more than the reissue window is left, the time a Memory
         event written now can still hold it; otherwise a new token replaces it in the index, and
-        the old one restores until it expires."""
+        the old one restores until it expires and stays listed in the index entry until
+        KEPT_AFTER_EXPIRY after that."""
         index = self.index(kind, value)
         for _ in range(ATTEMPTS):
             now = int(self._now())
@@ -305,12 +358,13 @@ class Vault:
                 return found.token
             digits = secrets.token_hex(12)
             token = f"{kind}_{digits[:8]}-{digits[8:16]}-{digits[16:]}"
-            # The index entry lists the earlier tokens that still live, so an erasure finds
-            # every entry that holds the value.
+            # The index entry lists the earlier tokens whose entries may still exist, so an
+            # erasure finds every entry that holds the value.
             previous = {}
             if found:
-                previous = {t: e for t, e in found.previous.items() if e > now}
-                if found.expires_at > now:
+                kept = now - KEPT_AFTER_EXPIRY
+                previous = {t: e for t, e in found.previous.items() if e > kept}
+                if found.expires_at > kept:
                     previous[found.token] = found.expires_at
             expires_at = now + self.retention
             replacing = found.token if found else None

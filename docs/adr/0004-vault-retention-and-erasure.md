@@ -52,8 +52,10 @@ defaults:
    read (`attribute_not_exists(token) OR ref = :old`). Two concurrent reissues cannot both win;
    the loser reads the index again.
 4. The replaced token keeps restoring until its own expiry. The new index entry lists it with
-   its expiry under `previous`, pruned of tokens that have already expired, so that an erasure
-   finds every live entry of the value.
+   its expiry under `previous` until 30 days after that expiry (`KEPT_AFTER_EXPIRY`): an expired
+   entry holds its value until Time to Live deletes it, so an erasure deletes it as well.
+   `make deploy` refuses periods with which one value would get more tokens than one
+   transaction deletes (`MAX_PREVIOUS`).
 5. DynamoDB deletes expired items within a few days, and an expired item can be read until then
    (DynamoDB Developer Guide, "Using time to live (TTL) in DynamoDB"). The restorer therefore
    ignores a token entry whose `expiresAt` has passed, and an entry without `expiresAt`.
@@ -66,12 +68,19 @@ defaults:
    administrator therefore decides who may erase.
 2. The role may compute MACs with the HMAC key (key policy statement `EraserMac`), read index
    entries only (`GetItem` with `dynamodb:LeadingKeys` `mac:*`) and delete entries
-   (`DeleteItem`). It reads no token entry, so the value is never read back.
+   (`DeleteItem`, only with `dynamodb:ReturnValues` `NONE`). A delete can return the item it
+   deletes, and a failed condition the item it found; the condition denies both, so the role
+   reads no value (DynamoDB Developer Guide, "Using IAM with DynamoDB transactions",
+   example 4).
 3. `make erase ENV=<env> KIND=<kind>` reads the value from standard input (without echo on a
    terminal), computes the MAC of the kind and the normalized value, reads the index entry, and
-   deletes the index entry, its token and the tokens under `previous` in one transaction. It
-   prints the number of entries deleted. The session name `make-erase` identifies the call in
-   CloudTrail.
+   deletes the index entry, its token and the tokens under `previous` in one transaction. The
+   transaction applies only while the index entry names the token that was read
+   (`attribute_not_exists(token) OR ref = :bound`): a token reissued in between has an entry
+   the read did not list, so the command reads the index entry again, three times at most, and
+   then fails without a deletion (DynamoDB Developer Guide, "Optimistic locking with version
+   number"). It prints the number of tokens that could still be restored. The session name
+   `make-erase` identifies the call in CloudTrail.
 
 ## Consequences
 
@@ -91,6 +100,10 @@ defaults:
   needs its own erasure.
 - A question that tokenizes the value again after an erasure creates a new entry; the erasure
   removes what existed at its time.
+- An entry that Time to Live has not deleted 30 days after its expiry is no longer listed and
+  is not reached by an erasure; DynamoDB states no limit for the deletion.
+- The conditional delete and the condition on the role's `DeleteItem` are covered by unit tests
+  and are not measured on a deployed environment.
 
 Measured on an account: the eraser role deletes the index entry and the tokens of a value in one
 transaction, and a second erasure of the same value finds no entry (`acceptance/test_erasure.py`,

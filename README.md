@@ -325,7 +325,7 @@ vault retention that does not exceed that sum, and any period outside the servic
 When the data controller grants a request for erasure, `make erase ENV=<env> KIND=<kind>`
 deletes every vault entry of one value as `pii-token-<env>-eraser`, a role that computes MACs
 and deletes entries but reads no value. The value is typed without echo; the command prints only
-the number of entries deleted. Tokens of the value left in Memory and in the logs can no longer
+the number of its tokens that could still be restored. Tokens of the value left in Memory and in the logs can no longer
 be restored. Recovery points and point-in-time recovery still hold the entries for 35 days, so
 the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md#182-erasing-a-persons-data);
 [ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)).

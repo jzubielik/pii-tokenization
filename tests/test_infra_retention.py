@@ -68,6 +68,8 @@ def test_each_period_is_taken_from_the_context():
     "context",
     [
         {"memoryExpiryDays": "2"},
+        # A token reissued every 16 hours: more tokens of one value than one erasure deletes.
+        {"memoryExpiryDays": "3649", "vaultRetentionDays": "3650"},
         {"memoryExpiryDays": "3651"},
         # CloudWatch Logs accepts a fixed list of periods only.
         {"logRetentionDays": "2"},
