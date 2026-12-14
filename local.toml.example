@@ -37,6 +37,10 @@ AUDITOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AW
 # PROFILE= of one of them). Read by make deploy, and by make keys in the prod release stage.
 # The permission set of such a principal: docs/runbook.md section 18.2.
 ERASER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PrivacyPermissionSet>_????????????????"
+# Who may assume pii-token-<env>-tester and pii-token-<env>-probe, the roles of the checks and
+# the evaluations (make test-env, make eval-detector, make eval-agent, make run, make mcp):
+# the profile that runs them, usually the account administrator's. Read by make deploy.
+TESTER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AdministratorPermissionSet>_????????????????"
 # Optional: days the model invocation log keeps entries, one of the periods CloudWatch Logs
 # accepts; default 1. Read by make account-observability; one group serves every environment.
 # INVOCATION_LOG_RETENTION_DAYS = 1

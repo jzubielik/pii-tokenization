@@ -178,7 +178,8 @@ CHECK_ROUTE = (
 CHECK_READER = '["arn:aws:iam::000000000000:role/check"]'
 CHECK_READERS = (
     f'{{"developer":{CHECK_READER},"gw-operator":{CHECK_READER},'
-    f'"auditor":{CHECK_READER},"eraser":{CHECK_READER}}}'
+    f'"auditor":{CHECK_READER},"eraser":{CHECK_READER},'
+    f'"tester":{CHECK_READER},"probe":{CHECK_READER}}}'
 )
 
 
@@ -404,6 +405,7 @@ def aws_docker(host: Host, s: Settings, request: Request) -> list[str]:
         ("GW_OPERATOR_PRINCIPALS", s["GW_OPERATOR_PRINCIPALS"]),
         ("AUDITOR_PRINCIPALS", s["AUDITOR_PRINCIPALS"]),
         ("ERASER_PRINCIPALS", s["ERASER_PRINCIPALS"]),
+        ("TESTER_PRINCIPALS", s["TESTER_PRINCIPALS"]),
         ("KIND", get("KIND")),
     ]
     options = docker_base(host)

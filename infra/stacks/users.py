@@ -19,7 +19,14 @@ class UsersStack(Stack):
     """User pool, the login client, the token exchange client and its secret."""
 
     def __init__(
-        self, scope: Construct, construct_id: str, *, n: Names, key: kms.IKey, **kwargs: Any
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        n: Names,
+        key: kms.IKey,
+        tester_principals: list[str],
+        **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
@@ -136,7 +143,11 @@ class UsersStack(Stack):
             self,
             "TesterRole",
             role_name=n.resource("tester"),
-            assumed_by=iam.AccountRootPrincipal(),
+            # Only the principals of TESTER_PRINCIPALS: the role reads the exchange client's
+            # secret, and a permission to assume roles in the account is not enough for that.
+            assumed_by=iam.AccountRootPrincipal().with_conditions(
+                {"ArnLike": {"aws:PrincipalArn": tester_principals}}
+            ),
             description="Test scripts: read the exchange client secret to exchange a token",
         )
         # Not grant_read: with a customer key it writes the role into the key policy of the

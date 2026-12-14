@@ -81,3 +81,26 @@ def test_users_need_a_strong_password(templates):
     assert policy["MinimumLength"] >= 14
     assert all(policy[k] for k in ("RequireLowercase", "RequireUppercase", "RequireNumbers",
                                    "RequireSymbols"))  # fmt: skip
+
+
+def test_a_role_that_trusts_the_account_names_the_principals_it_admits(templates):
+    """A role for people: the account as principal alone would admit every identity that IAM
+    permits to assume roles."""
+    for name, role in resources(templates, "AWS::IAM::Role").items():
+        for statement in role["Properties"]["AssumeRolePolicyDocument"]["Statement"]:
+            if ":root" in json.dumps(statement["Principal"]):
+                patterns = statement["Condition"]["ArnLike"]["aws:PrincipalArn"]
+                assert patterns and all(":role/" in p or ":user/" in p for p in patterns), name
+
+
+def test_the_roles_of_the_checks_trust_the_testers_only(templates):
+    trusted = {
+        role["Properties"]["RoleName"]: role["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+        for role in resources(templates, "AWS::IAM::Role").values()
+        if role["Properties"].get("RoleName", "").endswith(("-tester", "-probe"))
+    }
+    assert set(trusted) == {"pii-token-test-tester", "pii-token-test-probe"}
+    for [statement] in trusted.values():
+        assert statement["Condition"] == {
+            "ArnLike": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/team/testers"]}
+        }

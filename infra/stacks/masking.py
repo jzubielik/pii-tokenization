@@ -38,6 +38,7 @@ class MaskingStack(Stack):
         *,
         n: Names,
         watched_keys: list[str],
+        probe_principals: list[str],
         periods: Retention = DEFAULTS,
         **kwargs: Any,
     ) -> None:
@@ -68,7 +69,11 @@ class MaskingStack(Stack):
             self,
             "ProbeRole",
             role_name=n.resource("probe"),
-            assumed_by=iam.AccountRootPrincipal(),
+            # Only the principals of TESTER_PRINCIPALS: a permission to assume roles in the
+            # account is not enough.
+            assumed_by=iam.AccountRootPrincipal().with_conditions(
+                {"ArnLike": {"aws:PrincipalArn": probe_principals}}
+            ),
             description="Tests and evaluations: the detector, the regex probe log group, the model",
         )
         # make eval-detector calls the detector as the tokenizer does; the action has no

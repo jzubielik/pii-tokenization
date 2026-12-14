@@ -17,7 +17,15 @@ def template() -> Template:
     n = names(c["env"], c["account"], c["region"], c["loginSuffix"], c["releaseStage"])
     keys = [f"arn:aws:kms:us-east-2:123456789012:key/{i}" for i in ("vault", "hmac", "memory")]
     app = App(context=feature_flags())
-    return Template.from_stack(MaskingStack(app, n.stack("Masking"), n=n, watched_keys=keys))
+    return Template.from_stack(
+        MaskingStack(
+            app,
+            n.stack("Masking"),
+            n=n,
+            watched_keys=keys,
+            probe_principals=["arn:aws:iam::123456789012:role/team/testers"],
+        )
+    )
 
 
 def test_the_stack_has_no_guardrail(template):

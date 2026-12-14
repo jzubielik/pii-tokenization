@@ -45,12 +45,16 @@ def scripted_model_context(environ: Mapping[str, str]) -> list[str]:
 CALLBACK_URL = "http://localhost:8976/callback"
 # The roles a person assumes in an environment, and the setting of local.mk that names who may
 # assume each (context readerPrincipals): three read its logs, the eraser deletes a person's
-# entries from the vault (make erase).
+# entries from the vault (make erase), and two serve the checks and the evaluations.
 READER_PRINCIPALS = {
     "developer": "DEVELOPER_PRINCIPALS",
     "gw-operator": "GW_OPERATOR_PRINCIPALS",
     "auditor": "AUDITOR_PRINCIPALS",
     "eraser": "ERASER_PRINCIPALS",
+    # The roles of the checks and the evaluations: one list, the people and the pipeline that
+    # run them.
+    "tester": "TESTER_PRINCIPALS",
+    "probe": "TESTER_PRINCIPALS",
 }
 
 

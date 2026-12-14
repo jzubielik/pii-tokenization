@@ -352,6 +352,12 @@ INTENDED = {"users": (["-v", "/repo/state:/work/state"],)}
 # Settings of the environment added after the Makefile's commands were recorded.
 SCRIPTED_MODEL = ["-e", "SCRIPTED_MODEL="]
 MODEL = ["-e", "MODEL="]
+# A setting of the account added after the Makefile's commands were recorded, and the two roles
+# it names in the placeholder principals of make synth.
+TESTERS = ["-e", "TESTER_PRINCIPALS="]
+CHECK = '["arn:aws:iam::000000000000:role/check"]'
+RECORDED_READERS = f'"eraser":{CHECK}}}'
+PLANNED_READERS = f'"eraser":{CHECK},"tester":{CHECK},"probe":{CHECK}}}'
 # The probes write their evidence to docs/evidence, kept in the repository.
 RESULTS_MOUNT = "/repo/results:/work/results"
 EVIDENCE_MOUNT = "/repo/docs/evidence:/work/docs/evidence"
@@ -458,7 +464,7 @@ def test_plan_runs_the_makefiles_container(name):
     if target.startswith("probe-"):
         recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
     at = recorded.index(IMAGE)
-    intended = (LOGS, TOKENS_RW, SCRIPTED_MODEL, MODEL, *INTENDED.get(target, ()))
+    intended = (LOGS, TOKENS_RW, SCRIPTED_MODEL, MODEL, TESTERS, *INTENDED.get(target, ()))
     assert without(options, *intended) == recorded[:at]
     if target == "whoami":
         # The Makefile asked the AWS CLI for the account; the plan asks the SDK, with the same
@@ -488,7 +494,10 @@ def test_synth_runs_its_three_commands_in_the_first_ones_container_then_the_flag
     first = recorded[0]
     at = first.index(IMAGE)
     assert without(options, LOGS) == first[:at]
-    assert steps[:3] == [run[run.index(IMAGE) + 1 :] for run in recorded]
+    assert steps[:3] == [
+        [a.replace(RECORDED_READERS, PLANNED_READERS) for a in run[run.index(IMAGE) + 1 :]]
+        for run in recorded
+    ]
     assert steps[3:] == [["sh", "-c", FLAGS_CHECK]]
     assert exec_options == []
 

@@ -123,8 +123,15 @@ def build(context: dict[str, Any] | None = None) -> App:
         **common(),
         watched_keys=[k.key_arn for k in (keys.vault_key, keys.hmac_key, keys.memory_key)],
         periods=periods,
+        probe_principals=principals["probe"],
     )
-    users = UsersStack(app, n.stack("Users"), **common(), key=masking.key)
+    users = UsersStack(
+        app,
+        n.stack("Users"),
+        **common(),
+        key=masking.key,
+        tester_principals=principals["tester"],
+    )
     vault = VaultStack(
         app,
         n.stack("Vault"),
