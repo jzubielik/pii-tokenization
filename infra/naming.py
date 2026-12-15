@@ -140,6 +140,13 @@ class Names:
     release_stage: str = ""
 
     @property
+    def checks(self) -> bool:
+        """The roles, log group and settings that serve only the checks and the evaluations
+        (the tester and probe roles, the regex probe log group, the scripted model, the policy
+        variants) exist in the test release stage only."""
+        return self.release_stage != "prod"
+
+    @property
     def _snake(self) -> str:
         return f"pii_token_{self.env.replace('-', '_')}"
 

@@ -38,15 +38,27 @@ class MaskingStack(Stack):
         *,
         n: Names,
         watched_keys: list[str],
-        probe_principals: list[str],
+        probe_principals: list[str] | None,
         periods: Retention = DEFAULTS,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
-        probe_group = n.probe_group
         self.key = self._project_key(n)
         self.alerts = self._alerts(n, watched_keys)
 
+        # None in the prod release stage, which has no roles of the checks (Names.checks).
+        self.probe_role: iam.Role | None = (
+            self._probe(n, probe_principals, periods) if probe_principals else None
+        )
+        for name, value in {
+            "ProjectKeyArn": self.key.key_arn,
+            "AlertsTopic": self.alerts.topic_arn,
+        }.items():
+            CfnOutput(self, name, value=value)
+
+    def _probe(self, n: Names, probe_principals: list[str], periods: Retention) -> iam.Role:
+        """The regex probe log group and the role of the checks and the evaluations."""
+        probe_group = n.probe_group
         self.probe_group = logs.LogGroup(
             self,
             "RegexProbe",
@@ -95,11 +107,7 @@ class MaskingStack(Stack):
                 ],
             )
         )
-        for name, value in {
-            "ProjectKeyArn": self.key.key_arn,
-            "AlertsTopic": self.alerts.topic_arn,
-        }.items():
-            CfnOutput(self, name, value=value)
+        return self.probe_role
 
     def _alerts(self, n: Names, watched_keys: list[str]) -> sns.Topic:
         """The alerts topic and the rule on changes of the data keys (infra/stacks/alerts.py).

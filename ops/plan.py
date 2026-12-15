@@ -551,6 +551,28 @@ AWS = {
 }
 
 TARGETS = frozenset(LOCAL) | frozenset(AWS)
+# The targets that need the roles, the log group or the settings of the checks, which the prod
+# release stage does not have (infra/naming.py, Names.checks): the tester role (the exchange
+# client's secret), the probe role and its log group, the scripted model, the policy variants,
+# resources created for a measurement, or the vault entries a scripted question creates.
+TEST_TARGETS = frozenset(
+    {
+        "test-env",
+        "test-erasure",
+        "eval-agent",
+        "eval-detector",
+        "measure-token-arguments",
+        "probe-patterns",
+        "probe-mcp-protocol",
+        "probe-guardrail-checks",
+        "verify-regex-engines",
+        "verify-client-id",
+        "verify-policy-order",
+        "mcp",
+        "run",
+        "run-direct",
+    }
+)
 
 
 def _require_separate_principals(s: Settings, names: list[str]) -> None:
@@ -572,6 +594,17 @@ def _require_separate_principals(s: Settings, names: list[str]) -> None:
 def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) -> None:
     """The checks of the target beyond its scope's, in the Makefile's order."""
     user = request.get("USER")
+    if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":
+        if target in TEST_TARGETS:
+            raise ConfigError(
+                f"'{target}' needs the test release stage: [account.{s.account}] of local.toml "
+                "is prod, which has no roles of the checks (docs/runbook.md, section 4)"
+            )
+        if target == "deploy" and s["SCRIPTED_MODEL"] not in ("", "0"):
+            raise ConfigError(
+                f"SCRIPTED_MODEL: no scripted model in the prod release stage "
+                f"([account.{s.account}] of local.toml)"
+            )
     if target == "bootstrap":
         names = ["KEY_ADMIN_PRINCIPALS", "PIPELINE_PRINCIPALS"]
         if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":

@@ -111,7 +111,7 @@ Account table `[account.<name>]` (`<name>` is chosen by the operator, for exampl
 | `GW_OPERATOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
 | `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked and the only reader role of the audit record (section 18.3), in the same form; it includes the identities that run `make eval-agent` (section 8.3). Mandatory; there is no default value. |
 | `ERASER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
-| `TESTER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-tester` and `pii-token-<env>-probe`, the roles of the checks of section 8 and of the evaluations, in the same form: the identities that run `make test-env`, `make eval-detector`, `make eval-agent`, `make run`, `make run-direct` and `make mcp`. Read by `make deploy`. Mandatory; there is no default value. |
+| `TESTER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-tester` and `pii-token-<env>-probe`, the roles of the checks of section 8 and of the evaluations, in the same form: the identities that run `make test-env`, `make eval-detector`, `make eval-agent`, `make run`, `make run-direct` and `make mcp`. Read by `make deploy` in the `test` release stage; mandatory there, with no default value. Not read in the `prod` release stage, which has neither role (section 4). |
 | `INVOCATION_LOG_RETENTION_DAYS` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account. |
 | `SEPARATION_PROFILES` | Optional. Profiles of the identities that `make test-account` tries against every account role, separated by spaces (section 5.1). |
 
@@ -133,7 +133,7 @@ hyphens, starting with a letter, maximum 15 characters):
 | `MEMORY_EXPIRY_DAYS` | Optional. Retention of Memory session events in days, 3–3650; default 7. |
 | `LOG_RETENTION_DAYS` | Optional. Retention of every log group of the environment in days, one of the periods CloudWatch Logs accepts (1, 3, 5, 7, 14, 30, 60, 90 and longer); default 30. |
 | `VAULT_RETENTION_DAYS` | Optional. Days a vault entry is kept from its creation; default 30. Must exceed the Memory retention plus the runtime lifetime, so that a token outlives every Memory event that can hold it. |
-| `SCRIPTED_MODEL` | Optional. `1` deploys the environment with the scripted model, which answers the example question without a model invocation; required by `make run ... MODE=scripted` and by the acceptance tests (section 8.5). Default: off; a request for the scripted model is then refused with HTTP 400, and a request without `mode` is answered by the model. A production environment is deployed without this setting. |
+| `SCRIPTED_MODEL` | Optional. `1` deploys the environment with the scripted model, which answers the example question without a model invocation; required by `make run ... MODE=scripted` and by the acceptance tests (section 8.5). Default: off; a request for the scripted model is then refused with HTTP 400, and a request without `mode` is answered by the model. Refused in the `prod` release stage (section 4). |
 | `MODEL` | Optional. The identifier of the Amazon Bedrock foundation model the agent calls; default `amazon.nova-micro-v1:0`. `make deploy` determines how the model is reached from the Region and stops when the model is available neither in the Region nor through a geographic inference profile. The agent calls the model through the application inference profile `pii-token-<env>-model`, which carries the `project` tag for cost reporting. A change of model is followed by the evaluation of the agent (section 8.3). |
 | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` | Optional. The Runtime's idle timeout and maximum instance lifetime in seconds, 60–28800, the idle timeout not above the lifetime; defaults 60 and 28800. The Runtime bills the memory of a session until the idle timeout ends it, and each question starts a session of its own. |
 
@@ -218,6 +218,8 @@ in `local.toml`. It applies to every environment of the account and is used in t
 | `make bootstrap` (account IAM) | Backup roles | none | `pii-token-backup-admin`, `pii-token-restore`, `pii-token-backup-service`, `pii-token-restore-service`; `AWSServiceRoleForBackup` if the account had none |
 | `make backup` | Backups of the vault table | point-in-time recovery of the table only | point-in-time recovery and a daily AWS Backup plan with a retention of 35 days (section 11) |
 | `make keys` | Vault key policy | no statement for AWS Backup | AWS Backup's service roles may use the vault key through DynamoDB, for backup and for restore |
+| `make deploy` (environment templates) | Roles and settings of the checks | `pii-token-<env>-tester`, `pii-token-<env>-probe` and the regex probe log group are deployed; `SCRIPTED_MODEL = 1` and the rule variants of checks 4 and 5 of section 8 may be deployed | none of them is deployed; `TESTER_PRINCIPALS` is not read; `make deploy` refuses `SCRIPTED_MODEL = 1`, and the CDK app refuses the scripted model and a rule variant |
+| `make` targets of the checks | Checks and evaluations that need the roles and settings above | available | refused before any AWS call: `test-env`, `test-erasure`, `eval-detector`, `eval-agent`, `measure-token-arguments`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `verify-regex-engines`, `verify-client-id`, `verify-policy-order`, `mcp`, `run`, `run-direct` (`TEST_TARGETS` in `ops/plan.py`) |
 | `make destroy` | Removal of stacks | by the pipeline | by the account administrator (`PROFILE=<admin profile>`); the `Keys` stack remains |
 | `make keys-destroy`, `make backup-destroy` | Complete removal of an environment | `destroy PURGE=1`, `keys-destroy` | `destroy PURGE=1`, `keys-destroy`, `backup-destroy` |
 
@@ -231,7 +233,9 @@ deletes its data with its stacks; every other environment retains its data.
 
 1. Ensure that no environment is deployed in the account.
 2. Set `BOOTSTRAP_RELEASE_STAGE = prod` and run `make bootstrap ACCOUNT=<name>`.
-3. Deploy, verify and remove an environment (sections 6, 8 and 9), as for production.
+3. Deploy an environment (section 6), confirm its invocation path (section 7, steps 5 to 7),
+   and remove it (section 9), as for production. The checks of section 8 are performed on an
+   account in the `test` release stage with the same revision.
 4. Set `BOOTSTRAP_RELEASE_STAGE = test` and run `make bootstrap ACCOUNT=<name>`.
 
 While the account is in the `prod` release stage, every environment of the account is treated
@@ -441,8 +445,9 @@ that the pipeline is not permitted to read; they run with the account administra
 (section 2.1). Check 3 assumes the reader roles of the environment with that profile, so the
 profile's role is named in `DEVELOPER_PRINCIPALS`, `GW_OPERATOR_PRINCIPALS` and
 `AUDITOR_PRINCIPALS` of the account. Checks 3 and 6 require an environment deployed with
-`SCRIPTED_MODEL = 1` (section 8.5); in an environment deployed without it, such as a production
-environment, they are not executed, and section 7, steps 5 to 7, confirm the invocation path.
+`SCRIPTED_MODEL = 1` (section 8.5). The checks of this section and of sections 8.2 to 8.4 and
+8.7 run in the `test` release stage only (section 4): in the `prod` release stage their targets
+are refused, and section 7, steps 5 to 7, confirm the invocation path.
 
 | Order | Command | Verifies |
 | --- | --- | --- |

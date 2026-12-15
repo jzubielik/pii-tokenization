@@ -12,7 +12,7 @@ import pytest
 from ops import __main__ as cli
 from ops import config, log, run
 from ops.config import ConfigError, Request
-from ops.plan import ACCOUNT_TARGETS, AWS, LOCAL, Host, plan, profile_var
+from ops.plan import ACCOUNT_TARGETS, AWS, LOCAL, TEST_TARGETS, Host, plan, profile_var
 
 HOST = Host("/repo", "/home/op", "1000", "1000", "img", tty=False)
 ACCOUNT = {
@@ -136,6 +136,24 @@ def test_every_aws_target_checks_the_session_first():
         cli_vars = {**cli_vars, "PROFILE": "p"}
         argv = _plan(target, cli_vars)
         assert "--session" in argv[argv.index("exec") :]
+
+
+PROD = {
+    "account": {"live": {**ACCOUNT, "BOOTSTRAP_RELEASE_STAGE": "prod"}},
+    "env": {"prod": {"ACCOUNT": "live", "LOGIN_SUFFIX": "0a1b2c3d"}},
+}
+
+
+@pytest.mark.parametrize("target", sorted(TEST_TARGETS))
+def test_the_targets_of_the_checks_are_refused_in_the_prod_release_stage(target):
+    with pytest.raises(ConfigError, match=f"'{target}' needs the test release stage"):
+        _plan(target, {"ENV": "prod", "USER": "adjuster"}, data=PROD)
+
+
+def test_the_scripted_model_is_refused_in_the_prod_release_stage():
+    with pytest.raises(ConfigError, match="SCRIPTED_MODEL"):
+        _plan("deploy", {"ENV": "prod", "SCRIPTED_MODEL": "1"}, data=PROD)
+    assert _plan("deploy", {"ENV": "prod"}, data=PROD)
 
 
 def test_refresh_login_needs_a_user():

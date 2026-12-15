@@ -24,7 +24,7 @@ from cdk_nag import AwsSolutionsChecks
 from constructs import IConstruct
 
 from infra.bootstrap_template import role_principals
-from infra.config import READER_PRINCIPALS, SCRIPTED_MODEL_CONTEXT, scripted_model
+from infra.config import SCRIPTED_MODEL_CONTEXT, reader_roles, scripted_model
 from infra.naming import (
     BACKUP_STACK_PART,
     BOOTSTRAP_QUALIFIER,
@@ -57,14 +57,15 @@ def model_route(app: App) -> dict[str, Any]:
     return route
 
 
-def reader_principals(app: App, account: str) -> dict[str, list[str]]:
+def reader_principals(app: App, n: Names) -> dict[str, list[str]]:
     """The ARN patterns each reader role trusts ({role: [pattern]}), checked like those of the
-    account roles: IAM roles or users of this account, never the account as a whole."""
+    account roles: IAM roles or users of this account, never the account as a whole. The roles
+    of the checks are left out in the prod release stage (Names.checks)."""
     value = app.node.try_get_context("readerPrincipals")
     given = json.loads(value) if isinstance(value, str) else value
     return {
-        role: role_principals(setting, ",".join(given.get(role) or []), account)
-        for role, setting in READER_PRINCIPALS.items()
+        role: role_principals(setting, ",".join(given.get(role) or []), n.account)
+        for role, setting in reader_roles(n.checks).items()
     }
 
 
@@ -106,6 +107,8 @@ def build(context: dict[str, Any] | None = None) -> App:
     n = environment(app)
     periods = from_context(app.node.try_get_context)
     scripted = scripted_model(app.node.try_get_context(SCRIPTED_MODEL_CONTEXT))
+    if scripted and not n.checks:
+        raise ValueError(f"{SCRIPTED_MODEL_CONTEXT}: no scripted model in the prod release stage")
 
     def common() -> dict[str, Any]:
         # One synthesizer per stack: the project's own bootstrap.
@@ -115,7 +118,7 @@ def build(context: dict[str, Any] | None = None) -> App:
             "n": n,
         }
 
-    principals = reader_principals(app, n.account)
+    principals = reader_principals(app, n)
     keys = KeysStack(app, n.stack("Keys"), **common(), eraser_principals=principals["eraser"])
     masking = MaskingStack(
         app,
@@ -123,14 +126,14 @@ def build(context: dict[str, Any] | None = None) -> App:
         **common(),
         watched_keys=[k.key_arn for k in (keys.vault_key, keys.hmac_key, keys.memory_key)],
         periods=periods,
-        probe_principals=principals["probe"],
+        probe_principals=principals.get("probe"),
     )
     users = UsersStack(
         app,
         n.stack("Users"),
         **common(),
         key=masking.key,
-        tester_principals=principals["tester"],
+        tester_principals=principals.get("tester"),
     )
     vault = VaultStack(
         app,

@@ -31,7 +31,7 @@ import boto3
 from botocore.exceptions import ClientError, WaiterError
 
 from infra.bootstrap_template import role_principals
-from infra.config import READER_PRINCIPALS, model, scripted_model_context
+from infra.config import model, reader_roles, scripted_model_context
 from infra.naming import BOOTSTRAP_PARAMETER, STACK_PARTS, Names, names
 from infra.retention import retention_context
 from scripts.model_route import route
@@ -161,13 +161,14 @@ def environment(session: Any) -> tuple[dict[str, Any], Names]:
                      os.environ["BOOTSTRAP_RELEASE_STAGE"])  # fmt: skip
 
 
-def reader_context(account: str) -> list[str]:
+def reader_context(n: Any) -> list[str]:
     """Who may assume each reader role, from the settings of local.toml, as context of the app;
-    stops on a missing or invalid setting before anything is synthesized."""
+    stops on a missing or invalid setting before anything is synthesized. TESTER_PRINCIPALS is
+    not read in the prod release stage, which has no roles of the checks (Names.checks)."""
     try:
         given = {
-            role: role_principals(setting, os.environ.get(setting, ""), account)
-            for role, setting in READER_PRINCIPALS.items()
+            role: role_principals(setting, os.environ.get(setting, ""), n.account)
+            for role, setting in reader_roles(n.checks).items()
         }
     except ValueError as e:
         account = os.environ["ACCOUNT_NAME"]
@@ -179,7 +180,7 @@ def synth(session: Any, n: Any, out: str, variant: str | None = None) -> None:
     """The CDK app synthesized into out with the model route found in the Region."""
     model_route = route(session.client("bedrock"), model(os.environ))
     print(f"--- model route: {model_route['modelId']}")
-    extra = reader_context(n.account) + (["-c", f"policyVariant={variant}"] if variant else [])
+    extra = reader_context(n) + (["-c", f"policyVariant={variant}"] if variant else [])
     extra += retention_context(os.environ)
     try:
         extra += scripted_model_context(os.environ)

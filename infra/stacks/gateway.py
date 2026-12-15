@@ -103,6 +103,8 @@ class GatewayStack(Stack):
         variant = self.node.try_get_context("policyVariant") or "final"
         if variant not in VARIANTS:
             raise ValueError(f"policyVariant must be one of {VARIANTS}")
+        if variant != "final" and not n.checks:
+            raise ValueError("policyVariant: only final in the prod release stage")
 
         # One engine for both gateways: a policy engine may be associated with several
         # gateways, and each rule names the gateway it is for (AgentCore guide, Policy).

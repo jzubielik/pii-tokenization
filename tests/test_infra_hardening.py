@@ -99,7 +99,9 @@ def test_the_roles_of_the_checks_trust_the_testers_only(templates):
         for role in resources(templates, "AWS::IAM::Role").values()
         if role["Properties"].get("RoleName", "").endswith(("-tester", "-probe"))
     }
-    assert set(trusted) == {"pii-token-test-tester", "pii-token-test-probe"}
+    # The Backup stack marks the prod release stage, which has no roles of the checks.
+    prod = any(stack.endswith("-Backup") for stack in templates)
+    assert set(trusted) == (set() if prod else {"pii-token-test-tester", "pii-token-test-probe"})
     for [statement] in trusted.values():
         assert statement["Condition"] == {
             "ArnLike": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/team/testers"]}

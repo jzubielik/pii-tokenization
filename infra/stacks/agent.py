@@ -94,7 +94,7 @@ class AgentStack(Stack):
         gateway_log_group_names: list[str],
         policy_engine_id: str,
         model_route: dict[str, Any],
-        probe_role: iam.IRole,
+        probe_role: iam.IRole | None,
         reader_principals: dict[str, list[str]],
         key: kms.IKey,
         memory_key_arn: str,
@@ -217,13 +217,15 @@ class AgentStack(Stack):
         self._readers(agent_log_group, gateway_log_group_names, reader_principals)
 
         # The local variants of the agent evaluation call the agent's model with the probe role
-        # (docs/evaluation.md, section 4.3); nothing that holds data.
-        iam.Policy(
-            self,
-            "ProbeModelPolicy",
-            roles=[probe_role],
-            statements=model_statements(model_route, self.model_profile_arn),
-        )
+        # (docs/evaluation.md, section 4.3); nothing that holds data. None in the prod release
+        # stage (Names.checks).
+        if probe_role:
+            iam.Policy(
+                self,
+                "ProbeModelPolicy",
+                roles=[probe_role],
+                statements=model_statements(model_route, self.model_profile_arn),
+            )
 
         for name, value in {
             "RuntimeArn": self.runtime.agent_runtime_arn,
@@ -474,15 +476,17 @@ class AgentStack(Stack):
         read = ["logs:GetLogEvents", "logs:FilterLogEvents", "logs:DescribeLogStreams"]
         agent = group_arn(agent_log_group)
         gateway_groups = [group_arn(g) for g in gateway_log_groups]
-        probe, invocations = group_arn(self.n.probe_group), group_arn(self.n.invocation_log_group)
+        invocations = group_arn(self.n.invocation_log_group)
+        # The regex probe log group exists in the test release stage only (Names.checks).
+        probe = [group_arn(self.n.probe_group)] if self.n.checks else []
         # The audit record (runbook, section 18.3): the entries of the two interceptor functions.
         functions = [
             group_arn(f"/aws/lambda/{self.n.resource(function)}") for function in AUDITED_FUNCTIONS
         ]
         roles = {
-            "developer": ([agent, probe], False),
+            "developer": ([agent, *probe], False),
             "gw-operator": (gateway_groups, False),
-            "auditor": ([agent, *gateway_groups, *functions, invocations, probe], True),
+            "auditor": ([agent, *gateway_groups, *functions, invocations, *probe], True),
         }
         for name, (groups, unmask) in roles.items():
             role = iam.Role(

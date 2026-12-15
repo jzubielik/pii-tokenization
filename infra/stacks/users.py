@@ -25,7 +25,7 @@ class UsersStack(Stack):
         *,
         n: Names,
         key: kms.IKey,
-        tester_principals: list[str],
+        tester_principals: list[str] | None,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -138,30 +138,32 @@ class UsersStack(Stack):
         # destroy without PURGE keeps who may use the agent.
         group.apply_removal_policy(retention(n))
 
-        # The access matrix and verify-policy-order call the tools directly: the role exchanges
-        # a token as the gateway does.
-        self.tester_role = iam.Role(
-            self,
-            "TesterRole",
-            role_name=n.resource("tester"),
-            # Only the principals of TESTER_PRINCIPALS: the role reads the exchange client's
-            # secret, and a permission to assume roles in the account is not enough for that.
-            assumed_by=iam.AccountRootPrincipal().with_conditions(
-                {"ArnLike": {"aws:PrincipalArn": tester_principals}}
-            ),
-            description="Test scripts: read the exchange client secret to exchange a token",
-        )
-        # Not grant_read: with a customer key it writes the role into the key policy of the
-        # Masking stack, a reference back to this stack.
-        self.tester_role.add_to_policy(
-            iam.PolicyStatement(
-                actions=["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-                resources=[self.exchange_secret.secret_arn],
+        # None in the prod release stage, which has no roles of the checks (Names.checks).
+        if tester_principals:
+            # The access matrix and verify-policy-order call the tools directly: the role exchanges
+            # a token as the gateway does.
+            self.tester_role = iam.Role(
+                self,
+                "TesterRole",
+                role_name=n.resource("tester"),
+                # Only the principals of TESTER_PRINCIPALS: the role reads the exchange client's
+                # secret, and a permission to assume roles in the account is not enough for that.
+                assumed_by=iam.AccountRootPrincipal().with_conditions(
+                    {"ArnLike": {"aws:PrincipalArn": tester_principals}}
+                ),
+                description="Test scripts: read the exchange client secret to exchange a token",
             )
-        )
-        self.tester_role.add_to_policy(
-            use_statement(self, key.key_arn, ["kms:Decrypt"], "secretsmanager", "SecretKey")
-        )
+            # Not grant_read: with a customer key it writes the role into the key policy of the
+            # Masking stack, a reference back to this stack.
+            self.tester_role.add_to_policy(
+                iam.PolicyStatement(
+                    actions=["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+                    resources=[self.exchange_secret.secret_arn],
+                )
+            )
+            self.tester_role.add_to_policy(
+                use_statement(self, key.key_arn, ["kms:Decrypt"], "secretsmanager", "SecretKey")
+            )
 
         self.discovery_url = (
             f"https://cognito-idp.{self.region}.amazonaws.com/{self.pool.user_pool_id}"

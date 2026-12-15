@@ -56,6 +56,13 @@ READER_PRINCIPALS = {
     "tester": "TESTER_PRINCIPALS",
     "probe": "TESTER_PRINCIPALS",
 }
+CHECK_ROLES = ("tester", "probe")
+
+
+def reader_roles(checks: bool) -> dict[str, str]:
+    """The reader roles of an environment and their settings: without the roles of the checks
+    in the prod release stage (Names.checks)."""
+    return {r: s for r, s in READER_PRINCIPALS.items() if checks or r not in CHECK_ROLES}
 
 
 def guardrail_types() -> list[str]:
