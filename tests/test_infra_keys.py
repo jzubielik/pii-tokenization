@@ -3,8 +3,14 @@ import json
 import pytest
 
 from infra.app import build
-from infra.naming import BACKUP_SERVICE_ROLE, KEY_ADMIN_ROLE, RESTORE_SERVICE_ROLE, ROLE_PATH
-from infra.stacks.keys import PROTECTED
+from infra.naming import (
+    BACKUP_SERVICE_ROLE,
+    KEY_ADMIN_ROLE,
+    PITR_AUTOMATION_ROLE,
+    RESTORE_SERVICE_ROLE,
+    ROLE_PATH,
+)
+from infra.stacks.keys import DATA, PROTECTED
 
 
 def keys_template(test_context: dict, env: str, stage: str | None = None) -> dict:
@@ -160,7 +166,7 @@ def test_deletion_protection_off_only_for_a_pull_request(test_context, env, prot
         assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is protected
 
 
-def test_only_a_prod_account_lets_the_restore_service_role_use_the_vault_key(test_context):
+def test_only_a_prod_account_lets_the_restore_roles_use_the_vault_key(test_context):
     on_prod = statements(key(keys_template(test_context, "dev", "prod"), "VaultKey"))
     restore = on_prod["RestoreServiceThroughDynamoDB"]
     assert f"role{ROLE_PATH}{RESTORE_SERVICE_ROLE}" in principals(restore)
@@ -174,10 +180,19 @@ def test_only_a_prod_account_lets_the_restore_service_role_use_the_vault_key(tes
     assert f"role{ROLE_PATH}{BACKUP_SERVICE_ROLE}" in principals(backup)
     assert backup["Action"] == "kms:Decrypt"
     assert backup["Condition"] == restore["Condition"]
+    # A restore to a point in time: the runbook's role uses the key as DynamoDB requires of
+    # the caller of a restore under a customer managed key.
+    pitr = on_prod["PitrAutomationThroughDynamoDB"]
+    assert f"role{ROLE_PATH}{PITR_AUTOMATION_ROLE}" in principals(pitr)
+    assert set(pitr["Action"]) == set(DATA)
+    assert pitr["Condition"] == restore["Condition"]
     on_test = statements(key(keys_template(test_context, "dev", "test"), "VaultKey"))
-    assert "RestoreServiceThroughDynamoDB" not in on_test
-    assert "BackupServiceThroughDynamoDB" not in on_test
+    for sid in (
+        "RestoreServiceThroughDynamoDB",
+        "BackupServiceThroughDynamoDB",
+        "PitrAutomationThroughDynamoDB",
+    ):
+        assert sid not in on_test
     for name in ("HmacKey", "MemoryKey"):
-        assert RESTORE_SERVICE_ROLE not in json.dumps(
-            key(keys_template(test_context, "dev", "prod"), name)
-        )
+        text = json.dumps(key(keys_template(test_context, "dev", "prod"), name))
+        assert RESTORE_SERVICE_ROLE not in text and PITR_AUTOMATION_ROLE not in text

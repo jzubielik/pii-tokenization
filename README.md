@@ -267,7 +267,7 @@ release stage; the account has one more, shared by its environments.
 | Key | Protects | Cryptographic use | Administration |
 | --- | --- | --- | --- |
 | HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role, and the eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
-| Vault | The token table with the plain values and the index of issued tokens by MAC, and the register of erasures (index keys of erased values, without values; ADR 0015) | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004) and records and reads erasures in the register (ADR 0015); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
+| Vault | The token table with the plain values and the index of issued tokens by MAC, and the register of erasures (index keys of erased values, without values; ADR 0015) | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004) and records and reads erasures in the register (ADR 0015); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes and the role of the restore to a point in time (ADR 0016) | `pii-token-key-admin` |
 | Memory | The messages of each session (questions, tool calls, tool results, answers), with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
 | Project | Client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
@@ -302,6 +302,15 @@ flowchart TB
 The diagram shows an account in the `prod` release stage. On a `test` account the pipeline
 also deploys the Keys stack, and the backup administrator and the restore operator do not
 exist.
+
+On a `prod` account the token table is restored either from a daily recovery point of AWS
+Backup, which loses up to 24 hours of tokens, or to a chosen second of its point-in-time
+recovery, whose latest restorable time is typically five minutes before the present. The
+restore operator reads no item in either case: AWS Backup restores with its service role, and
+a restore to a point in time runs the AWS-owned runbook `AWS-RestoreDynamoDbTable` with a
+role that only Systems Manager Automation assumes (runbook, sections 12 and 12.1;
+[ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md)). The time a restore
+takes is not measured.
 
 Each role that a person assumes trusts its own list of principals, set per account in
 `local.toml`. The same applies to the three roles that read the logs of an environment
@@ -412,7 +421,7 @@ step, the identity that performs it and its expected result are in the
 | Test users and a question to the agent | [7. Test users and agent invocation](docs/runbook.md#7-test-users-and-agent-invocation) |
 | Verification | [8. Verification](docs/runbook.md#8-verification) |
 | Removal | [9. Removal](docs/runbook.md#9-removal) |
-| Backup and restore (`prod` release stage) | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup) |
+| Backup and restore (`prod` release stage) | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup), [12.1 Restore to a point in time](docs/runbook.md#121-restore-to-a-point-in-time) |
 | Retention and erasure of a person's data | [18. Retention and erasure of a person's data](docs/runbook.md#18-retention-and-erasure-of-a-persons-data) |
 
 ## Verification

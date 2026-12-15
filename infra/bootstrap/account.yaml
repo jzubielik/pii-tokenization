@@ -624,12 +624,36 @@ Resources:
                 Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/PiiToken-*-Keys/*
               - Sid: VaultTableMetadata
                 # Before the restore: the table must not exist. After it: the table's key is
-                # checked, the table is tagged for make import-plan, and its deletion protection
-                # and point-in-time recovery are turned on. No item is read.
+                # checked, the table is tagged for make import-plan, and its deletion protection,
+                # point-in-time recovery and time to live are turned on. No item is read.
                 Effect: Allow
                 Action: [dynamodb:DescribeTable, dynamodb:TagResource, dynamodb:UpdateTable,
-                         dynamodb:UpdateContinuousBackups]
+                         dynamodb:UpdateContinuousBackups, dynamodb:DescribeContinuousBackups,
+                         dynamodb:DescribeTimeToLive, dynamodb:UpdateTimeToLive]
                 Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+              - Sid: PitrTableState
+                # A restore to a point in time: the window of the source and the state and key
+                # of the temporary table. No item is read.
+                Effect: Allow
+                Action: [dynamodb:DescribeTable, dynamodb:DescribeContinuousBackups]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+                  - !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault-pitr
+              - Sid: StartPitrRestore
+                # The AWS-owned runbook at the version reviewed (docs/adr/0016); an
+                # AWS-owned document's ARN has no account.
+                Effect: Allow
+                Action: ssm:StartAutomationExecution
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:*:*:document/AWS-RestoreDynamoDbTable
+                  - !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*
+                Condition:
+                  StringEquals:
+                    ssm:DocumentVersion: "1"
+              - Sid: PitrRestoreStatus
+                Effect: Allow
+                Action: ssm:GetAutomationExecution
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*
               - Sid: PassRestoreServiceRole
                 Effect: Allow
                 Action: iam:PassRole
@@ -637,6 +661,13 @@ Resources:
                 Condition:
                   StringEquals:
                     iam:PassedToService: backup.amazonaws.com
+              - Sid: PassPitrAutomationRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt PitrAutomationRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ssm.amazonaws.com
 
   BackupServiceRole:
     # The DynamoDB statements of AWSBackupServiceRolePolicyForBackup (DynamoDBPermissions,
@@ -713,6 +744,79 @@ Resources:
                 Effect: Allow
                 Action: dynamodb:RestoreTableFromBackup
                 Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault/backup/*
+              - Sid: TableKeyThroughDynamoDB
+                Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:ReEncryptTo,
+                         kms:ReEncryptFrom, kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey]
+                Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+                  StringLike:
+                    kms:ViaService: dynamodb.*.amazonaws.com
+              - Sid: TableKeyGrants
+                Effect: Allow
+                Action: kms:CreateGrant
+                Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/project: pii-tokenization
+                  Bool:
+                    kms:GrantIsForAWSResource: "true"
+
+  PitrAutomationRole:
+    # The role of the AWS-owned runbook AWS-RestoreDynamoDbTable (Systems Manager Automation,
+    # delegated administration): DynamoDB requires the caller of RestoreTableToPointInTime to
+    # read and write the restored table, so the restore operator passes this role and reads
+    # nothing. The vault key admits it in the Keys stack (infra/stacks/keys.py).
+    Type: AWS::IAM::Role
+    Condition: Prod
+    Properties:
+      RoleName: pii-token-pitr-automation
+      Path: /pii-token/
+      Description: Assumed by Systems Manager Automation to restore a vault table of pii-tokenization to a point in time
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ssm.amazonaws.com
+            Action: sts:AssumeRole
+            # Confused deputy prevention (Systems Manager guide, "Create a service role for
+            # Automation").
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*
+      Policies:
+        - PolicyName: restore-to-point-in-time
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RestoreFromVaultTables
+                # The vault to its temporary copy, then that copy to the vault's name.
+                Effect: Allow
+                Action: [dynamodb:RestoreTableToPointInTime, dynamodb:DescribeContinuousBackups]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+                  - !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault-pitr
+              - Sid: PitrOnTemporaryTable
+                # The runbook turns point-in-time recovery on for a source that has none: the
+                # temporary copy, before it is restored to the vault's name.
+                Effect: Allow
+                Action: dynamodb:UpdateContinuousBackups
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault-pitr
+              - Sid: RestoredTables
+                # Required on the target of a restore (DynamoDB guide, "Using IAM with DynamoDB
+                # backup and restore"); the runbook's script calls none of them.
+                Effect: Allow
+                Action: [dynamodb:DescribeTable, dynamodb:Scan, dynamodb:Query, dynamodb:UpdateItem,
+                         dynamodb:PutItem, dynamodb:GetItem, dynamodb:DeleteItem,
+                         dynamodb:BatchWriteItem]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+                  - !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault-pitr
               - Sid: TableKeyThroughDynamoDB
                 Effect: Allow
                 Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:ReEncryptTo,

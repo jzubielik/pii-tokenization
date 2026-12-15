@@ -27,6 +27,9 @@ from infra.naming import (
     KEY_ADMIN_ROLE,
     PIPELINE_POLICY,
     PIPELINE_ROLES,
+    PITR_AUTOMATION_ROLE,
+    PITR_DOCUMENT,
+    PITR_DOCUMENT_VERSION,
     PREFIX,
     RESTORE_ROLE,
     RESTORE_SERVICE_ROLE,
@@ -363,7 +366,8 @@ ROLE_PRINCIPALS = {
     BACKUP_ADMIN_ROLE: "BackupAdminPrincipals",
     RESTORE_ROLE: "RestorePrincipals",
 }
-SERVICE_ROLES = (BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE)
+SERVICE_ROLES = (BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE, PITR_AUTOMATION_ROLE)
+BACKUP_SERVICE_ROLES = (BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE)
 
 
 @pytest.mark.parametrize("name", ROLE_PRINCIPALS)
@@ -391,7 +395,7 @@ def test_backup_roles_exist_on_a_prod_account_only(name):
     assert roles()[name]["Condition"] == "Prod"
 
 
-@pytest.mark.parametrize("name", SERVICE_ROLES)
+@pytest.mark.parametrize("name", BACKUP_SERVICE_ROLES)
 def test_backup_service_roles_are_assumed_by_aws_backup_only(name):
     (st,) = roles()[name]["Properties"]["AssumeRolePolicyDocument"]["Statement"]
     assert st["Principal"] == {"Service": "backup.amazonaws.com"}
@@ -420,20 +424,22 @@ def test_backup_admin_restores_and_copies_nothing_and_reads_no_data():
 
 
 @pytest.mark.parametrize(
-    "role, sid, passed",
+    "role, passed",
     [
-        (BACKUP_ADMIN_ROLE, "PassBackupServiceRole", "BackupServiceRole"),
-        (RESTORE_ROLE, "PassRestoreServiceRole", "RestoreServiceRole"),
+        (BACKUP_ADMIN_ROLE, {"PassBackupServiceRole": ("BackupServiceRole", "backup")}),
+        (RESTORE_ROLE, {"PassRestoreServiceRole": ("RestoreServiceRole", "backup"),
+                        "PassPitrAutomationRole": ("PitrAutomationRole", "ssm")}),
     ],
-)
-def test_each_backup_person_passes_only_the_service_role_of_their_duty(role, sid, passed):
+)  # fmt: skip
+def test_each_backup_person_passes_only_the_service_roles_of_their_duty(role, passed):
     statements = statements_of(role)
-    passes = [st for st in statements.values() if "iam:PassRole" in actions_of([st])]
-    assert passes == [statements[sid]]
-    assert statements[sid]["Resource"] == f"{passed}.Arn"
-    assert statements[sid]["Condition"] == {
-        "StringEquals": {"iam:PassedToService": "backup.amazonaws.com"}
-    }
+    passes = {sid for sid, st in statements.items() if "iam:PassRole" in actions_of([st])}
+    assert passes == set(passed)
+    for sid, (resource, service) in passed.items():
+        assert statements[sid]["Resource"] == f"{resource}.Arn"
+        assert statements[sid]["Condition"] == {
+            "StringEquals": {"iam:PassedToService": f"{service}.amazonaws.com"}
+        }
     iam = {a for a in actions_of(list(statements.values())) if a.startswith("iam:")}
     assert iam <= {"iam:PassRole", "iam:GetRole"}
 
@@ -447,15 +453,68 @@ def test_restore_role_only_restores():
         "backup:DescribeRestoreJob", "backup:ListRestoreJobs", "iam:PassRole",
         "cloudformation:DescribeStacks", "dynamodb:DescribeTable", "dynamodb:TagResource",
         "dynamodb:UpdateTable", "dynamodb:UpdateContinuousBackups",
+        "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeTimeToLive",
+        "dynamodb:UpdateTimeToLive", "ssm:StartAutomationExecution",
+        "ssm:GetAutomationExecution",
     }  # fmt: skip
     assert statements["KeysStackRead"]["Resource"].endswith(":stack/PiiToken-*-Keys/*")
     assert statements["VaultTableMetadata"]["Resource"].endswith(":table/pii-token-*-vault")
+    assert statements["PitrTableState"]["Action"] == [
+        "dynamodb:DescribeTable", "dynamodb:DescribeContinuousBackups"
+    ]  # fmt: skip
+    assert statements["PitrTableState"]["Resource"] == [
+        statements["VaultTableMetadata"]["Resource"],
+        statements["VaultTableMetadata"]["Resource"] + "-pitr",
+    ]
+    start = statements["StartPitrRestore"]
+    assert [r.rsplit(":", 1)[-1] for r in start["Resource"][:1]] == [
+        f"document/{PITR_DOCUMENT}"
+    ]  # fmt: skip
+    assert start["Resource"][1].endswith(":automation-execution/*")
+    assert start["Condition"] == {"StringEquals": {"ssm:DocumentVersion": PITR_DOCUMENT_VERSION}}
+    # No item of a table is read, and no other document is run.
+    assert not [a for a in actions if a.startswith("dynamodb:") and
+                a.split(":")[1] in ("GetItem", "Query", "Scan", "BatchGetItem")]  # fmt: skip
+    assert not [a for a in actions if a.startswith("ssm:") and "Document" in a]
     assert statements["RestoreRecoveryPoints"]["Condition"] == {
         "StringEquals": {"aws:ResourceTag/project": "pii-tokenization"}
     }
 
 
-@pytest.mark.parametrize("name", SERVICE_ROLES)
+def test_the_pitr_automation_role_is_assumed_by_automation_executions_of_the_account_only():
+    (st,) = roles()[PITR_AUTOMATION_ROLE]["Properties"]["AssumeRolePolicyDocument"]["Statement"]
+    assert st["Principal"] == {"Service": "ssm.amazonaws.com"}
+    assert st["Action"] == "sts:AssumeRole"
+    assert st["Condition"]["StringEquals"] == {"aws:SourceAccount": "AWS::AccountId"}
+    assert st["Condition"]["ArnLike"]["aws:SourceArn"].endswith(
+        ":${AWS::AccountId}:automation-execution/*"
+    )
+
+
+def test_the_pitr_automation_role_restores_the_vault_and_writes_only_its_temporary_table():
+    statements = statements_of(PITR_AUTOMATION_ROLE)
+    vault = ":table/pii-token-*-vault"
+    assert statements["RestoreFromVaultTables"]["Action"] == [
+        "dynamodb:RestoreTableToPointInTime", "dynamodb:DescribeContinuousBackups"
+    ]  # fmt: skip
+    # PITR is turned on by the runbook on the temporary table only, before the second restore.
+    assert statements["PitrOnTemporaryTable"]["Action"] == "dynamodb:UpdateContinuousBackups"
+    assert statements["PitrOnTemporaryTable"]["Resource"].endswith(vault + "-pitr")
+    actions = set(actions_of(list(statements.values())))
+    assert not [a for a in actions if a.split(":")[1].startswith(("CreateBackup", "Delete"))
+                and a != "dynamodb:DeleteItem"]  # fmt: skip
+    for st in statements.values():
+        resources = st["Resource"] if isinstance(st["Resource"], list) else [st["Resource"]]
+        for resource in resources:
+            if resource.endswith(":key/*"):
+                assert st["Condition"]["StringEquals"] == {
+                    "aws:ResourceTag/project": "pii-tokenization"
+                }
+            else:
+                assert resource.endswith((vault, vault + "-pitr")), resource
+
+
+@pytest.mark.parametrize("name", BACKUP_SERVICE_ROLES)
 def test_backup_service_roles_reach_only_vault_tables_and_project_keys(name):
     for st in statements_of(name).values():
         resource = st["Resource"]

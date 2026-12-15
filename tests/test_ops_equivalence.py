@@ -352,8 +352,9 @@ INTENDED = {"users": (["-v", "/repo/state:/work/state"],)}
 # Settings of the environment added after the Makefile's commands were recorded.
 SCRIPTED_MODEL = ["-e", "SCRIPTED_MODEL="]
 MODEL = ["-e", "MODEL="]
-# A setting of make restore added after the Makefile's commands were recorded.
+# Settings of make restore added after the Makefile's commands were recorded.
 RESTORE_JOB = ["-e", "RESTORE_JOB="]
+PITR = (["-e", "POINT_IN_TIME="], ["-e", "FROM_PITR="], ["-e", "RESTORE_EXECUTION="])
 # A setting of the account added after the Makefile's commands were recorded, and the two roles
 # it names in the placeholder principals of make synth.
 TESTERS = ["-e", "TESTER_PRINCIPALS="]
@@ -466,7 +467,7 @@ def test_plan_runs_the_makefiles_container(name):
     if target.startswith("probe-"):
         recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
     at = recorded.index(IMAGE)
-    added = (SCRIPTED_MODEL, MODEL, RESTORE_JOB, TESTERS)
+    added = (SCRIPTED_MODEL, MODEL, RESTORE_JOB, *PITR, TESTERS)
     intended = (LOGS, TOKENS_RW, *added, *INTENDED.get(target, ()))
     assert without(options, *intended) == recorded[:at]
     if target == "whoami":

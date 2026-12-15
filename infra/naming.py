@@ -61,7 +61,18 @@ BACKUP_ADMIN_ROLE = f"{PREFIX}-backup-admin"
 RESTORE_ROLE = f"{PREFIX}-restore"
 BACKUP_SERVICE_ROLE = f"{PREFIX}-backup-service"
 RESTORE_SERVICE_ROLE = f"{PREFIX}-restore-service"
-BACKUP_ROLES = (BACKUP_ADMIN_ROLE, RESTORE_ROLE, BACKUP_SERVICE_ROLE, RESTORE_SERVICE_ROLE)
+# A restore to a point in time: the restore operator runs the AWS-owned runbook below, at the
+# version reviewed, with this role, which DynamoDB requires to read and write the restored
+# table; the operator reads no item (docs/adr/0016).
+PITR_AUTOMATION_ROLE = f"{PREFIX}-pitr-automation"
+PITR_DOCUMENT, PITR_DOCUMENT_VERSION = "AWS-RestoreDynamoDbTable", "1"
+BACKUP_ROLES = (
+    BACKUP_ADMIN_ROLE,
+    RESTORE_ROLE,
+    BACKUP_SERVICE_ROLE,
+    RESTORE_SERVICE_ROLE,
+    PITR_AUTOMATION_ROLE,
+)
 # PiiToken-<env>-Backup: not one of STACK_PARTS, which the pipeline deploys; the backup
 # administrator deploys it (make backup).
 BACKUP_STACK_PART = "Backup"
@@ -79,7 +90,7 @@ COMPONENTS = (
     "tester",
     "tokenization-unavailable",
     "tokenizer", "tokenizer-errors", "tokenizer-failed", "tools", "tools-errors", "users",
-    "vault",
+    "vault", "vault-pitr",
 )  # fmt: skip
 # The functions whose log entries are the audit record (runbook, section 18.3).
 AUDITED_FUNCTIONS = ("tokenizer", "restorer")

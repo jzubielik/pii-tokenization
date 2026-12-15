@@ -38,6 +38,7 @@ from infra.naming import (
     BACKUP_SERVICE_ROLE,
     BOOTSTRAP_QUALIFIER,
     KEY_ADMIN_ROLE,
+    PITR_AUTOMATION_ROLE,
     RESTORE_SERVICE_ROLE,
     ROLE_PATH,
     Names,
@@ -139,6 +140,22 @@ class KeysStack(Stack):
                         )
                     ],
                     actions=["kms:Decrypt"],
+                    resources=["*"],
+                    conditions=via_dynamodb,
+                )
+            )
+            # A restore to a point in time (docs/adr/0016): the role of the AWS-owned runbook
+            # calls RestoreTableToPointInTime with this key as the new table's key, which
+            # DynamoDB uses as for any table under a customer managed key.
+            restore.append(
+                iam.PolicyStatement(
+                    sid="PitrAutomationThroughDynamoDB",
+                    principals=[
+                        iam.ArnPrincipal(
+                            self._role_arn(f"{ROLE_PATH.strip('/')}/{PITR_AUTOMATION_ROLE}")
+                        )
+                    ],
+                    actions=DATA,
                     resources=["*"],
                     conditions=via_dynamodb,
                 )

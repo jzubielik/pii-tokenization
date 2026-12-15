@@ -34,7 +34,7 @@ another identity.
 | Pipeline | `PIPELINE_PROFILE` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; search of account resources by tag; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` or `*-Backup` stack |
 | Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE` | deployment of the `Keys` stack of a `prod` environment; removal of the keys of any environment (`make keys-destroy`) | access to data; cryptographic use of keys |
 | Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
-| Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE` | start of a restore job of the vault table | management of backups, keys and stacks |
+| Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE` | start of a restore job of the vault table; start of the runbook `AWS-RestoreDynamoDbTable` (version 1) with `pii-token-pitr-automation` (section 12.1) | reading or changing items of the vault; management of backups, keys and stacks |
 | Eraser, `pii-token-<env>-eraser` (person appointed by the data controller) | `PROFILE=` of a principal in `ERASER_PRINCIPALS` | deletion of the vault entries of one value and its record in the register of erasures (`make erase`, section 18.2); deletion of the entries of recorded erasures after a restore (`make erase-replay`, section 12) | reading a value or a token entry; any other change |
 
 The backup administrator and the restore operator exist on an account in the `prod` release
@@ -215,9 +215,9 @@ in `local.toml`. It applies to every environment of the account and is used in t
 | `make bootstrap` (account IAM) | Pipeline permissions | the pipeline may create, update and delete every `PiiToken-*` stack | the pipeline may not delete any stack and may not change any `PiiToken-*-Keys` or `PiiToken-*-Backup` stack (explicit Deny in `PiiTokenPipeline` and in the CDK deploy role) |
 | `make deploy`, `make keys` (environment templates) | Deployment of the `Keys` stack | by the pipeline, as part of `make deploy` | by the key administrator, `make keys`; `make deploy` excludes the stack and requires it to exist |
 | `make deploy`, `make keys` (environment templates) | Key policies | the CloudFormation execution role may manage the keys | every principal except `pii-token-key-admin` is denied key management: policy changes, deletion, disabling, rotation changes, tagging and grants other than for AWS services |
-| `make bootstrap` (account IAM) | Backup roles | none | `pii-token-backup-admin`, `pii-token-restore`, `pii-token-backup-service`, `pii-token-restore-service`; `AWSServiceRoleForBackup` if the account had none |
+| `make bootstrap` (account IAM) | Backup roles | none | `pii-token-backup-admin`, `pii-token-restore`, `pii-token-backup-service`, `pii-token-restore-service`, `pii-token-pitr-automation`; `AWSServiceRoleForBackup` if the account had none |
 | `make backup` | Backups of the vault table | point-in-time recovery of the table only | point-in-time recovery and a daily AWS Backup plan with a retention of 35 days (section 11) |
-| `make keys` | Vault key policy | no statement for AWS Backup | AWS Backup's service roles may use the vault key through DynamoDB, for backup and for restore |
+| `make keys` | Vault key policy | no statement for AWS Backup | AWS Backup's service roles and `pii-token-pitr-automation` may use the vault key through DynamoDB, for backup and for restore |
 | `make deploy` (environment templates) | Roles and settings of the checks | `pii-token-<env>-tester`, `pii-token-<env>-probe` and the regex probe log group are deployed; `SCRIPTED_MODEL = 1` and the rule variants of checks 4 and 5 of section 8 may be deployed | none of them is deployed; `TESTER_PRINCIPALS` is not read; `make deploy` refuses `SCRIPTED_MODEL = 1`, and the CDK app refuses the scripted model and a rule variant |
 | `make` targets of the checks | Checks and evaluations that need the roles and settings above | available | refused before any AWS call: `test-env`, `test-erasure`, `eval-detector`, `eval-agent`, `measure-token-arguments`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `verify-regex-engines`, `verify-client-id`, `verify-policy-order`, `mcp`, `run`, `run-direct` (`TEST_TARGETS` in `ops/plan.py`) |
 | `make destroy` | Removal of stacks | by the pipeline | by the account administrator (`PROFILE=<admin profile>`); the `Keys` stack remains |
@@ -275,9 +275,10 @@ Step details:
    printed. A missing or rejected list stops the target before any change.
    On an account in the `prod` release stage the target also creates the backup roles:
    `pii-token-backup-admin` (owns the backup vault, plan and key; an explicit denial prevents
-   it from restoring or copying backups), `pii-token-restore` (starts restore jobs; manages
-   nothing), and the two roles assumed by AWS Backup, `pii-token-backup-service` and
-   `pii-token-restore-service`.
+   it from restoring or copying backups), `pii-token-restore` (starts restore jobs and the
+   restore runbook of section 12.1; manages nothing), the two roles assumed by AWS Backup,
+   `pii-token-backup-service` and `pii-token-restore-service`, and `pii-token-pitr-automation`,
+   assumed by Systems Manager Automation for a restore to a point in time.
    Service-linked roles belong to the account and are shared with other applications; no
    deployment creates them. The target creates `AWSServiceRoleForBedrockAgentCoreRuntimeIdentity`
    and, on an account in the `prod` release stage, `AWSServiceRoleForBackup`, each only if
@@ -948,7 +949,7 @@ recovery points in the state `EXPIRED`. A recovery point that AWS Backup cannot 
 
 ## 12. Restore from a backup
 
-**Purpose:** recreate the vault table from a recovery point after the table was lost or damaged,
+**Purpose:** recreate the vault table from a recovery point of AWS Backup after the table was lost or damaged,
 and rebuild the environment around it. Applies to an account in the `prod` release stage.
 
 **Consequence for data:** vault entries written after the chosen recovery point are not
@@ -964,7 +965,7 @@ restore operator, the pipeline and the eraser.
 | --- | --- | --- | --- |
 | 1 | `make destroy ENV=<env> CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks deleted except `Keys`; data retained. |
 | 2 | Delete the damaged table, if it still exists (commands below). | account administrator | No table `pii-token-<env>-vault`. |
-| 3 | `make restore ENV=<env>` | restore operator | Table restored, encrypted with the vault key, tagged, protected against deletion, point-in-time recovery enabled. |
+| 3 | `make restore ENV=<env>` | restore operator | Table restored, encrypted with the vault key, tagged, protected against deletion, point-in-time recovery and time to live enabled. |
 | 4 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the vault table, the register of erasures, the user pool with its group, and Memory; no keys. |
 | 5 | `make import ENV=<env>` | pipeline | The retained resources are imported into `Users`, `Vault` and `Agent`. |
 | 6 | `make deploy ENV=<env> APPROVE=never` | pipeline | All stacks complete. |
@@ -991,9 +992,10 @@ Step details:
    table exists, or if the vault holds no completed recovery point. The restore job always
    names the vault key; without it, AWS Backup restores the table under a key owned by
    DynamoDB, outside the vault key's policy. After the job, the command verifies the table's
-   key and stops if it is not the vault key. A restored table has neither deletion protection
-   nor point-in-time recovery, and neither the import nor the following deployment writes
-   them; the command therefore enables both. The command prints the identifier of the restore
+   key and stops if it is not the vault key. A restored table has no deletion protection, no
+   point-in-time recovery and no time to live, and neither the import nor the following
+   deployment writes them; the command therefore enables all three. It stops if time to live
+   is enabled on an attribute other than `expiresAt`. The command prints the identifier of the restore
    job it starts. If it stops before it completes, it is run again with `RESTORE_JOB=<id>`: it
    then awaits that job, stops if the job created a table other than
    `pii-token-<env>-vault`, and repeats the key check, the tagging and the protection.
@@ -1016,6 +1018,61 @@ the value as sessions created before the removal.
 
 **Rollback:** a failed restore job leaves no table; repeat step 3. A table restored under a key
 other than the vault key is deleted as in step 2 and restored again.
+
+### 12.1 Restore to a point in time
+
+**Purpose:** recreate the vault table as it was at a chosen second of its point-in-time
+recovery window (the last 35 days, up to about five minutes before the present), after the
+table was damaged but before it is deleted. Applies to an account in the `prod` release stage
+([ADR 0016](adr/0016-point-in-time-restore-through-an-aws-runbook.md)).
+
+**Consequence for data:** vault entries written after the chosen time are not restored, and
+erasures performed after it are deleted again in step 8.
+
+**Prerequisites:** the damaged table `pii-token-<env>-vault` still exists, with point-in-time
+recovery enabled; no table `pii-token-<env>-vault-pitr` exists; the prerequisites of section
+12.
+
+| Step | Command | Executed by | Result |
+| --- | --- | --- | --- |
+| 1 | `make restore ENV=<env> POINT_IN_TIME=<time>` | restore operator | Table `pii-token-<env>-vault-pitr` holds the vault at `<time>`, encrypted with the vault key. |
+| 2 | `make destroy ENV=<env> CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks deleted except `Keys`; data retained. |
+| 3 | Delete the damaged table (section 12, step 2). | account administrator | No table `pii-token-<env>-vault`. |
+| 4 | `make restore ENV=<env> FROM_PITR=1` | restore operator | Table `pii-token-<env>-vault` restored from the temporary table, encrypted with the vault key, tagged, protected against deletion, point-in-time recovery and time to live enabled. |
+| 5–10 | Steps 4 to 9 of section 12. | as in section 12 | As in section 12. |
+| 11 | `aws dynamodb delete-table --table-name pii-token-<env>-vault-pitr --profile <admin profile>` | account administrator | No table `pii-token-<env>-vault-pitr`. |
+
+Step details:
+
+1. `<time>` is an ISO 8601 time with its zone, for example `2026-12-15T10:30:00Z`. The command
+   stops without any change if the time lies outside the vault's recovery window, if the vault
+   table does not exist, or if the temporary table exists. It starts the AWS-owned runbook
+   `AWS-RestoreDynamoDbTable` at version 1, which Systems Manager Automation runs with
+   `pii-token-pitr-automation`; the restore operator holds no permission on the items of
+   either table. The encryption parameter of the runbook names the vault key; after the
+   execution the command waits until the table is active and stops if its key is not the vault
+   key. The time must be restored before step 3: a deleted table keeps only its state at the
+   deletion.
+2. As in section 12, step 1.
+3. The temporary table is not deleted.
+4. The command stops without any change if the vault table exists, if the temporary table does
+   not exist, or if it is not encrypted with the vault key. The runbook enables point-in-time
+   recovery on the temporary table and restores its latest time under the vault's name. The
+   checks, the tagging and the protection of section 12, step 3, follow.
+
+In step 11 the temporary table is deleted because it holds the plain values of the vault; it
+has no deletion protection and is not part of any stack.
+
+Each run that starts an execution prints its identifier. If the command stops before the
+execution completes, it is run again with the same `POINT_IN_TIME` or `FROM_PITR=1` and
+`RESTORE_EXECUTION=<id>`: it then awaits that execution and stops if it is of another document
+or into another table. The execution, its parameters and the identity that started it are
+listed in the Systems Manager console under Automation.
+
+**Rollback:** a failed execution of step 1 leaves at most a temporary table, which is deleted as
+in step 11 before step 1 is repeated; the vault table is unchanged. A failed execution of step 4
+leaves the temporary table in place; step 4 is repeated once any partly created vault table has
+been deleted as in step 3.
 
 ## 13. Vault Lock
 

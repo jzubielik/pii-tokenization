@@ -1,17 +1,24 @@
-from datetime import UTC, datetime
+import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from botocore.exceptions import ClientError
 
 from infra.naming import names
 from scripts.restore import (
+    await_execution,
     await_job,
+    await_table,
     check_and_tag,
     choose_point,
+    point_in_time,
     protect,
+    require_key,
     require_restore,
     require_table_absent,
+    require_window,
     start,
+    start_pitr,
     vault_key_arn,
 )
 
@@ -85,6 +92,18 @@ class Dynamo:
 
     def update_continuous_backups(self, TableName, PointInTimeRecoverySpecification):
         self.pitr = PointInTimeRecoverySpecification["PointInTimeRecoveryEnabled"]
+
+    ttl = {"TimeToLiveStatus": "DISABLED"}
+    ttl_updates = 0
+
+    def describe_time_to_live(self, TableName):
+        return {"TimeToLiveDescription": self.ttl}
+
+    def update_time_to_live(self, TableName, TimeToLiveSpecification):
+        self.ttl = {"TimeToLiveStatus": "ENABLING",
+                    "AttributeName": TimeToLiveSpecification["AttributeName"]}  # fmt: skip
+        assert TimeToLiveSpecification["Enabled"] is True
+        self.ttl_updates += 1
 
     def get_waiter(self, name):
         class Waiter:
@@ -178,19 +197,29 @@ def test_a_table_under_the_vault_key_is_tagged_for_the_import():
     ])  # fmt: skip
 
 
-def test_the_restored_table_gets_its_protection_and_point_in_time_recovery():
-    """An import does not write them and the next deploy sees no change (measured), so the
-    restore sets them."""
+def test_the_restored_table_gets_its_protection_point_in_time_recovery_and_time_to_live():
+    """An import does not write them and the next deploy sees no change (measured for the
+    first two), and a restored table has none of them (DynamoDB guide), so the restore sets
+    them."""
     dynamo = Dynamo()
     protect(dynamo, N)
     assert dynamo.protected is True and dynamo.pitr is True
+    assert dynamo.ttl == {"TimeToLiveStatus": "ENABLING", "AttributeName": "expiresAt"}
 
 
 def test_a_resumed_restore_protects_again_without_a_second_update():
     dynamo = Dynamo()
     protect(dynamo, N)
     protect(dynamo, N)
-    assert dynamo.updates == 1 and dynamo.protected is True and dynamo.pitr is True
+    assert dynamo.updates == 1 and dynamo.ttl_updates == 1
+    assert dynamo.protected is True and dynamo.pitr is True
+
+
+def test_time_to_live_on_another_attribute_stops_the_restore():
+    dynamo = Dynamo()
+    dynamo.ttl = {"TimeToLiveStatus": "ENABLED", "AttributeName": "other"}
+    with pytest.raises(SystemExit, match="expiresAt"):
+        protect(dynamo, N)
 
 
 def test_a_resumed_job_that_created_another_table_stops():
@@ -213,3 +242,147 @@ def test_a_table_under_any_other_key_stops_the_restore_untagged(sse):
     with pytest.raises(SystemExit, match="not encrypted with the vault key"):
         check_and_tag(dynamo, N, KEY)
     assert dynamo.tagged is None
+
+
+# ---- A restore to a point in time (AWS-RestoreDynamoDbTable, docs/adr/0016) ----------------
+
+PITR_TABLE = TABLE + "-pitr"
+WHEN = datetime(2026, 12, 15, 10, 30, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [("2026-12-15T10:30:00Z", WHEN), ("2026-12-15T11:30:00+01:00", WHEN)],
+)
+def test_the_point_in_time_is_a_time_with_its_zone_read_as_utc(given, expected):
+    assert point_in_time(given) == expected
+
+
+@pytest.mark.parametrize("given", ["2026-12-15T10:30:00", "15/12/2026 10:30", "yesterday"])
+def test_a_point_in_time_without_a_zone_or_not_iso_is_refused(given):
+    with pytest.raises(SystemExit, match="POINT_IN_TIME"):
+        point_in_time(given)
+
+
+class Tables:
+    """DynamoDB with tables by name: (arn, status, key)."""
+
+    def __init__(self, tables, pitr=True):
+        self.tables, self.pitr = dict(tables), pitr
+
+    class exceptions:
+        class ResourceNotFoundException(Exception):
+            pass
+
+    def describe_table(self, TableName):
+        if TableName not in self.tables:
+            raise self.exceptions.ResourceNotFoundException()
+        arn, status, key = self.tables[TableName]
+        sse = {"SSEType": "KMS", "KMSMasterKeyArn": key}
+        return {"Table": {"TableArn": arn, "TableStatus": status, "SSEDescription": sse}}
+
+    def describe_continuous_backups(self, TableName):
+        found = {"PointInTimeRecoveryStatus": "ENABLED" if self.pitr else "DISABLED"}
+        if self.pitr:
+            found |= {"EarliestRestorableDateTime": WHEN - timedelta(days=35),
+                      "LatestRestorableDateTime": WHEN + timedelta(minutes=5)}  # fmt: skip
+        return {"ContinuousBackupsDescription": {"PointInTimeRecoveryDescription": found}}
+
+
+def test_the_point_must_lie_in_the_recovery_window_of_the_vault():
+    tables = Tables({"pii-token-prod-vault": (TABLE, "ACTIVE", KEY)})
+    require_window(tables, "pii-token-prod-vault", WHEN)
+    for outside in (WHEN - timedelta(days=36), WHEN + timedelta(hours=1)):
+        with pytest.raises(SystemExit, match="outside the recovery window"):
+            require_window(tables, "pii-token-prod-vault", outside)
+    with pytest.raises(SystemExit, match="point-in-time recovery is off"):
+        require_window(Tables(tables.tables, pitr=False), "pii-token-prod-vault", WHEN)
+
+
+class Ssm:
+    def __init__(self, states=("Success",), document="AWS-RestoreDynamoDbTable",
+                 target="pii-token-prod-vault-pitr"):  # fmt: skip
+        self.states, self.document, self.target = list(states), document, target
+        self.started = None
+
+    def start_automation_execution(self, **kwargs):
+        self.started = kwargs
+        return {"AutomationExecutionId": "exec-1"}
+
+    def get_automation_execution(self, AutomationExecutionId):
+        state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        return {"AutomationExecution": {
+            "AutomationExecutionStatus": state, "DocumentName": self.document,
+            "Parameters": {"TargetTableName": [self.target]},
+            "FailureMessage": "AccessDenied on RestoreTableToPointInTime"}}  # fmt: skip
+
+
+def test_the_copy_restores_the_vault_at_the_point_into_the_temporary_table_under_the_vault_key():
+    ssm = Ssm()
+    assert start_pitr(ssm, N, TABLE, "pii-token-prod-vault-pitr", KEY, WHEN) == "exec-1"
+    assert ssm.started["DocumentName"] == "AWS-RestoreDynamoDbTable"
+    assert ssm.started["DocumentVersion"] == "1"
+    p = ssm.started["Parameters"]
+    assert p["SourceTableArn"] == [TABLE] and p["TargetTableName"] == ["pii-token-prod-vault-pitr"]
+    assert p["RestoreDateTime"] == ["15/12/2026 10:30:00"]
+    # The vault has point-in-time recovery: the runbook must not turn it on and restore the
+    # latest time instead of the one asked for.
+    assert p["EnablePointInTimeRecoverAsNeeded"] == ["false"]
+    assert json.loads(p["SseSpecificationOverride"][0]) == {
+        "Enabled": True, "SSEType": "KMS", "KMSMasterKeyId": KEY
+    }  # fmt: skip
+    assert p["AutomationAssumeRole"] == [
+        "arn:aws:iam::111122223333:role/pii-token/pii-token-pitr-automation"
+    ]  # fmt: skip
+
+
+def test_the_finish_restores_the_temporary_table_to_the_vaults_name_at_its_latest_time():
+    ssm = Ssm()
+    start_pitr(ssm, N, PITR_TABLE, "pii-token-prod-vault", KEY, None)
+    p = ssm.started["Parameters"]
+    assert p["SourceTableArn"] == [PITR_TABLE] and p["TargetTableName"] == ["pii-token-prod-vault"]
+    # The copy has no point-in-time recovery: the runbook turns it on and restores the latest
+    # time, ignoring RestoreDateTime, which its parameters require all the same.
+    assert p["EnablePointInTimeRecoverAsNeeded"] == ["true"]
+    assert p["RestoreDateTime"][0]
+
+
+def test_an_execution_is_awaited_and_its_failure_stops_with_its_message():
+    await_execution(Ssm(states=["InProgress", "Success"]), "exec-1",
+                    "pii-token-prod-vault-pitr", wait=0)  # fmt: skip
+    for state in ("Failed", "TimedOut", "Cancelled"):
+        with pytest.raises(SystemExit, match=f"{state}: AccessDenied"):
+            await_execution(Ssm(states=[state]), "exec-1", "pii-token-prod-vault-pitr", wait=0)
+
+
+def test_a_resumed_execution_of_another_document_or_table_stops():
+    with pytest.raises(SystemExit, match="not a restore into pii-token-prod-vault-pitr"):
+        await_execution(Ssm(document="AWS-Other"), "exec-1", "pii-token-prod-vault-pitr", wait=0)
+    with pytest.raises(SystemExit, match="not a restore into pii-token-prod-vault-pitr"):
+        await_execution(Ssm(target="pii-token-prod-vault"), "exec-1",
+                        "pii-token-prod-vault-pitr", wait=0)  # fmt: skip
+
+
+def test_the_restored_table_is_awaited_until_active():
+    class Creating(Tables):
+        calls = 0
+
+        def describe_table(self, TableName):
+            self.calls += 1
+            if self.calls == 1:
+                raise self.exceptions.ResourceNotFoundException()
+            status = "CREATING" if self.calls == 2 else "ACTIVE"
+            return {"Table": {"TableArn": PITR_TABLE, "TableStatus": status}}
+
+    tables = Creating({})
+    await_table(tables, "pii-token-prod-vault-pitr", wait=0)
+    assert tables.calls == 3
+
+
+def test_the_temporary_table_must_be_under_the_vault_key():
+    other = "arn:aws:kms:us-east-2:111122223333:key/other"
+    require_key(Tables({"pii-token-prod-vault-pitr": (PITR_TABLE, "ACTIVE", KEY)}),
+                "pii-token-prod-vault-pitr", KEY)  # fmt: skip
+    with pytest.raises(SystemExit, match="not encrypted with the vault key"):
+        require_key(Tables({"pii-token-prod-vault-pitr": (PITR_TABLE, "ACTIVE", other)}),
+                    "pii-token-prod-vault-pitr", KEY)  # fmt: skip
