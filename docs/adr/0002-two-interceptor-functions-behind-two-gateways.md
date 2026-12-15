@@ -35,9 +35,11 @@ the environment has two gateways:
 | Tools (`pii-token-<env>-gateway-tools`) | the exchanged token: exchange client, audience `…/internal` | restorer | tokenizer | the tool targets |
 
 `served_by` in `lambdas/interceptor.py` derives the function from the event, and a function
-refuses an event meant for the other one. MCP events other than `tools/call` (`tools/list`,
-`initialize`) carry no tool arguments or results; either function passes them unchanged without
-the key, the vault or the guardrail. The entry gateway sends such events as well: when a Policy
+refuses an event meant for the other one. The MCP methods `tools/list`, `initialize` and
+`server/discover`, observed on an account (`docs/evidence/mcp-protocol-probe.json`), and
+notifications carry no tool arguments or results; either function passes them unchanged without
+the key, the vault or the guardrail. Any other method beside `tools/call` is answered with the
+JSON-RPC error "Method not found", since no code transforms what it carries. The entry gateway sends such events as well: when a Policy
 is created for the Agent target, the service lists that target's tools live through the
 gateway, and the listing passes through both interception points (measured on 2026-12-11; a
 refusal there makes the Policy, and with it the Agent stack, fail). Both configurations receive the request
@@ -86,6 +88,11 @@ names the entry gateway. The Runtime accepts requests relayed by the entry gatew
 - **Alarms by function.** Each outcome alarm has its metric filter on the log group of the
   function that logs the outcome: `tokenization-unavailable` and `result-withheld` on the
   tokenizer, `arguments-refused` and `answer-unavailable` on the restorer.
+- **A function answers when it fails.** An exception on an event of a gateway is answered with
+  a refusal (HTTP 500 `request failed`, or the JSON-RPC error "Internal error") and logged as
+  `interceptor-failed`; the alarms `tokenizer-failed` and `restorer-failed` count it and roll
+  back a deployment beside the error alarms. The refusal does not depend on what the gateway
+  does with a function that fails, which is not measured.
 - **Measured on an account:** one policy engine serves both gateways, each gateway refuses the
   token of the other side, and a question is answered with the values the restorer read from
   the entries the tokenizer wrote, each function under its own role (`acceptance/test_access.py`

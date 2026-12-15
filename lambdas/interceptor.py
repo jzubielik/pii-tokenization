@@ -96,6 +96,15 @@ MAX_QUESTION = 2000
 # environment deployed with it (SCRIPTED_MODEL of the environment, off by default).
 MODEL_MODE, SCRIPTED_MODE = "model", "scripted"
 ERROR_REPLACED = "error_replaced"
+INTERCEPTOR_FAILED = "interceptor-failed"
+REQUEST_FAILED = {"error": "request failed"}
+# The MCP methods beside tools/call that the gateways send through the functions, as observed
+# on an account (docs/evidence/mcp-protocol-probe.json), and notifications. They carry no tool
+# argument and no tool result; a method outside the list is refused, since nothing here
+# transforms what it carries.
+PASSED_METHODS = {"initialize", "server/discover", "tools/list"}
+NOTIFICATION = "notifications/"
+METHOD_NOT_FOUND, INTERNAL_ERROR = -32601, -32603
 
 
 def _mode_refusal(modes: set[str]) -> str:
@@ -114,6 +123,7 @@ QUESTION_REFUSALS = {
     (413, "question too long"),
     (400, "question refused"),
     (503, "tokenization unavailable"),
+    (500, REQUEST_FAILED["error"]),
 }
 
 
@@ -147,13 +157,30 @@ def make_handler(
     def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         request_id = getattr(context, "aws_request_id", None)
         CALLS.reset()
+        try:
+            return handle(event, request_id)
+        except Exception as exc:
+            kind = next((k for k in ("http", "mcp") if k in event), None)
+            if kind is None:
+                # Not an event of a gateway: no answer has a form its sender reads.
+                raise
+            # The function answers with a refusal of its own; what the gateway does with a
+            # function that fails is not relied on. Counted by the alarm of this outcome.
+            _log(request_id, INTERCEPTOR_FAILED, 0, error=type(exc).__name__)
+            return _failed(kind, event[kind])
+
+    def handle(event: dict[str, Any], request_id: str | None) -> dict[str, Any]:
         if "mcp" in event and not _is_tool_call(event["mcp"]):
-            # Not a tool call: passed unchanged, with no key, vault or guardrail, by either
-            # function. The entry gateway sends these too: it lists the Agent target's tools
-            # live through its interceptors when a Policy is created (measured).
+            method = event["mcp"]["gatewayRequest"]["body"].get("method")
+            if not _passed(method):
+                return _method_refused(request_id, event["mcp"]["gatewayRequest"]["body"])
+            # Passed unchanged, with no key, vault or guardrail, by either function. The entry
+            # gateway sends these too: it lists the Agent target's tools live through its
+            # interceptors when a Policy is created (measured).
             return _tool_event(tokenizer, event["mcp"], request_id, required_group)
         if served_by(event) != serves:
-            # A gateway configured with the wrong function: fail, which the alarm reports.
+            # A gateway configured with the wrong function: refused as a failure of the
+            # function, which its alarm reports.
             raise ValueError(f"an event for the {served_by(event)} function")
         if "http" in event:
             return _agent_event(tokenizer, event["http"], request_id, required_group, modes)
@@ -305,7 +332,7 @@ def _other_response(
         {
             "statusCode": status,
             "contentType": "application/json",
-            "body": _encode({"error": "request failed"}),
+            "body": _encode(REQUEST_FAILED),
         },
     )
 
@@ -322,6 +349,39 @@ def _agent_reply(
         "transformedGatewayResponse",
         {"statusCode": status, "contentType": "application/json", "body": _encode(body)},
     )
+
+
+def _passed(method: Any) -> bool:
+    if not isinstance(method, str):
+        return False
+    return method in PASSED_METHODS or method.startswith(NOTIFICATION)
+
+
+def _rpc_error(rpc_id: Any, code: int, message: str) -> dict[str, Any]:
+    body = {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
+    return _output("mcp", "transformedGatewayResponse", {"statusCode": 200, "body": body})
+
+
+def _method_refused(request_id: str | None, body: dict[str, Any]) -> dict[str, Any]:
+    # The method is the sender's text: it is not written to the log.
+    _log(request_id, "mcp-refused", 0, error="MethodNotAllowed")
+    return _rpc_error(body.get("id"), METHOD_NOT_FOUND, "Method not found")
+
+
+def _failed(kind: str, part: Any) -> dict[str, Any]:
+    """The answer for an event the function failed on: built from nothing of the event but
+    the id of an MCP request."""
+    if kind == "http":
+        return _output(
+            "http",
+            "transformedGatewayResponse",
+            {"statusCode": 500, "contentType": "application/json", "body": _encode(REQUEST_FAILED)},
+        )
+    request = part.get("gatewayRequest") if isinstance(part, dict) else None
+    body = request.get("body") if isinstance(request, dict) else None
+    rpc_id = body.get("id") if isinstance(body, dict) else None
+    rpc_id = rpc_id if isinstance(rpc_id, str | int) and not isinstance(rpc_id, bool) else None
+    return _rpc_error(rpc_id, INTERNAL_ERROR, "Internal error")
 
 
 def _encode(document: dict[str, Any]) -> str:

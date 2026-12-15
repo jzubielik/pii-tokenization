@@ -73,9 +73,11 @@ COMPONENTS = (
     "gateway-entry",
     "gateway-logs-entry", "gateway-logs-tools", "gateway-tools", "gw-operator",
     "internal", "key-changes", "links-removed", "login", "memory", "probe", "prompt-attack",
-    "restorer", "restorer-errors", "restores-unusual", "result-withheld", "tester",
+    "restorer", "restorer-errors", "restorer-failed", "restores-unusual", "result-withheld",
+    "tester",
     "tokenization-unavailable",
-    "tokenizer", "tokenizer-errors", "tools", "tools-errors", "users", "vault",
+    "tokenizer", "tokenizer-errors", "tokenizer-failed", "tools", "tools-errors", "users",
+    "vault",
 )  # fmt: skip
 # The functions whose log entries are the audit record (runbook, section 18.3).
 AUDITED_FUNCTIONS = ("tokenizer", "restorer")

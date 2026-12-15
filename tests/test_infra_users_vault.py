@@ -330,6 +330,8 @@ def test_every_function_deploys_through_an_alias_with_codedeploy_and_rollback(ap
         assert props["DeploymentConfigName"] == "CodeDeployDefault.LambdaAllAtOnce"
         assert props["AlarmConfiguration"]["Enabled"] is True
         assert "DEPLOYMENT_STOP_ON_ALARM" in props["AutoRollbackConfiguration"]["Events"]
+    # An interceptor function reports its own failure as an outcome, not as an error.
+    assert sorted(len(g["Properties"]["AlarmConfiguration"]["Alarms"]) for g in groups) == [1, 2, 2]
     deploying = [a for a in t.find_resources("AWS::CloudWatch::Alarm").values()
                  if a["Properties"].get("MetricName") == "Errors"]  # fmt: skip
     assert sorted(a["Properties"]["AlarmName"] for a in deploying) == [

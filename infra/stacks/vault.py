@@ -15,7 +15,7 @@ from constructs import Construct
 from infra.config import REQUIRED_GROUP, SCRIPTED_MODEL_SETTING
 from infra.naming import ROLE_PATH, Names
 from infra.retention import DAY, DEFAULTS, Retention
-from infra.stacks.alerts import OUTCOMES, filter_pattern, metric_namespace, notify
+from infra.stacks.alerts import FAILED, OUTCOMES, filter_pattern, metric_namespace, notify
 from infra.stacks.encryption import own_log_group_key
 from infra.stacks.keys import retention
 from infra.stacks.l1 import l1
@@ -185,11 +185,12 @@ class VaultStack(Stack):
             self, "Deployments", application_name=n.resource("functions")
         )
         deploy_role = self._deploy_role()
+        outcome_alarms = self._outcome_alarms()
         self.tokenizer_live, self.restorer_live, self.tools_live = (
-            self._live(name, function, application, deploy_role, config)
+            self._live(name, function, application, deploy_role, config,
+                       [a for a in [outcome_alarms.get(FAILED.get(name.lower(), ""))] if a])
             for name, function in self.functions().items()
-        )
-        self._outcome_alarms()
+        )  # fmt: skip
 
     def functions(self) -> dict[str, lambda_.Function]:
         return {"Tokenizer": self.tokenizer, "Restorer": self.restorer, "Tools": self.tools}
@@ -206,9 +207,11 @@ class VaultStack(Stack):
             ),
         )
 
-    def _outcome_alarms(self) -> None:
+    def _outcome_alarms(self) -> dict[str, cloudwatch.Alarm]:
         """A metric and an alarm per outcome of the interceptor functions, the filter on the log
-        group of the function that logs it (infra/stacks/alerts.py)."""
+        group of the function that logs it (infra/stacks/alerts.py); the alarms by the
+        component of their names."""
+        alarms = {}
         for outcome in OUTCOMES:
             metric_filter = logs.MetricFilter(
                 self,
@@ -234,6 +237,8 @@ class VaultStack(Stack):
                 treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
             )
             notify(alarm, self.alerts)
+            alarms[outcome.alarm] = alarm
+        return alarms
 
     def _deploy_role(self) -> iam.Role:
         """CodeDeploy's role, the parts of AWSCodeDeployRoleForLambdaLimited this needs (no S3
@@ -274,8 +279,9 @@ class VaultStack(Stack):
         return role
 
     def _live(
-        self, name: str, function: lambda_.Function, application: Any, role: Any, config: Any
-    ) -> lambda_.Alias:
+        self, name: str, function: lambda_.Function, application: Any, role: Any, config: Any,
+        failed: list[cloudwatch.Alarm],
+    ) -> lambda_.Alias:  # fmt: skip
         alias = lambda_.Alias(
             self, f"{name}Live", alias_name="live", version=function.current_version
         )
@@ -297,7 +303,9 @@ class VaultStack(Stack):
             alias=alias,
             deployment_config=config,
             role=role,
-            alarms=[alarm],
+            # An interceptor function answers with a refusal when it fails, which the metric
+            # Errors does not count: the alarm of that outcome rolls back as well.
+            alarms=[alarm, *failed],
             auto_rollback=codedeploy.AutoRollbackConfig(
                 failed_deployment=True, stopped_deployment=True, deployment_in_alarm=True
             ),

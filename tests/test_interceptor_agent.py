@@ -106,14 +106,54 @@ def test_each_interception_point_is_served_by_one_function():
     ]  # fmt: skip
 
 
-def test_a_function_refuses_the_events_of_the_other(vault):
-    tokenizer = Tokenizer(Identifiers.load(), vault)
+FAILED = {"error": "request failed"}
+INTERNAL = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "Internal error"}}
+
+
+def failures(caplog) -> list[tuple]:
+    logged = [json.loads(r.getMessage()) for r in caplog.records]
+    return [(r["direction"], r["error"]) for r in logged if "error" in r]
+
+
+def test_a_function_refuses_the_events_of_the_other(vault, caplog):
+    caplog.set_level(logging.INFO)
+    tokenizer = Tokenizer(Identifiers.load(), untouchable().vault)
     restorer = make_interceptor(tokenizer, REQUIRED_GROUP, RESTORE)
-    with pytest.raises(ValueError):
-        restorer(request_event(encode({"prompt": QUESTION})), CONTEXT)
+    assert reply(restorer(request_event(encode({"prompt": QUESTION})), CONTEXT)) == (500, FAILED)
     tokenizing = make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE)
-    with pytest.raises(ValueError):
-        tokenizing(response_event(200, encode({"answer": "x"})), CONTEXT)
+    answer = response_event(200, encode({"answer": "x"}))
+    assert reply(tokenizing(answer, CONTEXT)) == (500, FAILED)
+    assert failures(caplog) == [("interceptor-failed", "ValueError")] * 2
+    assert QUESTION not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"http": {}},
+        {"http": None},
+        {"http": {"gatewayRequest": None}},
+        {"mcp": {}},
+        {"mcp": None},
+        {"mcp": {"gatewayRequest": {"body": "tools/call"}}},
+    ],
+)
+@pytest.mark.parametrize("serves", [TOKENIZE, RESTORE])
+def test_a_function_answers_an_event_it_fails_on_with_a_refusal(caplog, event, serves):
+    caplog.set_level(logging.INFO)
+    out = make_interceptor(untouchable(), REQUIRED_GROUP, serves)(event, CONTEXT)
+    if "http" in event:
+        assert reply(out) == (500, FAILED)
+    else:
+        assert out["mcp"]["transformedGatewayResponse"] == {
+            "statusCode": 200, "body": INTERNAL | {"id": None}
+        }  # fmt: skip
+    [(direction, _)] = failures(caplog)
+    assert direction == "interceptor-failed"
+
+
+def test_the_restorer_passes_the_refusal_of_a_tokenizer_that_failed(handler):
+    assert handler(response_event(500, encode(FAILED)), CONTEXT) == UNCHANGED
 
 
 def mcp_event(method: str, response: dict | None) -> dict:
@@ -130,9 +170,12 @@ def untouchable() -> Tokenizer:
     return Tokenizer(Identifiers.load(), Vault(fail, BrokenStore()), fail)
 
 
-@pytest.mark.parametrize("method", ["tools/list", "initialize"])
+METHODS = ["tools/list", "initialize", "server/discover", "notifications/initialized"]
+
+
+@pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("serves", [TOKENIZE, RESTORE])
-def test_both_functions_pass_mcp_methods_other_than_tools_call_unchanged(method, serves):
+def test_both_functions_pass_the_listed_mcp_methods_unchanged(method, serves):
     """The entry gateway lists the Agent target's tools live through its interceptors (MCP
     events) when a Policy is created (measured): neither function may refuse them."""
     function = make_interceptor(untouchable(), REQUIRED_GROUP, serves)
@@ -146,6 +189,24 @@ def test_both_functions_pass_mcp_methods_other_than_tools_call_unchanged(method,
     assert out["mcp"]["transformedGatewayResponse"] == {"statusCode": 200, "body": listed}
 
 
+@pytest.mark.parametrize(
+    "method", ["resources/read", "prompts/get", "tools/call/", "TOOLS/LIST", "", None, 7, ["x"]]
+)
+@pytest.mark.parametrize("serves", [TOKENIZE, RESTORE])
+def test_both_functions_refuse_an_mcp_method_outside_the_list(caplog, method, serves):
+    caplog.set_level(logging.INFO)
+    function = make_interceptor(untouchable(), REQUIRED_GROUP, serves)
+    refused = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "Method not found"}}
+    request = mcp_event(method, None)
+    request["mcp"]["gatewayRequest"]["body"]["params"] = {"uri": "Jane Doe"}
+    result = {"statusCode": 200, "body": {"jsonrpc": "2.0", "id": 1, "result": "Jane Doe"}}
+    for event in (request, mcp_event(method, result)):
+        out = function(event, CONTEXT)
+        assert out["mcp"] == {"transformedGatewayResponse": {"statusCode": 200, "body": refused}}
+    assert failures(caplog) == [("mcp-refused", "MethodNotAllowed")] * 2
+    assert "Jane Doe" not in caplog.text and "resources" not in caplog.text
+
+
 @pytest.mark.parametrize("event", [{}, {"interceptorInputVersion": "1.0"}, {"https": {}}])
 @pytest.mark.parametrize("serves", [TOKENIZE, RESTORE])
 def test_an_event_of_neither_gateway_is_refused_by_name(vault, event, serves):
@@ -154,17 +215,19 @@ def test_an_event_of_neither_gateway_is_refused_by_name(vault, event, serves):
         function(event, CONTEXT)
 
 
-def test_a_tool_call_in_the_wrong_function_is_still_refused(vault):
-    tokenizer = Tokenizer(Identifiers.load(), vault)
-    with pytest.raises(ValueError):
-        make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE)(
-            mcp_event("tools/call", None), CONTEXT
-        )
+def test_a_tool_call_in_the_wrong_function_is_still_refused(caplog):
+    caplog.set_level(logging.INFO)
+    tokenizer = untouchable()
+    out = make_interceptor(tokenizer, REQUIRED_GROUP, TOKENIZE)(
+        mcp_event("tools/call", None), CONTEXT
+    )
+    assert out["mcp"] == {"transformedGatewayResponse": {"statusCode": 200, "body": INTERNAL}}
     result = {"statusCode": 200, "body": {"jsonrpc": "2.0", "id": 1, "result": {}}}
-    with pytest.raises(ValueError):
-        make_interceptor(tokenizer, REQUIRED_GROUP, RESTORE)(
-            mcp_event("tools/call", result), CONTEXT
-        )
+    out = make_interceptor(tokenizer, REQUIRED_GROUP, RESTORE)(
+        mcp_event("tools/call", result), CONTEXT
+    )
+    assert out["mcp"] == {"transformedGatewayResponse": {"statusCode": 200, "body": INTERNAL}}
+    assert failures(caplog) == [("interceptor-failed", "ValueError")] * 2
 
 
 def test_the_restorer_restores_without_a_mac_key(vault):

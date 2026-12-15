@@ -109,7 +109,25 @@ OUTCOMES = (
         "the caller and the tokens. One occurrence alarms.",
         {"replacements": RESTORES_IN_ONE_ANSWER},
     ),
+    *(
+        Outcome(
+            f"{function.capitalize()}Failed",
+            f"{function}-failed",
+            function,
+            {"direction": "interceptor-failed"},
+            1,
+            f"The {function} failed on an event of a gateway and answered with a refusal: 500 "
+            "for a question or an answer, a JSON-RPC error for an MCP request. The function "
+            "answers instead of failing, so its error alarm does not see it; the entry names "
+            "the type of the exception. One occurrence alarms, and the alarm rolls back a "
+            "deployment as the error alarm does.",
+        )
+        for function in ("tokenizer", "restorer")
+    ),
 )
+
+# The outcome by which a function reports its own failure, per function.
+FAILED = {o.function: o.alarm for o in OUTCOMES if o.fields == {"direction": "interceptor-failed"}}
 
 # Every alarm of the environment, by the component of its name (pii-token-<env>-<component>):
 # the topic and the project key accept notifications from exactly these.
