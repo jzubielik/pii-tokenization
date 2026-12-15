@@ -75,7 +75,8 @@ OUTCOMES = (
         "restorer",
         {"direction": "agent-reply", "status": 502},
         1,
-        "An answer was replaced with 502: its tokens could not be restored from the vault. "
+        "An answer was replaced with 502: its tokens could not be restored from the vault, or "
+        "the agent returned no answer text. "
         "The function answers instead of failing, so its error alarm does not see it; no rate "
         "is expected in normal operation, so one occurrence alarms.",
     ),

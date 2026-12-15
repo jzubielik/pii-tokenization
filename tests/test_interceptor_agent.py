@@ -9,7 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from infra.config import REQUIRED_GROUP
-from lambdas.interceptor import MAX_QUESTION, RESTORE, TOKENIZE, served_by, without_mac
+from lambdas.interceptor import (
+    MAX_QUESTION,
+    QUESTION_REFUSALS,
+    RESTORE,
+    TOKENIZE,
+    served_by,
+    without_mac,
+)
 from lambdas.interceptor import make_handler as make_interceptor
 from piitoken.identifiers import Identifiers
 from piitoken.tokenizer import Finding, PromptAttack, Tokenizer, places
@@ -486,18 +493,81 @@ def test_detokenization_failure_is_502():
     )
 
 
+UNCHANGED = {"interceptorOutputVersion": "1.0", "http": {}}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, "not base64", encode("plain text"), encode({"result": "no answer field"}),
+     encode({"answer": ["NAME_0a1b2c3d-4e5f6a7b-8c9d0e1f"]})],
+)  # fmt: skip
+def test_a_200_that_is_not_the_agents_answer_is_replaced_with_502(handler, caplog, body):
+    caplog.set_level(logging.INFO)
+    assert reply(handler(response_event(200, body), CONTEXT)) == (
+        502, {"error": "answer unavailable"}
+    )  # fmt: skip
+    [record] = [json.loads(r.message) for r in caplog.records]
+    assert (record["direction"], record["status"], record["error"]) == (
+        "agent-reply", 502, "AnswerShape"
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("status, message", sorted(QUESTION_REFUSALS))
+def test_the_tokenizers_refusal_of_a_question_passes_unchanged(handler, status, message):
+    assert handler(response_event(status, encode({"error": message})), CONTEXT) == UNCHANGED
+
+
+def test_every_refusal_the_tokenizer_writes_is_one_the_restorer_passes(handler):
+    def attack(text):
+        raise PromptAttack("the guardrail detected a prompt attack")
+
+    identifiers = Identifiers.load()
+    attacked = make_handler(
+        Tokenizer(identifiers, Vault(local_mac(b"k" * 32), MemoryStore()), attack)
+    )
+    broken = make_handler(Tokenizer(identifiers, Vault(local_mac(b"k" * 32), BrokenStore())))
+    refused = [
+        (handler, request_event(encode({"prompt": "x"}), headers(["other"], SUB))),
+        (handler, request_event("not base64")),
+        (handler, request_event(encode({"question": "x"}))),
+        (handler, request_event(encode({"prompt": "x", "mode": "other"}))),
+        (handler, request_event(encode({"prompt": "x" * (MAX_QUESTION + 1)}))),
+        (attacked, request_event(encode({"prompt": QUESTION}))),
+        (broken, request_event(encode({"prompt": QUESTION}))),
+    ]
+    seen = set()
+    for ask, event in refused:
+        status, body = reply(ask(event, CONTEXT))
+        seen.add((status, body["error"]))
+        assert handler(response_event(status, encode(body)), CONTEXT) == UNCHANGED
+    assert len(seen) == len(refused)
+
+
 @pytest.mark.parametrize(
     "status, body",
     [
         (500, encode({"answer": "NAME_0a1b2c3d-4e5f6a7b-8c9d0e1f"})),
-        (200, None),
-        (200, encode("plain text")),
-        (200, encode({"result": "no answer field"})),
+        (500, encode({"error": "NAME_0a1b2c3d-4e5f6a7b-8c9d0e1f"})),
+        (500, encode({"error": "question refused"})),
+        (400, encode({"error": "question refused", "detail": "Jane Doe"})),
+        (400, encode({"error": ["question refused"]})),
+        (404, encode("plain text")),
+        (429, "not base64"),
     ],
 )
-def test_other_responses_pass_unchanged(handler, status, body):
-    out = handler(response_event(status, body), CONTEXT)
-    assert out == {"interceptorOutputVersion": "1.0", "http": {}}
+def test_any_other_body_of_an_answer_that_is_not_a_200_is_replaced(handler, caplog, status, body):
+    caplog.set_level(logging.INFO)
+    assert reply(handler(response_event(status, body), CONTEXT)) == (
+        status, {"error": "request failed"}
+    )  # fmt: skip
+    [record] = [json.loads(r.message) for r in caplog.records]
+    assert (record["direction"], record["outcome"], record["status"]) == (
+        "agent-response", "error_replaced", status
+    )  # fmt: skip
+
+
+def test_an_answer_that_is_not_a_200_and_has_no_body_passes_unchanged(handler):
+    assert handler(response_event(500, None), CONTEXT) == UNCHANGED
 
 
 def test_logs_contain_no_plain_values(handler, vault, caplog):

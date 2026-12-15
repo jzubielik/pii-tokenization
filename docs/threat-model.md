@@ -68,6 +68,7 @@ scenario of `make injection` (section 6).
 | T10 | A token invented by the model | A4 writes a token it has not seen | A token is 96 random bits; a token that is not in the vault, or has expired, stays as it is | Deterministic | None | `tests/test_vault.py` |
 | T11 | Use of the agent by a user outside the group | A2 sends a question or a tool call | The interceptor refuses before any transformation (403, failed call); the Cedar rules decide admission | Deterministic | None | `tests/test_interceptor_agent.py` |
 | T12 | Cost and capacity through repeated tool calls or a long question | A4 is steered into a loop of calls; a user sends a question of any length | A question ends after 6 turns, a turn being one model call with the tools it asks for (`agent/app.py`, `TURNS`): the user receives a notice of fixed text and the agent logs `"limit": "turns"`. A question of more than 2000 characters (`lambdas/interceptor.py`, `MAX_QUESTION`) is answered with HTTP 413 before the detector is called: each started 1000 characters are a text unit of both checks, and each value found is a KMS call and a vault write. Reserved concurrency of 10 per function; the alarm `arguments-refused` | Deterministic | No limit per user: each question of a user is bounded, the number of questions is not | `tests/test_agent_app.py`; `tests/test_interceptor_agent.py`; runbook, section 16 |
+| T13 | Tokens or model text in an answer the restorer does not read | The agent, the Runtime or the gateway answers with a status other than 200, or with a 200 that has no `answer` text; A4 or a failure places tokens or other text in that body, which no link removal and no restore would touch | The restorer reads the agent's answer only as a 200 with an `answer` text. Any other 200 is replaced with 502 `answer unavailable` (alarm `answer-unavailable`). A body with another status passes only when it is exactly one of the tokenizer's own refusals of a question (`QUESTION_REFUSALS` in `lambdas/interceptor.py`), which the gateway also hands to the restorer; any other is replaced with `{"error": "request failed"}` under the same status and logged with the outcome `error_replaced` | Deterministic | The caller receives the status without the cause; the cause is in the logs of the agent and of the gateway. A function that fails with an exception is answered by the gateway, not by this control | `tests/test_interceptor_agent.py` |
 
 ## 6. Scenarios with a model that obeys
 
@@ -134,6 +135,11 @@ caller without a subject, is covered by unit tests (`tests/test_interceptor_agen
 `tests/test_interceptor.py`) and is not measured on an account. Measured on account on
 2026-12-13 (`docs/evidence/environment-tests.json`, `test_invocation.py`): the tokenizer refuses
 the question of `intern` and logs `error` `CallerNotInGroup`.
+
+The restorer's handling of an answer that is not a 200 with an `answer` text (T13) is covered by
+unit tests and is not measured on an account. The AgentCore Gateway documentation states that
+the response interceptor is invoked with the response the request interceptor returned; that
+such a response reaches the restorer in the form the unit tests assume is not measured.
 
 The gateway's wording that the interceptor recognises was observed on an account: a call
 refused by the policy engine arrives as a JSON-RPC error with code -32002 and the words

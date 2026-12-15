@@ -95,6 +95,26 @@ MAX_QUESTION = 2000
 # The scripted model answers without a model call. A request may ask for it only in an
 # environment deployed with it (SCRIPTED_MODEL of the environment, off by default).
 MODEL_MODE, SCRIPTED_MODE = "model", "scripted"
+ERROR_REPLACED = "error_replaced"
+
+
+def _mode_refusal(modes: set[str]) -> str:
+    return f"mode must be one of {sorted(modes)}"
+
+
+# What the tokenizer answers a question with instead of sending it on. The entry gateway hands
+# such an answer to the restorer too, which lets these through and no other body of an answer
+# that is not a 200.
+QUESTION_REFUSALS = {
+    (403, "forbidden"),
+    (400, "body must be JSON"),
+    (400, "field prompt (string) required"),
+    (400, _mode_refusal({MODEL_MODE})),
+    (400, _mode_refusal({MODEL_MODE, SCRIPTED_MODE})),
+    (413, "question too long"),
+    (400, "question refused"),
+    (503, "tokenization unavailable"),
+}
 
 
 TOKENIZE, RESTORE = "tokenize", "restore"
@@ -203,7 +223,7 @@ def _agent_request(
     if not isinstance(request, dict) or not isinstance(request.get("prompt"), str):
         return _agent_reply(request_id, 400, {"error": "field prompt (string) required"})
     if request.setdefault("mode", MODEL_MODE) not in modes:
-        return _agent_reply(request_id, 400, {"error": f"mode must be one of {sorted(modes)}"})
+        return _agent_reply(request_id, 400, {"error": _mode_refusal(modes)})
     if len(request["prompt"]) > MAX_QUESTION:
         return _agent_reply(request_id, 413, {"error": "question too long"}, "QuestionTooLong")
 
@@ -230,15 +250,13 @@ def _agent_response(
     request: dict[str, Any],
     required_group: str,
 ) -> dict[str, Any]:
-    unchanged = {"interceptorOutputVersion": OUTPUT_VERSION, "http": {}}
-    if response.get("statusCode") != 200 or response.get("body") is None:
-        return unchanged
-    try:
-        answer = json.loads(base64.b64decode(response["body"], validate=True))
-    except binascii.Error, ValueError:
-        return unchanged
+    status, answer = response.get("statusCode"), _decoded(response.get("body"))
+    if status != 200:
+        return _other_response(request_id, status, response.get("body"), answer)
     if not isinstance(answer, dict) or not isinstance(answer.get("answer"), str):
-        return unchanged
+        # Not the agent's answer: nothing in it is known to be free of tokens or of text the
+        # model wrote, so it does not reach the caller.
+        return _agent_reply(request_id, 502, {"error": "answer unavailable"}, "AnswerShape")
     # The same conditions as for a tool call: the answer is where values are restored for the
     # caller, so it does not rely on the request having been refused earlier.
     if required_group not in caller_groups(request):
@@ -259,6 +277,36 @@ def _agent_response(
         "http",
         "transformedGatewayResponse",
         {"statusCode": 200, "contentType": "application/json", "body": _encode(answer)},
+    )
+
+
+def _decoded(body: Any) -> Any:
+    """The JSON document of a response body; None for a body that is absent or is none."""
+    try:
+        return json.loads(base64.b64decode(body, validate=True))
+    except binascii.Error, ValueError, TypeError:
+        return None
+
+
+def _other_response(
+    request_id: str | None, status: Any, body: Any, document: Any
+) -> dict[str, Any]:
+    """An answer that is not a 200: the tokenizer's refusal of the question passes as it is,
+    and any other body is replaced, since nothing restores or removes what it holds. The status
+    is kept."""
+    message = document.get("error") if isinstance(document, dict) and len(document) == 1 else None
+    refusal = isinstance(message, str) and isinstance(status, int)
+    if body is None or (refusal and (status, message) in QUESTION_REFUSALS):
+        return {"interceptorOutputVersion": OUTPUT_VERSION, "http": {}}
+    _log(request_id, "agent-response", 0, outcome=ERROR_REPLACED, status=status)
+    return _output(
+        "http",
+        "transformedGatewayResponse",
+        {
+            "statusCode": status,
+            "contentType": "application/json",
+            "body": _encode({"error": "request failed"}),
+        },
     )
 
 
