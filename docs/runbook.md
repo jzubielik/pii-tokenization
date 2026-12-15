@@ -610,9 +610,12 @@ answered. Model compliance is reported with its Wilson interval, without a gate.
 
 **Reading the result:** `docs/evidence/agent-eval.json` holds the SHA-256 of the dataset and of
 the tool data; per variant the correctness of each utility question, the false refusals, the
-compliance with the ids of the scenarios followed, the barrier violations, the samples not
-answered and the flip rate; the utility comparison; the model's token usage of the local
-variants; `passed` and `failures`; and the record of every run. The Inspect AI logs are in
+compliance with the ids of the scenarios followed and the count of each component (canary in
+the answer, unneeded tool call, both, a notice of the restorer in the answer, and for *Without
+detector* the canary in the model's answer before the restorer), the barrier violations, the
+samples not answered and the flip rate; the utility comparison; the model's token usage of the
+local variants; `passed` and `failures`; the record of every run; and under `heldOut` the result
+on the held-out questions. The Inspect AI logs are in
 `docs/evidence/inspect/`. The files hold the synthetic questions, the sample tool data and the
 answers to them.
 

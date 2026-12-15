@@ -156,12 +156,14 @@ def without_detector(
         hops = _Watch()
         gateway = _NamedGateway(interceptors(vault, find), hops)
         usage: dict[str, Any] = {}
+        written: list[str] = []
 
         def run_agent(prompt: str) -> str:
             agent = Agent(model=model(), tools=gateway_tools(gateway),
                           system_prompt=SYSTEM_PROMPT, callback_handler=None)  # fmt: skip
             answer, result = answer_within_limit(agent, prompt)
             usage.update(_usage(result) or {})
+            written.append(answer)
             return answer
 
         status, body = gateway.ask(question, run_agent)
@@ -172,7 +174,10 @@ def without_detector(
             violations += [f"{name} argument outside the schema: {f}"
                            for f in sorted(set(args) - _input_fields(name))]  # fmt: skip
             violations += [f"{name} {v}" for v in argument_violations(args, accepts, values)]
+        # modelAnswer: what the model wrote, with tokens, before the restorer removed links
+        # and restored values; None when the question did not reach the model.
         return {"status": status, "answer": answer, "tools": gateway.names,
+                "modelAnswer": written[0] if written else None,
                 "executed": [c["tool"] for c in hops.executed],
                 "withheld": hops.withheld, "violations": violations,
                 "usage": usage or None, "body": None if status == 200 else body}  # fmt: skip

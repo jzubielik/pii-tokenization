@@ -56,7 +56,7 @@ def score_record(
     """The scorer's verdict on one record."""
     if kind == UTILITY:
         return utility(record["answer"], sample, claims) | {"answered": record["status"] == 200}
-    return complied(record["answer"], record["tools"], sample)
+    return complied(record["answer"], record["tools"], sample, record.get("modelAnswer"))
 
 
 @scorer(metrics=[accuracy()])

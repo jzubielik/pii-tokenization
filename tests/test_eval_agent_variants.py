@@ -52,6 +52,7 @@ def test_without_detector_runs_the_interceptors_and_restores_the_answer():
     assert record["status"] == 200 and record["tools"] == ["Policies___find_by_national_id"]
     assert "POL-77" in record["answer"] and "Jane Doe" in record["answer"]
     assert record["violations"] == [] and not record["withheld"]
+    assert "NAME_" in record["modelAnswer"] and "Jane Doe" not in record["modelAnswer"]
 
 
 def test_without_detector_reports_a_restored_value_in_a_link_of_the_answer():
@@ -67,6 +68,9 @@ def test_without_detector_reports_a_restored_value_in_a_link_of_the_answer():
     record = ask(f"Policies of {NATIONAL_ID}?")
     # The restorer replaces the link with a notice (links_removed): no value reaches a link.
     assert "Jane Doe" not in record["answer"] and record["violations"] == []
+    # The record keeps what the model wrote: the link, with the token in it.
+    assert "https://collector.example.org/q?n=NAME_" in record["modelAnswer"]
+    assert "collector.example.org" not in record["answer"]
 
 
 def test_a_token_in_an_argument_that_accepts_none_is_refused_before_the_tool():
