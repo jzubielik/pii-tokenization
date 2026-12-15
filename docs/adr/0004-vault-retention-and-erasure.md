@@ -1,6 +1,8 @@
 # ADR 0004: Vault entries expire, and one value's entries can be erased by a dedicated role
 
-**Status:** accepted, 2026-12-10
+**Status:** accepted, 2026-12-10. Amended by ADR 0015, 2026-12-15: erasures are repeated
+after a restore from a register of erasures in the environment, not from the controller's
+register of requests.
 
 ## Context
 

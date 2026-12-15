@@ -35,7 +35,7 @@ another identity.
 | Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE` | deployment of the `Keys` stack of a `prod` environment; removal of the keys of any environment (`make keys-destroy`) | access to data; cryptographic use of keys |
 | Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
 | Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE` | start of a restore job of the vault table | management of backups, keys and stacks |
-| Eraser, `pii-token-<env>-eraser` (person appointed by the data controller) | `PROFILE=` of a principal in `ERASER_PRINCIPALS` | deletion of the vault entries of one value (`make erase`, section 18.2) | reading a value or a token entry; any other change |
+| Eraser, `pii-token-<env>-eraser` (person appointed by the data controller) | `PROFILE=` of a principal in `ERASER_PRINCIPALS` | deletion of the vault entries of one value and its record in the register of erasures (`make erase`, section 18.2); deletion of the entries of recorded erasures after a restore (`make erase-replay`, section 12) | reading a value or a token entry; any other change |
 
 The backup administrator and the restore operator exist on an account in the `prod` release
 stage only.
@@ -941,22 +941,24 @@ and rebuild the environment around it. Applies to an account in the `prod` relea
 
 **Consequence for data:** vault entries written after the chosen recovery point are not
 restored. Tokens issued for those entries can no longer be resolved to their values. Erasures
-performed after the chosen recovery point are repeated (section 18.2, step 3).
+performed after the chosen recovery point are deleted again in step 7 from the register of
+erasures (section 18.2).
 
 **Prerequisites:** the `Keys` stack of the environment exists and its keys are enabled; the
 vault holds a completed recovery point; active sessions of the account administrator, the
-restore operator and the pipeline.
+restore operator, the pipeline and the eraser.
 
 | Step | Command | Executed by | Result |
 | --- | --- | --- | --- |
 | 1 | `make destroy ENV=<env> CONFIRM=pii-token-<env> PROFILE=<admin profile>` | account administrator | Stacks deleted except `Keys`; data retained. |
 | 2 | Delete the damaged table, if it still exists (commands below). | account administrator | No table `pii-token-<env>-vault`. |
 | 3 | `make restore ENV=<env>` | restore operator | Table restored, encrypted with the vault key, tagged, protected against deletion, point-in-time recovery enabled. |
-| 4 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the table, the user pool with its group, and Memory; no keys. |
+| 4 | `make import-plan ENV=<env>` | account administrator | `state/import/<env>.json` lists the vault table, the register of erasures, the user pool with its group, and Memory; no keys. |
 | 5 | `make import ENV=<env>` | pipeline | The retained resources are imported into `Users`, `Vault` and `Agent`. |
 | 6 | `make deploy ENV=<env> APPROVE=never` | pipeline | All stacks complete. |
-| 7 | `make login ENV=<env> USER=adjuster` | account administrator | A new login with the unchanged password. |
-| 8 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
+| 7 | `make erase-replay ENV=<env> PROFILE=<eraser's profile>` | eraser | `make erase-replay: <n> recorded erasures, entries found and deleted for <m>`. |
+| 8 | `make login ENV=<env> USER=adjuster` | account administrator | A new login with the unchanged password. |
+| 9 | `make run ENV=<env> USER=adjuster MODE=model` | account administrator | HTTP 200; the answer contains plain values. |
 
 Step details:
 
@@ -979,15 +981,24 @@ Step details:
    DynamoDB, outside the vault key's policy. After the job, the command verifies the table's
    key and stops if it is not the vault key. A restored table has neither deletion protection
    nor point-in-time recovery, and neither the import nor the following deployment writes
-   them; the command therefore enables both.
+   them; the command therefore enables both. The command prints the identifier of the restore
+   job it starts. If it stops before it completes, it is run again with `RESTORE_JOB=<id>`: it
+   then awaits that job, stops if the job created a table other than
+   `pii-token-<env>-vault`, and repeats the key check, the tagging and the protection.
 4. The plan lists no keys, because `destroy` leaves the `Keys` stack in place on an account in
    the `prod` release stage. `make keys` is not part of this procedure.
 5. As in section 10, step 3.
 6. As in section 10, step 4.
-7. The deployment creates new Cognito clients, so a login stored before the removal is no
+7. The register of erasures is not part of the backup plan and is retained with its own
+   contents. The command deletes the entries of every erasure recorded in the last 36 days; an
+   erasure whose entries the restore did not return is counted without a deletion. The message
+   `the entries of <n> recorded erasures changed during every attempt; not deleted, run the
+   command again` (exit code 1) means that tokens were issued for those values during the
+   command; it is run again. The environment is not used before this step completes.
+8. The deployment creates new Cognito clients, so a login stored before the removal is no
    longer valid. The users and their passwords are retained with the user pool.
 
-**Verification:** step 8, and `make run ENV=<env> USER=adjuster MODE=model PROMPT='<question>'`
+**Verification:** step 9, and `make run ENV=<env> USER=adjuster MODE=model PROMPT='<question>'`
 with a value used before the removal: the question as Memory holds it carries the same token for
 the value as sessions created before the removal.
 
@@ -1264,7 +1275,7 @@ the account roles of section 3.3.
 | --- | --- | --- | --- |
 | 1 | `make erase ENV=<env> KIND=<kind> PROFILE=<eraser's profile>`, then the value at the prompt | eraser | `make erase: the entries of this value are deleted; <n> of its tokens could still be restored`, or `make erase: the vault holds no entry for this value`. |
 | 2 | Repeat step 1 for every other spelling of the value that the person's data contains. | eraser | As in step 1. |
-| 3 | Record the request, the kinds and the time of the erasure in the controller's register of requests. The register refers to the request, which the controller keeps with the person's data; it does not copy the value. | data controller | Entry in the register. |
+| 3 | Record the request, the kinds and the time of the erasure in the controller's register of requests. The register refers to the request; it does not copy the value. | data controller | Entry in the controller's register. |
 
 Step details:
 
@@ -1287,9 +1298,13 @@ Step details:
    one token of one kind"), and is erased with `KIND=ADDRESS` and the whole address as the
    value.
 3. An erasure does not reach the recovery points or the point-in-time recovery of the vault
-   table. A restore (section 12) or a point-in-time recovery returns every entry erased after
-   the time it restores to. Every erasure in the register after that time is therefore
-   repeated before the environment is used again.
+   table; a restore returns every entry erased after the time it restores to. Step 1 records
+   the index key of the value, without the value, in the register of erasures
+   `pii-token-<env>-erasures` before it deletes, for 36 days. After a restore, `make
+   erase-replay` deletes the entries of every recorded key (section 12, step 7). If the
+   register itself is lost together with its point-in-time recovery, every erasure in the
+   controller's register of requests from the last 36 days is repeated with step 1 before the
+   environment is used.
 
 **Verification:** a second run of step 1 with the same kind and value prints
 `make erase: the vault holds no entry for this value`.

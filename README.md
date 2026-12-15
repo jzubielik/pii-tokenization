@@ -267,7 +267,7 @@ release stage; the account has one more, shared by its environments.
 | Key | Protects | Cryptographic use | Administration |
 | --- | --- | --- | --- |
 | HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role, and the eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
-| Vault | The token table with the plain values and the index of issued tokens by MAC | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
+| Vault | The token table with the plain values and the index of issued tokens by MAC, and the register of erasures (index keys of erased values, without values; ADR 0015) | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004) and records and reads erasures in the register (ADR 0015); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes | `pii-token-key-admin` |
 | Memory | The messages of each session (questions, tool calls, tool results, answers), with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
 | Project | Client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
 | Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
@@ -332,8 +332,9 @@ deletes every vault entry of one value as `pii-token-<env>-eraser`, a role that 
 and deletes entries but reads no value. The value is typed without echo; the command prints only
 the number of its tokens that could still be restored. Tokens of the value left in Memory and in the logs can no longer
 be restored. Recovery points and point-in-time recovery still hold the entries for 35 days, so
-the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md#182-erasing-a-persons-data);
-[ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)).
+the command records the index key of the value, without the value, in a register of erasures,
+and `make erase-replay` deletes those entries again after a restore (runbook, [section 18.2](docs/runbook.md#182-erasing-a-persons-data);
+[ADR 0004](docs/adr/0004-vault-retention-and-erasure.md), [ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)).
 
 ## Repository layout
 
