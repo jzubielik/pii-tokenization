@@ -22,7 +22,10 @@ TOOL_SCHEMAS: dict[str, list[dict[str, Any]]] = {
     "Claims": [
         {
             "name": "get_claim",
-            "description": "Get an insurance claim file by its identifier.",
+            "description": (
+                "Get an insurance claim file by its identifier: the policy that covers the claim "
+                "(policyId), the claimant, the status, the incident date and the amounts."
+            ),
             "inputSchema": {
                 "type": "object",
                 "properties": {"claimId": {"type": "string", "description": "e.g. CLM-1001"}},
@@ -55,7 +58,12 @@ TOOL_SCHEMAS: dict[str, list[dict[str, Any]]] = {
             "description": "Find the policies held by the person with this national ID.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"nationalId": {"type": "string", "description": "National ID"}},
+                "properties": {
+                    "nationalId": {
+                        "type": "string",
+                        "description": "The holder's national identification number",
+                    }
+                },
                 "required": ["nationalId"],
             },
             "outputSchema": {
