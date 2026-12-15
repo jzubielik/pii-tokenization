@@ -116,6 +116,7 @@ Resources:
             Resource:
               - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
               - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
+              - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*
           - Sid: GuardrailChecks
             # The tokenizer's detector (ADR 0010). The action has no resource; the role policy
             # grants it to the tokenizer alone.

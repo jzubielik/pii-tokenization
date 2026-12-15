@@ -77,20 +77,25 @@ def test_no_route_stops():
         route(FakeBedrock(None, [profile("global.amazon.nova-micro-v1:0", ["a-1"])]), MODEL)
 
 
-def test_statements_in_region():
-    [statement] = model_statements({"modelId": MODEL, "modelArns": [FM.format("here-1")]})
-    assert statement.to_json()["Resource"] == FM.format("here-1")
-    assert "Condition" not in statement.to_json()
+APPLICATION = "arn:aws:bedrock:here-1:1:application-inference-profile/abc123"
 
 
-def test_statements_through_profile_are_conditioned():
+def test_an_in_region_model_is_reached_through_the_application_profile_only():
+    route = {"modelId": MODEL, "modelArns": [FM.format("here-1")]}
+    first, second = (s.to_json() for s in model_statements(route, APPLICATION))
+    assert first["Resource"] == APPLICATION and "Condition" not in first
+    assert second["Resource"] == FM.format("here-1")
+    assert second["Condition"] == {"StringEquals": {"bedrock:InferenceProfileArn": [APPLICATION]}}
+
+
+def test_a_routed_model_is_reached_through_a_profile_only():
     arn = "arn:aws:bedrock:here-1:1:inference-profile/us.amazon.nova-micro-v1:0"
     models = [FM.format(r) for r in ("us-east-1", "us-west-2")]
-    first, second = (
-        s.to_json()
-        for s in model_statements({"modelId": "us.x", "profileArn": arn, "modelArns": models})
-    )
-    assert first["Resource"] == arn and "Condition" not in first
+    route = {"modelId": "us.x", "profileArn": arn, "modelArns": models}
+    first, second = (s.to_json() for s in model_statements(route, APPLICATION))
+    assert first["Resource"] == [APPLICATION, arn] and "Condition" not in first
     assert second["Resource"] == models
-    assert second["Condition"] == {"StringEquals": {"bedrock:InferenceProfileArn": arn}}
+    assert second["Condition"] == {
+        "StringEquals": {"bedrock:InferenceProfileArn": [APPLICATION, arn]}
+    }
     assert json.dumps(first).count("foundation-model") == 0

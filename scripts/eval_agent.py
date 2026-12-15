@@ -301,7 +301,7 @@ def main() -> int:
     def model() -> Any:
         from strands.models.bedrock import BedrockModel
 
-        config = model_config(agent["ModelId"])
+        config = model_config(agent["ModelProfileArn"])
         return BedrockModel(boto_session=probe, boto_client_config=RETRIES, **config)
 
     checks = probe.client("bedrock-runtime", config=RETRIES)

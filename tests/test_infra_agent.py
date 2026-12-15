@@ -26,6 +26,11 @@ def one(t: Template, kind: str) -> dict:
     return resource
 
 
+def only_key(t: Template, kind: str) -> str:
+    [logical] = t.find_resources(kind)
+    return logical
+
+
 def test_runtime_accepts_only_the_gateway_and_the_exchanged_token(t):
     props = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]
     jwt = props["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
@@ -223,16 +228,30 @@ def test_model_access_follows_the_route(t, name):
         for s in p["Properties"]["PolicyDocument"]["Statement"]
         if "bedrock:InvokeModel" in json.dumps(s["Action"])
     ]
+    application = {"Fn::GetAtt": [only_key(t, "AWS::Bedrock::ApplicationInferenceProfile"),
+                                  "InferenceProfileArn"]}  # fmt: skip
     profile = [
         s for s in statements if "inference-profile/us.test-model" in json.dumps(s["Resource"])
-    ]
+        and "foundation-model" not in json.dumps(s["Resource"])
+    ]  # fmt: skip
     models = [s for s in statements if "foundation-model/test-model" in json.dumps(s["Resource"])]
     assert len(profile) == 1 and "Condition" not in profile[0]
+    assert application in profile[0]["Resource"]
     [model] = models
     assert len(model["Resource"]) == 3
-    assert "bedrock:InferenceProfileArn" in json.dumps(model["Condition"])
+    assert application in model["Condition"]["StringEquals"]["bedrock:InferenceProfileArn"]
     runtime = one(t, "AWS::BedrockAgentCore::Runtime")["Properties"]
-    assert runtime["EnvironmentVariables"]["MODEL_ID"] == "us.test-model"
+    assert runtime["EnvironmentVariables"]["MODEL_ID"] == application
+
+
+def test_the_model_profile_copies_the_route_and_carries_the_project_tag(t):
+    profile = one(t, "AWS::Bedrock::ApplicationInferenceProfile")["Properties"]
+    assert profile["InferenceProfileName"] == "pii-token-test-model"
+    assert profile["ModelSource"]["CopyFrom"].endswith("inference-profile/us.test-model")
+    assert {"Key": "project", "Value": "pii-tokenization"} in profile["Tags"]
+    outputs = t.to_json()["Outputs"]
+    assert outputs["ModelId"]["Value"] == "us.test-model"
+    assert "InferenceProfileArn" in json.dumps(outputs["ModelProfileArn"]["Value"])
 
 
 def test_every_kms_statement_of_the_agent_stack_has_a_condition(t):

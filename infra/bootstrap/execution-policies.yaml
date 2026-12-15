@@ -149,6 +149,32 @@ Resources:
             Effect: Allow
             Action: logs:DescribeLogGroups
             Resource: !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:*
+          - Sid: ModelProfileCreate
+            # The application inference profile of the agent's model (AgentStack): its ARN holds
+            # a generated id, so the create must carry the project tag. CreateInferenceProfile
+            # is also authorized on the copied system profile or model (Service Authorization
+            # Reference, Amazon Bedrock).
+            Effect: Allow
+            Action: [bedrock:CreateInferenceProfile, bedrock:TagResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*
+            Condition:
+              StringEquals:
+                aws:RequestTag/project: pii-tokenization
+          - Sid: ModelProfileSource
+            Effect: Allow
+            Action: bedrock:CreateInferenceProfile
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
+              - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+          - Sid: ModelProfileChange
+            # Only this project's profiles are read, retagged or deleted.
+            Effect: Allow
+            Action: [bedrock:GetInferenceProfile, bedrock:DeleteInferenceProfile,
+                     bedrock:TagResource, bedrock:UntagResource, bedrock:ListTagsForResource]
+            Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/project: pii-tokenization
 
   ExecutionRolesPolicy:
     # IAM roles and every explicit Deny; CodeDeploy, alarms and alerts for the size limit.
@@ -241,7 +267,7 @@ Resources:
             # Statements above find this project's resources by the project tag: a resource
             # must not leave them by losing it.
             Effect: Deny
-            Action: [bedrock-agentcore:UntagResource, cognito-idp:UntagResource,
+            Action: [bedrock-agentcore:UntagResource, bedrock:UntagResource, cognito-idp:UntagResource,
                      secretsmanager:UntagResource, dynamodb:UntagResource, lambda:UntagResource,
                      logs:UntagResource, cloudwatch:UntagResource, codedeploy:UntagResource,
                      kms:UntagResource, sns:UntagResource, events:UntagResource, iam:UntagRole]

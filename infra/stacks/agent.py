@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 
 from aws_cdk import ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, Stack
+from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cognito as cognito
@@ -51,19 +52,21 @@ def agent_policy(gateway_arn: str, login_client_id: str, audience_external: str)
 INVOKE = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
 
 
-def model_statements(model_route: dict[str, Any]) -> list[iam.PolicyStatement]:
-    """Model access for the route scripts/model_route.py found in the Region: the model itself,
-    or the geographic profile plus the model in every destination Region, only through that
-    profile (Bedrock guide, geographic cross-Region inference)."""
-    profile = model_route.get("profileArn")
-    if not profile:
-        return [iam.PolicyStatement(actions=INVOKE, resources=model_route["modelArns"])]
+def model_statements(model_route: dict[str, Any], application: str) -> list[iam.PolicyStatement]:
+    """Model access through the environment's application inference profile, which copies the
+    route scripts/model_route.py found in the Region: the in-Region model, or the geographic
+    profile with the model in every destination Region. The model is reached only through a
+    profile (Bedrock User Guide, "Prerequisites for inference profiles"). The geographic
+    profile itself stays granted until a deployment shows whether a call through the
+    application profile needs it."""
+    routed = model_route.get("profileArn")
+    profiles = [application, *([routed] if routed else [])]
     return [
-        iam.PolicyStatement(actions=INVOKE, resources=[profile]),
+        iam.PolicyStatement(actions=INVOKE, resources=profiles),
         iam.PolicyStatement(
             actions=INVOKE,
             resources=model_route["modelArns"],
-            conditions={"StringEquals": {"bedrock:InferenceProfileArn": profile}},
+            conditions={"StringEquals": {"bedrock:InferenceProfileArn": profiles}},
         ),
     ]
 
@@ -107,6 +110,19 @@ class AgentStack(Stack):
             raise FileNotFoundError("build/agent is missing: run make package first")
         self.n = n
         self.model_route = model_route
+        # The model's calls carry the environment's tags in the bill through this profile
+        # (Bedrock User Guide, "Application inference profiles"); a system-defined profile or a
+        # model id carries none.
+        self.model_profile = bedrock.CfnApplicationInferenceProfile(
+            self,
+            "ModelProfile",
+            inference_profile_name=n.resource("model"),
+            description=f"Model calls of the agent of the environment {n.env}",
+            model_source=bedrock.CfnApplicationInferenceProfile.InferenceProfileModelSourceProperty(
+                copy_from=model_route.get("profileArn") or model_route["modelArns"][0]
+            ),
+        )
+        self.model_profile_arn = self.model_profile.attr_inference_profile_arn
 
         # Session history. Its key is in KeysStack, so it outlives this stack like the Memory
         # itself: retained on stack deletion or replacement (make destroy PURGE=1), deleted with
@@ -150,7 +166,7 @@ class AgentStack(Stack):
                 # The agent's tool calls go through the tools gateway.
                 "GATEWAY_URL": tools_gateway_url,
                 "MEMORY_ID": self.memory_id,
-                "MODEL_ID": model_route["modelId"],
+                "MODEL_ID": self.model_profile_arn,
                 "UNIFIED_TRACES_DESTINATION_ENABLED": "true",
                 # The telemetry package exports metrics unless this is set, with the id of
                 # each turn and each tool call as a dimension: every question added about
@@ -206,7 +222,7 @@ class AgentStack(Stack):
             self,
             "ProbeModelPolicy",
             roles=[probe_role],
-            statements=model_statements(model_route),
+            statements=model_statements(model_route, self.model_profile_arn),
         )
 
         for name, value in {
@@ -214,6 +230,7 @@ class AgentStack(Stack):
             "AgentLogGroup": agent_log_group,
             "MemoryId": self.memory_id,
             "ModelId": model_route["modelId"],
+            "ModelProfileArn": self.model_profile_arn,
         }.items():
             CfnOutput(self, name, value=value)
 
@@ -259,7 +276,7 @@ class AgentStack(Stack):
             iam.PolicyStatement(
                 actions=["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"],
                 resources=[self.memory_arn]),
-            *model_statements(self.model_route),
+            *model_statements(self.model_route, self.model_profile_arn),
             memory_key(self, self.memory_key_arn, self.memory_id),
             own_log_group_key(self, self.key.key_arn,
                               f"/aws/bedrock-agentcore/runtimes/{runtime}-*"),

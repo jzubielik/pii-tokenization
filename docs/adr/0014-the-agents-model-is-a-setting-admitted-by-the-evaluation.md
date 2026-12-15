@@ -46,6 +46,13 @@ published 2026-12-11, Standard tier, USD per million input and output tokens):
 4. **Changing the model:** set `MODEL`, run `make deploy`, run `make eval-agent`. The exit
    code of the evaluation is the gate. Its report names the model, and the result of a model
    other than the default is written to a file named after it (runbook, section 8.3).
+5. **The agent calls the model through an application inference profile of the environment,**
+   `pii-token-<env>-model` (`infra/stacks/agent.py`), copied from the route: the geographic
+   profile, or the foundation model in the Region. The profile carries the `project` tag of
+   the stack, so the cost of the agent's model calls is reported under that tag in Cost
+   Explorer; a system-defined profile accepts no tag. The Runtime's `MODEL_ID` is the
+   profile's ARN, and the Runtime role and the probe role may invoke the foundation model only
+   through the profile or the route's geographic profile (`bedrock:InferenceProfileArn`).
 
 ## Consequences
 
@@ -61,6 +68,10 @@ published 2026-12-11, Standard tier, USD per million input and output tokens):
   the procedure of a change works, not that the agent is independent of the provider.
 - The two models take different routes from us-east-2 (geographic profile, in the Region), so
   both branches of `scripts/model_route.py` and of the IAM grant are exercised on an account.
+- The grant of the geographic profile to the Runtime role is kept until a deployment shows
+  whether a call through an application profile copied from it requires it.
+- The execution role creates application inference profiles only with the `project` tag and
+  changes or deletes only those that carry it (`infra/bootstrap/execution-policies.yaml`).
 - The evaluation reports the cost of the local variants for the two models whose prices it
   records (`PRICES` in `scripts/eval_agent.py`); for another model it reports the tokens only.
 
