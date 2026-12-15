@@ -1,6 +1,7 @@
 from botocore.exceptions import ClientError
 
 from infra.naming import Names
+from scripts.bootstrap import project_stacks
 from scripts.verify_clean import deployments_left, run_checks, tagged_left
 
 
@@ -86,3 +87,16 @@ def test_a_key_whose_state_cannot_be_read_is_a_warning_and_not_left():
     warnings: set[str] = set()
     assert not tagged_left(KEY, None, Unreadable(), warnings)
     assert warnings == {f"{KEY}: key state unreadable (AccessDeniedException), not counted"}
+
+
+def test_a_stack_adopted_by_an_import_counts_as_deployed():
+    class Session:
+        def client(self, name: str) -> Client:
+            return cloudformation
+
+    cloudformation = Client("list_stacks", [{"StackSummaries": [
+        {"StackName": "PiiToken-prod-Vault", "StackStatus": "IMPORT_COMPLETE"}]}])  # fmt: skip
+
+    assert project_stacks(Session()) == ["PiiToken-prod-Vault"]
+    asked = cloudformation.pager.kwargs["StackStatusFilter"]
+    assert {"IMPORT_COMPLETE", "IMPORT_ROLLBACK_COMPLETE", "IMPORT_IN_PROGRESS"} <= set(asked)

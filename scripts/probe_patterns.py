@@ -50,7 +50,8 @@ GUARDRAIL_PATTERNS = {
     "NATIONAL_ID_END": "[^0-9][0-9]{11}$",
     "NATIONAL_ID_MID": "[^0-9][0-9]{11}[^0-9]",
 }
-CONTROL_PATTERNS = {"NATIONAL_ID": "[0-9]{11}"}
+PATTERN = "NATIONAL_ID"
+CONTROL_PATTERNS = {PATTERN: "[0-9]{11}"}
 STARS = re.compile(r"\*+")
 WAIT = 120
 # A policy set a second before the events masked nothing; the control group tells whether it
@@ -59,7 +60,7 @@ POLICY_SETTLE = 60
 
 
 def python_matches(text: str) -> list[str]:
-    [pattern] = Identifiers.load().patterns
+    pattern = next(p for p in Identifiers.load().patterns if p.name == PATTERN)
     return [m.group(0) for m in pattern.regex.finditer(text)]
 
 

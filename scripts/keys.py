@@ -13,7 +13,8 @@ are denied it (infra/bootstrap). The key administrator deploys it (make keys):
 4. its changes are printed; a replacement or removal of a key is refused (scripts/deploy.py
    replaced_data); unless APPROVE=never, the change set runs only after "yes";
 5. the keys are checked: enabled, rotation on for the vault and Memory keys, and every policy
-   denies key management to all but the key administrator.
+   holds the statements that keep key management with the key administrator, found by their
+   statement ids; the text of a statement is the template's and is not compared.
 
 and deletes them (make keys-destroy), once the environment's other stacks are gone (they use
 its exports) and the stack name is typed (CONFIRM without a terminal): the stack, whose keys
@@ -112,10 +113,16 @@ def changes_of(cfn: Any, stack: str) -> list[dict[str, Any]] | None:
             cfn.delete_change_set(StackName=stack, ChangeSetName=CHANGE_SET)
             return None
         raise SystemExit(f"{stack}: change set failed: {found.get('StatusReason')}") from None
-    changes: list[dict[str, Any]] = cfn.describe_change_set(
-        StackName=stack, ChangeSetName=CHANGE_SET
-    )["Changes"]
-    return changes
+    changes: list[dict[str, Any]] = []
+    token = None
+    while True:
+        page = cfn.describe_change_set(
+            StackName=stack, ChangeSetName=CHANGE_SET, **({"NextToken": token} if token else {})
+        )
+        changes += page["Changes"]
+        token = page.get("NextToken")
+        if not token:
+            return changes
 
 
 def approved(
@@ -163,7 +170,8 @@ def apply_as_caller(cfn: Any, n: Any, part: str, what: str) -> None:
 
 
 def check_keys(session: Any, cfn: Any, stack: str) -> list[str]:
-    """Problems found in the deployed keys; none when all is as designed."""
+    """Problems found in the deployed keys; none when all is as designed. A policy is checked by
+    the ids of its statements, not by their text."""
     kms = session.client("kms")
     found = cfn.describe_stacks(StackName=stack)["Stacks"][0].get("Outputs", [])
     outputs = {o["OutputKey"]: o["OutputValue"] for o in found}
@@ -282,7 +290,10 @@ def main(argv: list[str] | None = None) -> int:
     problems = check_keys(session, cfn, stack)
     if problems:
         raise SystemExit("keys: " + "; ".join(problems))
-    print("keys: enabled; rotation on (vault, Memory); only the key administrator manages them")
+    print(
+        "keys: enabled; rotation on (vault, Memory); every key policy holds the statements "
+        "of the key administrator"
+    )
     return 0
 
 

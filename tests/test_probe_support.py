@@ -71,3 +71,9 @@ def test_the_probes_name_their_resources_with_the_probe_components():
     assert 'f"{PREFIX}-{env}-pattern-probe"' in patterns
     assert {"pattern-probe-candidate", "pattern-probe-control"} <= set(PROBE_COMPONENTS)
     assert "Path=ROLE_PATH" in mcp
+
+
+def test_the_pattern_probe_compares_with_the_national_id_pattern_among_several():
+    from scripts.probe_patterns import python_matches
+
+    assert python_matches("id 12345678903, phone 22 100 20 34") == ["12345678903"]

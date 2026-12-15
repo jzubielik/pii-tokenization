@@ -3,6 +3,7 @@ import pytest
 from infra.naming import names
 from scripts.keys import (
     approved,
+    changes_of,
     destroyed_keys,
     principals_for,
     require_key_admin,
@@ -51,3 +52,21 @@ def test_without_a_terminal_only_approve_never_applies():
 def test_a_stack_without_outputs_has_its_keys_found_by_tag():
     assert destroyed_keys(["arn:key/1"], lambda: ["arn:key/2"]) == ["arn:key/1"]
     assert destroyed_keys([], lambda: ["arn:key/2"]) == ["arn:key/2"]
+
+
+def test_every_page_of_a_change_set_is_read():
+    class Waiter:
+        def wait(self, **kwargs) -> None:
+            pass
+
+    class Cfn:
+        def get_waiter(self, name: str) -> Waiter:
+            return Waiter()
+
+        def describe_change_set(self, **kwargs) -> dict:
+            if "NextToken" not in kwargs:
+                return {"Changes": [{"n": 1}], "NextToken": "second"}
+            assert kwargs["NextToken"] == "second"
+            return {"Changes": [{"n": 2}]}
+
+    assert changes_of(Cfn(), "PiiToken-prod-Keys") == [{"n": 1}, {"n": 2}]

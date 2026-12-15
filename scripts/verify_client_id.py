@@ -17,7 +17,9 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +34,8 @@ from scripts.mcp_call import DEFAULT_ARGS, TOKENS, call_tool, gateway_url, stack
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = "Claims___get_claim"
 USER = "adjuster"
-STEPS = (("final", "allowed"), ("client-login", "denied"), ("final", "allowed"))
+FINAL = "final"
+STEPS = ((FINAL, "allowed"), ("client-login", "denied"), (FINAL, "allowed"))
 
 
 def outcome(result: dict[str, Any]) -> str:
@@ -57,6 +60,27 @@ def verdict(observed: list[str]) -> str:
     return "unexpected: see the steps"
 
 
+def run_steps(
+    deploy_variant: Callable[[str], Any], call: Callable[[], dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The steps in order. A step that fails after the gateway left the variant final deploys
+    final again before the error goes on: the gateway is never left refusing the tool."""
+    steps: list[dict[str, Any]] = []
+    deployed = FINAL
+    try:
+        for variant, expected in STEPS:
+            deployed = variant
+            deploy_variant(variant)
+            result = call()
+            steps.append({"variant": variant, "expected": expected, "observed": outcome(result),
+                          "status": result["status"], "body": result["body"]})  # fmt: skip
+            print(f"--- {variant}: expected {expected}, observed {steps[-1]['observed']}")
+    finally:
+        if deployed != FINAL:
+            deploy_variant(FINAL)
+    return steps
+
+
 def main() -> int:
     env = validate_env(os.environ["ENV"])
     session = boto3.Session()
@@ -67,14 +91,12 @@ def main() -> int:
     login = json.loads((TOKENS / env / f"{USER}.json").read_text())["access_token"]
     token = exchanged_token(session, account, env, users, login)
 
-    steps = []
-    for variant, expected in STEPS:
-        deploy(session, ["Gateway"], variant)
-        url = gateway_url(session, env, "Tools")
-        result = call_tool(f"{url}/mcp", token, TOOL, DEFAULT_ARGS[TOOL])
-        steps.append({"variant": variant, "expected": expected, "observed": outcome(result),
-                      "status": result["status"], "body": result["body"]})  # fmt: skip
-        print(f"--- {variant}: expected {expected}, observed {steps[-1]['observed']}")
+    steps = run_steps(
+        partial(deploy, session, ["Gateway"]),
+        lambda: call_tool(
+            f"{gateway_url(session, env, 'Tools')}/mcp", token, TOOL, DEFAULT_ARGS[TOOL]
+        ),
+    )
 
     observed = [s["observed"] for s in steps]
     out = ROOT / "results" / "verify-client-id.json"

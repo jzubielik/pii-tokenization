@@ -79,7 +79,8 @@ def sids(policy: str) -> set[str]:
 
 
 def check_backup(cfn: Any, kms: Any, backup: Any, n: Any, partition: str = "aws") -> list[str]:
-    """Problems found in the deployed backup; none when all is as designed."""
+    """Problems found in the deployed backup; none when all is as designed. A policy is checked
+    by the ids of its statements, not by their text."""
     out = outputs(cfn, n.stack(BACKUP_STACK_PART))
     key, vault, plan = out["BackupKeyArn"], out["BackupVaultName"], out["BackupPlanId"]
     problems = []
@@ -238,8 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         problems = check_backup(cfn, kms, backup, n, partition)
         if problems:
             raise SystemExit("backup: " + "; ".join(problems))
-        print(f"backup: key enabled and rotated; only {BACKUP_ADMIN_ROLE} manages the key and "
-              f"the vault policy; daily backups kept {RETENTION_DAYS} days")  # fmt: skip
+        print("backup: key enabled and rotated; the key policy and the vault policy hold their "
+              f"statements; daily backups kept {RETENTION_DAYS} days")  # fmt: skip
     return 0
 
 
