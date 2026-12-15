@@ -9,7 +9,10 @@ by `make eval-detector` (docs/evaluation.md).
 ## Context
 
 Fields with a kind are tokenized by name, and national IDs are found by the project's own
-pattern with a check digit (`piitoken/identifiers.py`). Names, addresses, phone numbers and
+pattern with a check digit (`piitoken/identifiers.py`). The national ID rules of the data
+protection policy in `piitoken/identifiers.json`, and the finding of national IDs by the
+tokenizer's pattern and not by a guardrail pattern, rest on the record of `make probe-patterns`
+(`docs/evidence/pattern-probe.json`). Names, addresses, phone numbers and
 e-mail addresses inside prose, in a question or in a tool's free-text field, need a detector. A
 detector is probabilistic, and its recall decides how much personal data reaches the model.
 
@@ -27,7 +30,7 @@ Reasons:
   call returns the detections, the masked text and the prompt attack assessment (ADR 0005), so a
   text is sent to one service once.
 - **Languages.** Amazon Bedrock Guardrails lists further languages as supported for sensitive
-  information filters, among them Polish (runbook, section 16). Amazon Comprehend detects PII in
+  information filters, among them Polish (docs/threat-model.md, section 10). Amazon Comprehend detects PII in
   English and Spanish only (Amazon Comprehend Developer Guide, "Languages supported by Amazon
   Comprehend features").
 - **No model to operate.** The project trains, hosts and versions no model of its own.
@@ -38,7 +41,7 @@ Reasons:
   places in a question come from the guardrail's masked text instead (ADR 0003), and a masked text
   that fits the question in more than one way refuses it with HTTP 503.
 - **Probabilistic recall.** A value the guardrail does not detect reaches the model in plain form
-  (runbook, section 16). Recall is measured for English only.
+  (docs/threat-model.md, section 10). Recall is measured for English only.
 - **Cost.** The sensitive information filter costs 0.10 USD per 1,000 text units of up to 1,000
   characters (Amazon Bedrock pricing), for every question and every free-text field.
 - **Version.** A guardrail version fixes the guardrail's configuration. The documentation does not

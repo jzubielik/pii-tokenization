@@ -32,9 +32,9 @@ before Memory could outlive it (ADR 0004).
 - **Linkability for readers.** A reader of logs, traces or Memory sees that conversations
   concern one person. It is bounded by the retention of each store and by the reissue cycle: a
   value seen regularly receives a new token every vault retention minus the reissue window
-  (runbook, sections 16 and 18.1).
+  (docs/threat-model.md, section 10; runbook, section 18.1).
 - **Restoration is not tied to a session.** Every member of the adjusters' group can have any
-  token of the environment restored (runbook, section 16; docs/threat-model.md, T6).
+  token of the environment restored (docs/threat-model.md, section 10 and T6).
 
 ## Alternatives considered
 

@@ -54,7 +54,7 @@ Two paths needed a decision:
   of its own.
 - Cost: the filter is billed as a content filter, 0.15 USD per 1,000 text units, on every
   assessed question and free-text field, and possibly on the agent's model calls, which use the
-  same guardrail (runbook, section 16).
+  same guardrail (docs/threat-model.md, section 10).
 - The recall of the check that replaced the filter (ADR 0010) on instructions inside tool data
   and its false positives on claim descriptions are measured by the evaluation of the detector
   (docs/threat-model.md, section 9).

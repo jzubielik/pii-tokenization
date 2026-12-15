@@ -18,8 +18,8 @@ are always replaced. This does not depend on a model.
 ## What is not guaranteed
 
 Names and addresses inside free text are found by a detector that can miss. In the measurement
-it missed 3 of 91 names and 4 of 80 addresses ([runbook, section 16](runbook.md#16-limitations);
-[evaluation](evaluation.md)). A missed value reaches the model and the conversation memory in
+it missed 3 of 91 names and 4 of 80 addresses ([evaluation, section 11.1](evaluation.md#111-detector);
+[threat model, section 10](threat-model.md#10-limitations-of-the-deployment)). A missed value reaches the model and the conversation memory in
 plain form.
 
 The check that looks for instructions hidden in a question or in claim data detected 79 of 100
@@ -44,7 +44,7 @@ without showing who the person is.
 
 Which user received a claim or a policy, which user received its values in plain form, and
 when ([runbook, section 18.3](runbook.md#183-audit-record)). The record is kept for 30 days
-([runbook, section 16](runbook.md#16-limitations)). A person's values are
+([threat model, section 10](threat-model.md#10-limitations-of-the-deployment)). A person's values are
 deleted on request ([runbook, section 18.2](runbook.md#182-erasing-a-persons-data)).
 
 ## Decisions expected from the organisation

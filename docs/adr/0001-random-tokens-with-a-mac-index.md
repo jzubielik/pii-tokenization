@@ -83,7 +83,7 @@ matches it, so a text cannot cause the interceptor to read an index entry.
 - **Tokens independent of the key.** Restoring a token reads the token entry only and needs no MAC.
   A replacement of the HMAC key requires rebuilding the index entries from the token entries;
   tokens already issued, including those in Memory, remain valid. The repository provides no
-  command for this rebuild (runbook, section 16).
+  command for this rebuild (docs/threat-model.md, section 10).
 - **A token cannot be derived from its value.** Knowing a value and the token format does not give
   its token; a token can be learnt only from the interceptor's output.
 - **Erasure.** The data of one person is erased by deleting its token entry and its index entry.

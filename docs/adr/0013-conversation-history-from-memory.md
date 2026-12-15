@@ -48,7 +48,7 @@ actor and session.
 - **Memory holds more than before**: tool calls, tool results and the model's reasoning text,
   where it held the question and the answer. All of it is what the model saw. A value the
   detector missed in a tool result is stored there as the model received it, as it was already
-  stored when the model repeated it (runbook, section 16). The developer role, the only reader
+  stored when the model repeated it (docs/threat-model.md, section 10). The developer role, the only reader
   besides the Runtime, reads these messages.
 - **An instruction that reached the model stays in the session.** A tool result with an
   instruction the prompt attack check did not detect is part of the context of every later

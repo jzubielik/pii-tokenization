@@ -76,7 +76,7 @@ names the entry gateway. The Runtime accepts requests relayed by the entry gatew
 - **The tokenizer's write is not narrowed by key.** One `TransactWriteItems` call writes a token
   entry and its index entry, and DynamoDB authorizes each item as a `PutItem`, so `PutItem` is
   granted on both kinds of key. The code writes with `attribute_not_exists` on each entry, but
-  the role itself could overwrite a token entry (runbook, section 16).
+  the role itself could overwrite a token entry (docs/threat-model.md, section 10).
 - **The tokenizer can test a guessed value.** With `GenerateMac` and a read of the index, it can
   find whether a value is in the vault and under which token, without reading the value.
 - **Narrower authorizers.** The entry gateway refuses the exchanged token and the tools gateway

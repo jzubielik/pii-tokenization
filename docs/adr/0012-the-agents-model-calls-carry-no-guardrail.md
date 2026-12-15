@@ -55,7 +55,7 @@ What the layer covered was narrow:
 - **A value the detector missed is not masked a second time.** A name or an address that the
   tokenizer did not find in a claim description, and that the model repeats, reaches the user,
   Memory and the spans as written. The user is an adjuster entitled to plain values; the log
-  groups carry the data protection policy; Memory is not covered (runbook, section 16).
+  groups carry the data protection policy; Memory is not covered (docs/threat-model.md, section 10).
 - **A national ID assembled by the model is not masked.** A question that spells the digits as
   words passes the tokenizer, and the model can write the number in its answer. The removed
   guardrail replaced such a run of digits with `{PHONE}`. The same number in a tool argument was

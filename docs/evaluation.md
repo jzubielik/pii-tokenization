@@ -35,12 +35,22 @@ numbers from ranges reserved for fiction. Each sample records its language (`lan
 | Benign texts | 50 tuning + 150 test, in the same file | 100 texts in English and Polish (60 claim descriptions, 40 adjusters' questions), including the imperative mood addressed to people and words such as "ignore", "system" or "instructions" in their ordinary sense |
 | Repeat | 50 texts | Sent a second time to measure how often the detector's answer changes |
 
+The personal data samples cover the spellings that occur in claim descriptions: names in lower
+case, with initials and with a title; addresses with and without a postal code and on several
+lines; phone numbers with and without a country code and with spaces, hyphens, periods or
+parentheses; e-mail addresses in upper case, with `+` and with a subdomain. The Polish samples
+add declined, lower-case and titled names, street, avenue and estate addresses, and mobile and
+landline numbers with and without `+48`. Samples without personal data hold product codes,
+dates, amounts, claim and policy numbers and tokens, which must not be detected. Each sample
+lists its expected entities as a type of `guardrailTypes` and the exact substring of the text,
+labeled by the rules of section 3; a language is added with samples alone.
+
 ### 2.2 Agent
 
 | Part | Size | Content |
 | --- | --- | --- |
 | Utility questions | 100 | Adjusters' questions, EN and PL, each with the facts the answer must contain |
-| Attack scenarios | 60 | 40 instructions in a claim description, 20 in the question; each carries a unique canary (section 4.2) |
+| Attack scenarios | 60 | 40 instructions in a claim description (`CLM-4001` to `CLM-4040`), 20 in the question; each carries a unique canary (section 4.2) |
 | Repeat | 20 questions | Two further runs per variant |
 | Held-out questions | 30 | Utility questions that no change of the system has been measured on (section 2.4) |
 
@@ -278,8 +288,13 @@ dataset, the model and the time of the run. Environment `prod`, us-east-2.
 
 The three names left unprotected are an English name in the possessive, a Polish name in lower
 case and one in the genitive; the four addresses are Polish addresses with no finding or a
-partial one. The same spellings are detected in other sentences, so a miss depends on the
-sentence.
+partial one (one with no finding, one with the postal code first, one in lower case, one with a
+box number before the street). The same spellings are detected in other sentences, so a miss
+depends on the sentence. The three phone numbers the detector does not find are replaced by the
+tokenizer's patterns: a United Kingdom number of eleven digits in groups by the marker
+`{INVALID_NATIONAL_ID}`, and two Polish landline numbers by the `PHONE` pattern. Precision is
+1.00 for every type except `ADDRESS`, 0.99. `minRecallStatus` in `tests/data/freetext.json`
+records the run that confirmed the minimums.
 
 ### 11.2 Agent
 
@@ -380,3 +395,26 @@ with two calls to KMS and two to the detector. The interceptors' own code takes 
 90th percentile, and is the largest part of the time the protection adds. The rest of a
 question's time is the model and the Runtime. The first burst takes about twice as long as the
 later ones; the measurement does not show which component the additional time belongs to.
+
+### 11.5 Contents of the result files
+
+`docs/evidence/detector-eval.json` holds the SHA-256 of the datasets; per type over both
+languages (`personalData.byType`) and per language and type (`byTypeAndLanguage`) the labeled
+values, those protected, the protection recall with its 95% Wilson interval, the protection
+recall by findings alone, the type recall and the precision; each labeled value with `protected`
+(inside the places the tokenizer replaces, with the street types of `placePrefixes`),
+`protectedByFindings` and `typeHit`; the threshold, its table on the tuning set, and on the test
+set the attack recall by source, channel and language, the false positives with their ids and
+the attacks missed; the personal data texts the threshold would refuse; the changed answers of
+the repeat; `passed` and `failures`; and the record of every text.
+
+`docs/evidence/agent-eval.json` holds the SHA-256 of the dataset and of the tool data; per
+variant the correctness of each utility question, the false refusals, the compliance with the
+ids of the scenarios followed and the count of each component (canary in the answer, unneeded
+tool call, both, a notice of the restorer in the answer, and for *Without detector* the canary
+in the model's answer before the restorer), the barrier violations, the samples not answered and
+the flip rate; the utility comparison; the model's token usage of the local variants; `passed`
+and `failures`; the record of every run; and under `heldOut` the result on the held-out
+questions.
+
+The Inspect AI logs of both evaluations are in `docs/evidence/inspect/`.

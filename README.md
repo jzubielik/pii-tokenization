@@ -7,7 +7,7 @@ the session memory and the logs hold tokens in place of the values.
 > **This repository is a demonstration.** It works on synthetic data (one claim, one policy,
 > one invented person) and shows a design and the checks that test it. It has not
 > been reviewed, load-tested or operated as a production system. The limitations it is known to
-> have are listed in [section 16 of the runbook](docs/runbook.md#16-limitations). Deploying it
+> have are listed in [section 10 of the threat model](docs/threat-model.md#10-limitations-of-the-deployment). Deploying it
 > creates billable AWS resources; the removal procedure is in
 > [section 9 of the runbook](docs/runbook.md#9-removal).
 
@@ -277,6 +277,11 @@ On an account in the `test` release stage the CloudFormation execution role also
 the HMAC, vault and Memory keys; on a `prod` account their policies deny administration to
 every principal but the key administrator.
 
+The release stage is applied in two places that act as separate controls: the key policies of
+the environment templates protect the keys even if the account's IAM is changed, and the
+account's IAM, written by `make bootstrap`, keeps the pipeline away from the `Keys` stacks even
+if a key policy is changed in code.
+
 The HMAC, vault and backup keys do not delegate to the account: a broad IAM policy such as
 `AdministratorAccess` gives no cryptographic operation with them.
 
@@ -343,7 +348,7 @@ the erasure is repeated after a restore (runbook, [section 18.2](docs/runbook.md
 | `acceptance/` | The acceptance tests of a deployed environment (pytest), run by `make test-env`, `make test-erasure` and `make test-account`. |
 | `ops/` | The command line behind `make`: the settings of `local.toml`, the `docker run` of each target, and the command log. |
 | `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
-| `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, limitations and troubleshooting. |
+| `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, alarm response and troubleshooting. |
 | `docs/summary.md` | A one-page summary for a risk owner: what is guaranteed, what is not, and the decisions expected from the organisation. |
 | `docs/threat-model.md` | The threat model of the agent: the model as an adversary, the controls and their evidence. |
 | `docs/adr/` | Architecture decision records: the decision, its consequences and the alternatives rejected. |
@@ -416,7 +421,9 @@ tests (`acceptance/`, pytest) call the environment and compare what AWS returns 
 design requires; each target writes the record of its run to `docs/evidence/` and takes
 `ENV=<env>`, or `ACCOUNT=<name>` for the account roles. The runbook lists every test
 ([8.5 Acceptance tests](docs/runbook.md#85-acceptance-tests)). The record of their last run on
-an account is `docs/evidence/environment-tests.json`.
+an account is `docs/evidence/environment-tests.json`. `tests/test_acceptance_run.py`, part of
+`make test`, runs the acceptance tests against a stand-in for AWS; it checks the tests
+themselves, not an environment.
 
 | Acceptance tests | Confirm |
 | --- | --- |
@@ -425,7 +432,10 @@ an account is `docs/evidence/environment-tests.json`.
 | `make test-account` | Each account role admits only the identities of its own list, and no identity is admitted to two roles. |
 
 The remaining checks run on their own: the evaluations on labeled samples, the checks that
-write prepared input or redeploy a stack, and the checks after a removal.
+write prepared input or redeploy a stack, and the checks after a removal. The probes
+(`make probe-*`, runbook section 8.4) record how an AWS service behaves where a design decision
+depends on it and the service documentation does not state it; their records in
+`docs/evidence/` are cited by the ADRs.
 
 | Check | Confirms |
 | --- | --- |
@@ -451,7 +461,7 @@ records in `docs/evidence/`):
 ## Limitations
 
 The complete list, with the consequence and the mitigation of each item, is in
-[section 16 of the runbook](docs/runbook.md#16-limitations). The ones that define the scope
+[section 10 of the threat model](docs/threat-model.md#10-limitations-of-the-deployment). The ones that define the scope
 of the demonstration:
 
 - Detection of names, addresses, phone numbers and e-mail addresses in free text is

@@ -115,10 +115,10 @@ name written in lower case, and a Polish name in the genitive.
   `AttributeError` in the tokenizer's log. The functions' package holds boto3 and botocore
   pinned in `lambdas/requirements.txt`, the version of the agent's package and of the tests, and
   its build fails when that SDK lacks the operation (runbook, section 6).
-- **Not covered.** The answer of the agent is not assessed by a content filter (runbook, section
-  16). The known misses of names and addresses (Polish names in lower case or inflected, Polish
-  addresses found in part) reach the model in plain form; they are accepted and listed with
-  their counts in the runbook, section 16.
+- **Not covered.** The answer of the agent is not assessed by a content filter
+  (docs/threat-model.md, section 10). The known misses of names and addresses (Polish names in
+  lower case or inflected, Polish addresses found in part) reach the model in plain form; they
+  are accepted and listed with their counts in docs/evaluation.md, section 11.1.
 
 ## Alternatives considered
 
