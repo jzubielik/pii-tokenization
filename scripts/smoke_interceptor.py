@@ -120,7 +120,7 @@ def main() -> int:
     env = validate_env(os.environ["ENV"])
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     lam = session.client("lambda")
 
     def send(event: dict[str, Any]) -> dict[str, Any]:

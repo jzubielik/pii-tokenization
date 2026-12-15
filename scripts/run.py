@@ -138,7 +138,7 @@ def main() -> int:
     session = boto3.Session()
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     agent = stack_outputs(session, f"PiiToken-{env}-Agent")
     if direct:
         arn = urllib.parse.quote(agent["RuntimeArn"], safe="")

@@ -2,7 +2,7 @@
 
 The decision to erase belongs to the data controller; this command carries it out (runbook,
 section 18.2). It runs as pii-token-<env>-eraser, which the caller's
-profile must be permitted to assume (ERASER_PRINCIPALS_<account>):
+profile must be permitted to assume (ERASER_PRINCIPALS in [account.<name>]):
 
 1. the value is read from standard input, never from the command line, so that it stays out of
    the shell history and the process list; on a terminal it is not echoed;
@@ -57,7 +57,7 @@ def main() -> int:
     session = boto3.Session()
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     n = Names(env, account, session.region_name, "")
     key_arn = hmac_key_arn(session.client("cloudformation"), n)
     eraser = role_session(session, account, env, "eraser", "make-erase")

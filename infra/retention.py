@@ -1,5 +1,5 @@
 """How long an environment keeps data. Each period is a setting of the environment in local.toml
-(MEMORY_EXPIRY_DAYS_<env> and the others below), passed by make deploy as CDK context; the
+(MEMORY_EXPIRY_DAYS in [env.<env>] and the others below), passed by make deploy as CDK context; the
 defaults are the demo's values, not a recommendation for production.
 
 The vault keeps a token for vault_retention_days from its creation (ADR 0004). A token must be

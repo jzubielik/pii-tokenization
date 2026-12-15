@@ -6,7 +6,7 @@ In the prod release stage (Names.release_stage) the pipeline leaves the Keys sta
 (scripts/deploy.py pipeline_parts, scripts/destroy.py targets), and on a prod account its roles
 are denied it (infra/bootstrap). The key administrator deploys it (make keys):
 
-1. the caller must be the role pii-token-key-admin (KEY_ADMIN_PROFILE_<account>);
+1. the caller must be the role pii-token-key-admin (KEY_ADMIN_PROFILE in [account.<name>]);
 2. the app is synthesized with a placeholder model route (stack_template);
 3. a change set with the caller's credentials, no CloudFormation service role
    (apply_as_caller, shared with scripts/backup.py);
@@ -58,7 +58,7 @@ def require_role(caller_arn: str, role: str, target: str, setting: str) -> None:
     """Stops unless the caller is a session of the role that owns the target."""
     assumed = caller_arn.split(":assumed-role/", 1)[-1].split("/", 1)[0]
     if ":assumed-role/" not in caller_arn or assumed != role:
-        raise SystemExit(f"make {target} runs as {role} ({setting}_<account>), "
+        raise SystemExit(f"make {target} runs as {role} ({setting} in [account.<name>]), "
                          f"not {caller_arn}; nothing done")  # fmt: skip
 
 
@@ -75,7 +75,7 @@ def require_prod(n: Any) -> None:
 def principals_for(n: Any, part: str, environ: Any) -> dict[str, list[str]]:
     """The principals of the people's roles for the synthesis of one stack: placeholders for the
     log readers, which neither the Keys nor the Backup stack uses; the eraser's own for the Keys
-    stack, whose eraser role trusts them (ERASER_PRINCIPALS_<account>)."""
+    stack, whose eraser role trusts them (ERASER_PRINCIPALS in [account.<name>])."""
     found = {role: [f"arn:aws:iam::{n.account}:role/unused"] for role in READER_PRINCIPALS}
     if part == "Keys":
         try:

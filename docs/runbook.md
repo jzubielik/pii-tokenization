@@ -6,9 +6,9 @@ expected result and rollback.
 
 All commands are executed from the repository root. Account-level targets take
 `ACCOUNT=<name>`; environment-level targets take `ENV=<env>`. All other settings are read from
-`local.toml`. This runbook writes a setting of an account table as `<SETTING>_<account>` and a
-setting of an environment table as `<SETTING>_<env>`: `ADMIN_PROFILE_<account>` is
-`ADMIN_PROFILE` in the table `[account.<account>]` (section 3.2).
+`local.toml`, which has one table for each account, `[account.<name>]`, and one for each
+environment, `[env.<env>]`. This runbook names a setting as the file does; section 3.2 states
+the table of each setting.
 
 ## 1. Terms
 
@@ -17,7 +17,7 @@ setting of an environment table as `<SETTING>_<env>`: `ADMIN_PROFILE_<account>` 
 | Account | An AWS account and Region described by an account table in `local.toml`. |
 | Environment | One deployment of the application in an account, identified by `ENV`. |
 | Pull request environment | An environment named `pr-<n>`, created for a pull request and removed with it. Its data is deleted together with its stacks. |
-| Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE_<account>`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
+| Release stage | `test` or `prod`, one per account, set by `BOOTSTRAP_RELEASE_STAGE`. It determines the pipeline's permissions in the account and the key policies of every environment in it (section 4). |
 | Retained data | The data keys, vault table, user pool with its group, and Memory of an environment that is not a pull request environment. These resources are kept when their stacks are deleted (DeletionPolicy `Retain`). |
 | Detector | The checks of Amazon Bedrock Guardrails that the tokenizer calls with `InvokeGuardrailChecks` for every question and free-text field: personal data of the types in `guardrailTypes`, and prompt attacks ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). |
 | Pipeline | The role `pii-token-pipeline-sso`, assumed by an operator, with the managed policy `PiiTokenPipeline`. The account preparation creates no role for GitHub OIDC; a CI role is to carry the same policy. |
@@ -29,12 +29,12 @@ another identity.
 
 | Identity | Profile in `local.toml` | Permitted operations | Excluded operations |
 | --- | --- | --- | --- |
-| Account administrator (operator, IAM Identity Center) | `ADMIN_PROFILE_<account>` | account preparation and removal; user creation; deletion of retained application data; verification of removal | management of the data keys of a `prod` environment |
-| Pipeline | `PIPELINE_PROFILE_<account>` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; search of account resources by tag; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` or `*-Backup` stack |
-| Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE_<account>` | deployment of the `Keys` stack of a `prod` environment; removal of the keys of any environment (`make keys-destroy`) | access to data; cryptographic use of keys |
-| Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE_<account>` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
-| Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE_<account>` | start of a restore job of the vault table | management of backups, keys and stacks |
-| Eraser, `pii-token-<env>-eraser` (person appointed by the data controller) | `PROFILE=` of a principal in `ERASER_PRINCIPALS_<account>` | deletion of the vault entries of one value (`make erase`, section 18.2) | reading a value or a token entry; any other change |
+| Account administrator (operator, IAM Identity Center) | `ADMIN_PROFILE` | account preparation and removal; user creation; deletion of retained application data; verification of removal | management of the data keys of a `prod` environment |
+| Pipeline | `PIPELINE_PROFILE` | deployment and removal of environments; smoke test of pull request environments | creation of IAM resources; key administration; search of account resources by tag; on an account in the `prod` release stage: deletion of any stack and any change to a `*-Keys` or `*-Backup` stack |
+| Key administrator, `pii-token-key-admin` (operator) | `KEY_ADMIN_PROFILE` | deployment of the `Keys` stack of a `prod` environment; removal of the keys of any environment (`make keys-destroy`) | access to data; cryptographic use of keys |
+| Backup administrator, `pii-token-backup-admin` (operator) | `BACKUP_ADMIN_PROFILE` | deployment and removal of the `Backup` stack; administration of the backup key and of the vault access policy; on-demand backups | restore and copy of recovery points (explicit Deny in its policy); access to the vault table and to the data keys |
+| Restore operator, `pii-token-restore` (operator) | `RESTORE_PROFILE` | start of a restore job of the vault table | management of backups, keys and stacks |
+| Eraser, `pii-token-<env>-eraser` (person appointed by the data controller) | `PROFILE=` of a principal in `ERASER_PRINCIPALS` | deletion of the vault entries of one value (`make erase`, section 18.2) | reading a value or a token entry; any other change |
 
 The backup administrator and the restore operator exist on an account in the `prod` release
 stage only.
@@ -51,12 +51,12 @@ on the command line overrides the selection.
 
 | Profile | Targets |
 | --- | --- |
-| `PIPELINE_PROFILE_<account>` | `deploy`, `destroy`, `import`, `smoke-interceptor` |
-| `KEY_ADMIN_PROFILE_<account>` | `keys`, `keys-destroy`; in `test-env`, the one test that repeats a key policy (section 8.1) |
-| `BACKUP_ADMIN_PROFILE_<account>` | `backup`, `backup-now`, `backup-destroy` |
-| `RESTORE_PROFILE_<account>` | `restore` |
-| `ADMIN_PROFILE_<account>` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `test-env`; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `measure-token-arguments`, `whoami`, `model-route` |
-| `PROFILE=<profile>` of the person who erases | `erase`, `test-erasure`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS_<account>` names it |
+| `PIPELINE_PROFILE` | `deploy`, `destroy`, `import`, `smoke-interceptor` |
+| `KEY_ADMIN_PROFILE` | `keys`, `keys-destroy`; in `test-env`, the one test that repeats a key policy (section 8.1) |
+| `BACKUP_ADMIN_PROFILE` | `backup`, `backup-now`, `backup-destroy` |
+| `RESTORE_PROFILE` | `restore` |
+| `ADMIN_PROFILE` | account targets (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`); `import-plan`; `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`; every `verify-*` target; `test-env`; `observability`, `probe-patterns`, `probe-mcp-protocol`, `probe-guardrail-checks`, `measure-token-arguments`, `whoami`, `model-route` |
+| `PROFILE=<profile>` of the person who erases | `erase`, `test-erasure`; without it the account administrator's profile is used, which succeeds only if `ERASER_PRINCIPALS` names it |
 
 The targets that use the account administrator's profile create users, read Memory, logs,
 keys or roles, or search the entire account. The pipeline is not permitted to perform these
@@ -207,7 +207,7 @@ holds account IDs, profile names and the output of the scripts.
 
 ## 4. Release stage
 
-Each account has one release stage, `test` or `prod`, set by `BOOTSTRAP_RELEASE_STAGE_<account>`
+Each account has one release stage, `test` or `prod`, set by `BOOTSTRAP_RELEASE_STAGE`
 in `local.toml`. It applies to every environment of the account and is used in two places:
 
 | Applied by | Aspect | `test` | `prod` |
@@ -232,9 +232,9 @@ deletes its data with its stacks; every other environment retains its data.
 ### 4.1 Testing production behaviour on a test account
 
 1. Ensure that no environment is deployed in the account.
-2. Set `BOOTSTRAP_RELEASE_STAGE_<account> = prod` and run `make bootstrap ACCOUNT=<name>`.
+2. Set `BOOTSTRAP_RELEASE_STAGE = prod` and run `make bootstrap ACCOUNT=<name>`.
 3. Deploy, verify and remove an environment (sections 6 and 9), as for production.
-4. Set `BOOTSTRAP_RELEASE_STAGE_<account> = test` and run `make bootstrap ACCOUNT=<name>`.
+4. Set `BOOTSTRAP_RELEASE_STAGE = test` and run `make bootstrap ACCOUNT=<name>`.
 
 While the account is in the `prod` release stage, every environment of the account is treated
 as production, including pull request environments.
@@ -352,7 +352,7 @@ the bootstrap exists, not its version. The permissions of new roles, such as
    a data resource (a key, the vault table, the user pool or its group, Memory) stops the
    deployment; no change is applied.
 4. Creates the agent's log group with the project key, the retention of
-   `LOG_RETENTION_DAYS_<env>` and a data protection policy, before the agent's first invocation.
+   `LOG_RETENTION_DAYS` and a data protection policy, before the agent's first invocation.
 
 Both functions run behind the alias `live`. CodeDeploy shifts the alias to a new version at once
 and rolls back if the deployment fails or the function's error alarm is raised.
@@ -393,7 +393,7 @@ the previous version automatically.
 **Purpose:** create the test users and confirm the authorization rules end to end.
 
 **Prerequisites:** section 6 completed. Step 4 requires an environment deployed with
-`SCRIPTED_MODEL_<env> = 1` (section 3.2); in an environment without it the step is skipped.
+`SCRIPTED_MODEL = 1` (section 3.2); in an environment without it the step is skipped.
 
 | Step | Command | Executed by | Expected result |
 | --- | --- | --- | --- |
@@ -490,7 +490,7 @@ topic's policy and with the project key, by the service that the test made publi
 | Test | Action of the test | Performed as | Verified |
 | --- | --- | --- | --- |
 | `test_alarm_notification_reaches_a_subscriber` | Sets the alarm `pii-token-<env>-answer-unavailable` to `OK` and then to `ALARM` (`SetAlarmState`). The alarm returns to its own state at its next evaluation. | account administrator | The notification of that alarm with the reason of this run arrives within 2 minutes. |
-| `test_key_policy_change_reaches_a_subscriber` | Reads the policy of the Memory key and writes it back unchanged (`PutKeyPolicy`). | key administrator (`KEY_ADMIN_PROFILE_<account>`) | The notification with the `PutKeyPolicy` event of that key arrives within 15 minutes, the time CloudTrail may take to deliver the event. |
+| `test_key_policy_change_reaches_a_subscriber` | Reads the policy of the Memory key and writes it back unchanged (`PutKeyPolicy`). | key administrator (`KEY_ADMIN_PROFILE`) | The notification with the `PutKeyPolicy` event of that key arrives within 15 minutes, the time CloudTrail may take to deliver the event. |
 
 The second test requires a session of the key administrator's profile in addition to the
 account administrator's; without one the run stops with the command that opens it (exit code
@@ -693,7 +693,7 @@ checks the tests themselves and not an environment.
 | `test_account_roles.py` | Each account role admits exactly the identities named in its principals setting; no identity is admitted to two roles; every role admits one of the identities tried. |
 
 **Prerequisites of `make test-env`:** sections 6 and 7 (steps 1 to 3) completed, in an
-environment deployed with `SCRIPTED_MODEL_<env> = 1` (section 3.2). The target
+environment deployed with `SCRIPTED_MODEL = 1` (section 3.2). The target
 refreshes both logins first. It also needs a session of the key administrator's profile
 (section 8.1). A missing stack, login or session, or a profile of another account, stops
 the run before any test with the command that corrects it (exit code 2).
@@ -916,7 +916,7 @@ failed import, which leaves the resources outside any stack.
 **Purpose:** keep daily backups of the vault table that no single identity can both read and
 delete. Applies to an account in the `prod` release stage.
 
-**Prerequisites:** section 5 completed with `BOOTSTRAP_RELEASE_STAGE_<account> = prod`;
+**Prerequisites:** section 5 completed with `BOOTSTRAP_RELEASE_STAGE = prod`;
 section 6 completed; an active session of the backup administrator.
 
 | Step | Command | Executed by | Result |
@@ -1097,7 +1097,7 @@ from a MAC.
 | Step | Action | Executed by | Expected result |
 | --- | --- | --- | --- |
 | 1 | Find the callers of `GenerateMac` on the key in CloudTrail over the period in question (event name `GenerateMac`, the ARN of the key). | account administrator | The number of calls of each role. A role other than `pii-token-<env>-tokenizer` and `pii-token-<env>-eraser` is an unauthorised caller. |
-| 2 | Remove the access. A changed key policy: deploy the Keys stack from the reviewed commit (section 14). A changed function: deploy the previous commit (section 6). A principal of the eraser role: remove it from `ERASER_PRINCIPALS_<account>` and deploy. | key administrator; account administrator | The lookup of step 1 for the period after the change shows the two roles only. |
+| 2 | Remove the access. A changed key policy: deploy the Keys stack from the reviewed commit (section 14). A changed function: deploy the previous commit (section 6). A principal of the eraser role: remove it from `ERASER_PRINCIPALS` and deploy. | key administrator; account administrator | The lookup of step 1 for the period after the change shows the two roles only. |
 | 3 | Count the calls of the unauthorised caller between its first call and step 2. | account administrator | The upper bound of the number of values the caller could test. |
 | 4 | Report the period, the caller and the count to the controller. | owner of the environment | The controller's decision whether the event is a personal data breach. |
 
@@ -1184,7 +1184,7 @@ conditions of docs/threat-model.md, section 7.
 | An erasure leaves the tokens of the value in Memory events and log entries. | The tokens can no longer be restored, but they remain until the retention of their store ends and still show that the conversations concerned one person. | The retention of Memory and of the log groups is set per environment (section 18.1): 7 and 30 days by default. |
 | An erasure does not reach the recovery points or the point-in-time recovery of the vault table. | For up to 35 days a restore returns the erased entries. | Every erasure is recorded by the controller and repeated after a restore (section 18.2, step 3). |
 | Expired vault entries are deleted by DynamoDB within a few days, not at their expiry. | An expired entry with its plain value stays in the table until then. | The restorer ignores an expired entry, and the vault retention is set with this delay in mind. |
-| On an account in the `prod` release stage the key administrator decides who may erase. | The eraser role is created in the `Keys` stack, because a key policy can name only an existing role; its trust policy follows `ERASER_PRINCIPALS_<account>` at the time of `make keys`. | A change of the eraser principals is applied by the key administrator with `make keys` (section 14). |
+| On an account in the `prod` release stage the key administrator decides who may erase. | The eraser role is created in the `Keys` stack, because a key policy can name only an existing role; its trust policy follows `ERASER_PRINCIPALS` at the time of `make keys`. | A change of the eraser principals is applied by the key administrator with `make keys` (section 14). |
 | Spellings of one value are joined only by letter case, spacing, Unicode composition and phone separators. | `Zoe` and `Zoë`, `jane.doe@` and `janedoe@`, `202 555 0143` and `+1 202 555 0143`, `St.` and `Street` receive separate tokens, so the model does not relate them. A token restores the spelling seen first, which can differ in letter case or spacing from the one the user wrote. | A deliberate choice: each further normalization can make two different values one token, which would restore another person's data (docs/adr/0001-random-tokens-with-a-mac-index.md). |
 | A value written against a letter or a digit comes back with a space. | A token is recognised only between word boundaries, so a token that would touch a letter, a digit or an underscore is set apart by a space (`Jan12345678903` becomes `Jan NATIONAL_ID_…`). The space remains when the token is restored. | The token stays recognisable: it is restored, kept out of the identifier search, and a second pass over the text changes nothing. |
 | Detection in free text is supported for English and Polish only. | Amazon Bedrock Guardrails lists further languages as supported for sensitive information filters; the recall of detection in those languages is not known. A question or a tool result in another language is processed in the same way; its level of protection is not known. | A deliberate limit of the project's scope. A language is added with labeled samples with its `lang` (section 8.2); `make eval-detector` then reports its recall per type, and the gates count its values with the others. |
@@ -1209,9 +1209,9 @@ conditions of docs/threat-model.md, section 7.
 | Personal data detected in the free text of a tool result is not returned to the user. | A name or a phone number in a claim description reaches the user as `{NAME}` or `{PHONE}`; the same values in the user's question become tokens and are restored in the answer. | A value that the user needs is returned by the tool in a field with a kind of its own (section 15). |
 | A result field in no list withholds the whole result of the tool. | A tool extended by a field returns no data until the field is classified. | `make test` fails when a field declared in `outputSchema` is not classified (section 15, step 4). |
 | Only data that passes through the gateways is protected. | Personal data stored earlier in other stores (object storage, databases, exports) is not tokenized by the interceptor. | Outside the scope of the project; such data requires its own discovery and masked copies. |
-| A Runtime session cannot be ended by the client. | Through the entry gateway with Policy in `ENFORCE` mode, the operation that stops a session is not a tool known to the policy engine, and the Runtime accepts no call that does not come through the entry gateway. | The session ends after `RUNTIME_IDLE_SECONDS_<env>` without a request, one minute by default (section 18.1); its resources are billed until then. |
+| A Runtime session cannot be ended by the client. | Through the entry gateway with Policy in `ENFORCE` mode, the operation that stops a session is not a tool known to the policy engine, and the Runtime accepts no call that does not come through the entry gateway. | The session ends after `RUNTIME_IDLE_SECONDS` without a request, one minute by default (section 18.1); its resources are billed until then. |
 | `make users` writes the passwords of the test users to `state/users/<env>.txt`. | The password is random and permanent (no change is required at the first login); the file is readable by the operator's OS user only (mode 0600) and is replaced by the next `make users`, but it stays on the workstation until it is deleted. | The users exist for test environments only. In production, users sign in through the organisation's identity provider; this is outside the scope of the project. |
-| The scripted model is part of the Runtime package of every environment. | The scripted model answers the example question without a model invocation and exercises the tool calls, spans and Memory. A request reaches it only in an environment deployed with `SCRIPTED_MODEL_<env> = 1`; elsewhere the tokenizer refuses `mode` `scripted` with HTTP 400 and the agent does not build it (`lambdas/interceptor.py`, `agent/app.py`). The acceptance tests need an environment deployed with it. | A production environment is deployed without the setting, which is the default. Removing the module from the production package is a build variant this project does not have. |
+| The scripted model is part of the Runtime package of every environment. | The scripted model answers the example question without a model invocation and exercises the tool calls, spans and Memory. A request reaches it only in an environment deployed with `SCRIPTED_MODEL = 1`; elsewhere the tokenizer refuses `mode` `scripted` with HTTP 400 and the agent does not build it (`lambdas/interceptor.py`, `agent/app.py`). The acceptance tests need an environment deployed with it. | A production environment is deployed without the setting, which is the default. Removing the module from the production package is a build variant this project does not have. |
 | A session keeps an instruction that reached the model. | A tool result with an instruction the prompt attack check did not detect stays in the context of every later question of that session, for that user. | The controls on tool calls and on the answer apply to every turn (docs/threat-model.md, T9); a new session id starts without the history; the events expire with `MEMORY_EXPIRY_DAYS`. |
 | Two answers of the tools gateway are recognised by their wording. | A call refused by the policy engine is recognised by the words `policy enforcement`, which the AgentCore guide shows in a failed result ([Policy responses](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/use-gateway-with-policy.html#policy-responses)) and which the gateway also returns in a JSON-RPC error with code -32002; both forms are read. Arguments that do not fit a tool's input schema are recognised by the gateway's sentences for a missing field and for a wrong type, which are not in the guide (`piitoken/tokenizer.py`). After a change of the wording the agent receives a general failure in place of the denial, and an `invalid_arguments` error becomes `tool_failed`; no text of the gateway is passed on in either case, so no value is disclosed. | The policy engine's decision does not depend on the wording: a refused call stays refused. `make verify-client-id` and `make verify-policy-order` read the denial through the interceptor and report an unexpected outcome when it is no longer recognised. |
 | The check of the tools image has dependencies with known vulnerabilities. | `make audit` accepts seven advisories for packages that checkov requires (asteval, ecdsa, orjson): checkov pins the affected version of one, and no release fixes the others. Each is listed with its reason in `audit-exceptions.txt`. | The packages are installed only in checkov's own environment of the tools image and are in no deployed package; `make checkov` runs without network and without AWS credentials on the templates of the repository. `make audit` fails on every advisory not listed. |
@@ -1225,7 +1225,7 @@ conditions of docs/threat-model.md, section 7.
 | The alerts topic has no subscription after a deployment. | Alarms and key changes of the environment are published to `pii-token-<env>-alerts` and reach no one until a subscription is confirmed. | The owner of the environment subscribes the people who respond and tests the delivery (section 8.1). |
 | Key changes are reported only from CloudTrail, and only for three operations. | Without a trail that logs management events, CloudTrail delivers no API events to EventBridge and the rule `pii-token-<env>-key-changes` never fires. A trail that is stopped or deleted after `make bootstrap` silences the rule without an alert. `DisableKeyRotation`, `CancelKeyDeletion`, tag changes and grants are not reported. | `make bootstrap` creates the trail on an account that had none (section 5), and `make test-env` verifies that a key policy change arrives (section 8.1). In production the trail belongs to the organisation and is protected by a service control policy. In the `prod` release stage every other management action on the data keys is denied to all principals except `pii-token-key-admin` (section 4). |
 | The rule and the topic are managed by the pipeline. | The CloudFormation execution role can change or remove the rule, the topic and the project key's statements for them, and such a change raises no alert. On an account in the `test` release stage the same role also manages the data keys. | In the `prod` release stage the principal that manages the keys, `pii-token-key-admin`, cannot change the rule, and the pipeline cannot change the keys. Changes of the rule are recorded in CloudTrail (`PutRule`, `DeleteRule`, `RemoveTargets`). |
-| The log groups of an environment retain entries for 30 days by default, and the model invocation log for one day. | Events older than the retention cannot be investigated. | `LOG_RETENTION_DAYS_<env>` sets the retention of every log group of the environment (section 18.1); in production it follows the audit requirements of the organisation. The model invocation log serves every environment of the account; its retention is `INVOCATION_LOG_RETENTION_DAYS_<account>`, applied by `make account-observability`. |
+| The log groups of an environment retain entries for 30 days by default, and the model invocation log for one day. | Events older than the retention cannot be investigated. | `LOG_RETENTION_DAYS` sets the retention of every log group of the environment (section 18.1); in production it follows the audit requirements of the organisation. The model invocation log serves every environment of the account; its retention is `INVOCATION_LOG_RETENTION_DAYS`, applied by `make account-observability`. |
 
 ## 17. Troubleshooting
 
@@ -1269,11 +1269,11 @@ the retention schedule of the organisation.
 
 | Store | Holds | Period | Setting |
 | --- | --- | --- | --- |
-| Vault table | Plain values and their tokens | 30 days from the creation of an entry | `VAULT_RETENTION_DAYS_<env>` |
-| Memory | The messages of each session: questions, tool calls, tool results and answers, with tokens | 7 days from the event | `MEMORY_EXPIRY_DAYS_<env>` |
-| Log groups | Log entries, with tokens and masked values | 30 days | `LOG_RETENTION_DAYS_<env>` |
-| Runtime session | The question being answered | 1 minute without a request, 8 hours at most | `RUNTIME_IDLE_SECONDS_<env>`, `RUNTIME_MAX_LIFETIME_SECONDS_<env>` |
-| Model invocation log (account) | The model's requests and answers, with tokens | 1 day | `INVOCATION_LOG_RETENTION_DAYS_<account>`, one value for every environment of the account, applied by `make account-observability` |
+| Vault table | Plain values and their tokens | 30 days from the creation of an entry | `VAULT_RETENTION_DAYS` |
+| Memory | The messages of each session: questions, tool calls, tool results and answers, with tokens | 7 days from the event | `MEMORY_EXPIRY_DAYS` |
+| Log groups | Log entries, with tokens and masked values | 30 days | `LOG_RETENTION_DAYS` |
+| Runtime session | The question being answered | 1 minute without a request, 8 hours at most | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` |
+| Model invocation log (account) | The model's requests and answers, with tokens | 1 day | `INVOCATION_LOG_RETENTION_DAYS`, one value for every environment of the account, applied by `make account-observability` |
 | Recovery points (`prod` release stage) | Copies of the vault table | 35 days | backup plan (section 11) |
 | Point-in-time recovery of the vault table | Changes of the vault table | 35 days | not configurable in the project |
 
@@ -1301,7 +1301,7 @@ such an event shows the token instead of the value.
 
 **Prerequisites:** the decision of the controller, recorded with the kind and the reference of
 the request; an active session of the person's own profile, whose principal is named in
-`ERASER_PRINCIPALS_<account>`. The command assumes the role itself, so no role profile is
+`ERASER_PRINCIPALS`. The command assumes the role itself, so no role profile is
 configured for it. Before assuming the role, it reads the HMAC key's ARN from the outputs of
 the stack `PiiToken-<env>-Keys` with the person's own profile, so the permission set (or IAM
 policy) of that profile grants both actions, and only these:
@@ -1417,7 +1417,7 @@ Step details:
    of a `caller` or of a token.
 2. A token that no `tool-response` entry of the period names was issued for a value of a
    question: the user supplied the value.
-3. The entries exist for the retention of the log groups, `LOG_RETENTION_DAYS_<env>`
+3. The entries exist for the retention of the log groups, `LOG_RETENTION_DAYS`
    (section 18.1), and are not in immutable storage (section 16).
 4. A search of the audit record is itself recorded: CloudTrail logs the calls
    `FilterLogEvents`, `GetLogEvents` and `GetQueryResults` with the identity of the reader

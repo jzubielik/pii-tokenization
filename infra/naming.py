@@ -9,8 +9,9 @@ the length:
 - Gateways pii-token-<env>-gateway-entry and -gateway-tools: ^([0-9a-zA-Z][-]?){1,48}$, no two
   hyphens in a row (AWS::BedrockAgentCore::Gateway schema).
 - Cognito prefix domain pii-token-<env>-<login suffix>: ^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$,
-  unique in the region across all of AWS; the random suffix (LOGIN_SUFFIX_<env> in local.toml)
-  makes it unique without the account id, which a browser would show in the login address.
+  unique in the region across all of AWS; the random suffix (LOGIN_SUFFIX in [env.<env>] of
+  local.toml) makes it unique without the account id, which a browser would show in the login
+  address.
 - Audiences https://pii-token-<env>.invalid/agent and /internal: Cognito binds a token only to
   a URL-formatted resource; nothing is served there.
 
@@ -93,8 +94,8 @@ BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 AGENTCORE_LINKED_ROLE = "AWSServiceRoleForBedrockAgentCoreRuntimeIdentity"
 # The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
 PIPELINE_POLICY = "PiiTokenPipeline"
-# An account's release stage (BOOTSTRAP_RELEASE_STAGE_<account>): its bootstrap's IAM and its
-# environments' key policies.
+# An account's release stage (BOOTSTRAP_RELEASE_STAGE in [account.<name>]): its bootstrap's IAM
+# and its environments' key policies.
 RELEASE_STAGES = ("test", "prod")
 PIPELINE_ROLES = (f"{PREFIX}-pipeline-github", f"{PREFIX}-pipeline-sso")
 BOOTSTRAP_PARAMETER = f"/cdk-bootstrap/{BOOTSTRAP_QUALIFIER}/version"
@@ -130,7 +131,7 @@ class Names:
     account: str
     region: str
     login_suffix: str
-    # The account's release stage (BOOTSTRAP_RELEASE_STAGE_<account>), the same value make
+    # The account's release stage (BOOTSTRAP_RELEASE_STAGE in [account.<name>]), the same value make
     # bootstrap applies to the account's IAM: prod makes the keys the key administrator's.
     release_stage: str = ""
 
@@ -236,14 +237,14 @@ def names(env: str, account: str, region: str, login_suffix: str, release_stage:
     if release_stage not in RELEASE_STAGES:
         raise ValueError(
             f"invalid release stage {release_stage!r}: test or prod "
-            "(BOOTSTRAP_RELEASE_STAGE_<account> in local.toml)"
+            "(BOOTSTRAP_RELEASE_STAGE in [account.<name>] of local.toml)"
         )
     if not _ACCOUNT.fullmatch(account):
         raise ValueError("invalid account: expected 12 digits")
     if not _LOGIN_SUFFIX.fullmatch(login_suffix):
         raise ValueError(
             "invalid login suffix: expected 8 lowercase hexadecimal characters "
-            "(LOGIN_SUFFIX_<env> in local.toml; make one with: openssl rand -hex 4)"
+            "(LOGIN_SUFFIX in [env.<env>] of local.toml; make one with: openssl rand -hex 4)"
         )
     return Names(env=env, account=account, region=region, login_suffix=login_suffix,
                  release_stage=release_stage)  # fmt: skip

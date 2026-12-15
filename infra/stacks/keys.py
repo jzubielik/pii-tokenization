@@ -93,7 +93,8 @@ class KeysStack(Stack):
             for name in ("tokenizer", "restorer")
         )
         # make erase: a person deletes the entries of one value (ADR 0004). Assumed only by the
-        # principals of ERASER_PRINCIPALS_<account>; the Vault stack attaches its permissions.
+        # principals of ERASER_PRINCIPALS in [account.<name>]; the Vault stack attaches its
+        # permissions.
         self.eraser_role = iam.Role(
             self,
             "EraserRole",

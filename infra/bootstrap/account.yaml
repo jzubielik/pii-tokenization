@@ -29,23 +29,23 @@ Description: pii-tokenization account roles and permissions boundary
 Parameters:
   KeyAdminPrincipals:
     Type: CommaDelimitedList
-    Description: ARN patterns of the principals that may assume pii-token-key-admin (KEY_ADMIN_PRINCIPALS_<account>)
+    Description: ARN patterns of the principals that may assume pii-token-key-admin (KEY_ADMIN_PRINCIPALS in [account.<name>])
   PipelinePrincipals:
     Type: CommaDelimitedList
-    Description: ARN patterns of the principals that may assume pii-token-pipeline-sso (PIPELINE_PRINCIPALS_<account>)
+    Description: ARN patterns of the principals that may assume pii-token-pipeline-sso (PIPELINE_PRINCIPALS in [account.<name>])
   ReleaseStage:
     Type: String
     AllowedValues: [test, prod]
-    Description: The release stage the account serves (BOOTSTRAP_RELEASE_STAGE_<account>)
+    Description: The release stage the account serves (BOOTSTRAP_RELEASE_STAGE in [account.<name>])
 
   BackupAdminPrincipals:
     Type: CommaDelimitedList
     Default: ""
-    Description: ARN patterns of the principals that may assume pii-token-backup-admin (BACKUP_ADMIN_PRINCIPALS_<account>; prod only)
+    Description: ARN patterns of the principals that may assume pii-token-backup-admin (BACKUP_ADMIN_PRINCIPALS in [account.<name>]; prod only)
   RestorePrincipals:
     Type: CommaDelimitedList
     Default: ""
-    Description: ARN patterns of the principals that may assume pii-token-restore (RESTORE_PRINCIPALS_<account>; prod only)
+    Description: ARN patterns of the principals that may assume pii-token-restore (RESTORE_PRINCIPALS in [account.<name>]; prod only)
   CreateBackupLinkedRole:
     Type: String
     AllowedValues: ["true", "false"]
@@ -298,7 +298,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token/pii-token-*-eraser
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/pii-token-*-eraser
               - Sid: EraserTrust
-                # Who may erase is the eraser role's trust (ERASER_PRINCIPALS_<account>): it
+                # Who may erase is the eraser role's trust (ERASER_PRINCIPALS in [account.<name>]): it
                 # changes with make keys, as the key policies do.
                 Effect: Allow
                 Action: iam:UpdateAssumeRolePolicy

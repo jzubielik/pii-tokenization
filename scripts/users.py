@@ -68,7 +68,7 @@ def main() -> int:
     env = validate_env(os.environ["ENV"])
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     stack = f"PiiToken-{env}-Users"
     outputs = session.client("cloudformation").describe_stacks(StackName=stack)["Stacks"][0][
         "Outputs"

@@ -2,8 +2,8 @@
 
 The Runtime writes /aws/bedrock-agentcore/runtimes/<id>-DEFAULT, a group it creates on its own.
 A data protection policy masks only events ingested after it is set, so the group is made here,
-right after the deploy: created if missing, the retention of LOG_RETENTION_DAYS_<env> like the
-log groups of the CDK stacks, and their data protection policy.
+right after the deploy: created if missing, the retention of LOG_RETENTION_DAYS in [env.<env>]
+like the log groups of the CDK stacks, and their data protection policy.
 The account settings (invocation log, Transaction Search) must be in place already: they are
 checked, not changed (make account-observability). make deploy runs this after the Agent stack;
 make observability runs it alone.
@@ -121,7 +121,7 @@ def main() -> int:
     env = validate_env(os.environ["ENV"])
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     protect_agent_logs(session, env)
     return 0
 

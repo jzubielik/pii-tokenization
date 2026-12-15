@@ -1,5 +1,5 @@
 """The vault table restored from a backup, as the restore operator (pii-token-restore,
-RESTORE_PROFILE_<account>), in the prod release stage only: make restore ENV=<env>
+RESTORE_PROFILE in [account.<name>]), in the prod release stage only: make restore ENV=<env>
 [RECOVERY_POINT=<arn>].
 
 1. the vault key comes from the Keys stack, which a destroy leaves in place on a prod account;

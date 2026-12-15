@@ -151,10 +151,11 @@ def pipeline_parts(cfn: Any, n: Any, parts: list[str]) -> list[str]:
 
 
 def environment(session: Any) -> tuple[dict[str, Any], Names]:
-    """The caller and the environment's names; refuses a profile outside ACCOUNT_<env>."""
+    """The caller and the environment's names; refuses a profile outside ACCOUNT in [env.<env>]."""
     me: dict[str, Any] = session.client("sts").get_caller_identity()
     if me["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{os.environ['ENV']}; nothing done")
+        env = os.environ["ENV"]
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     region = os.environ["AWS_REGION"]
     return me, names(os.environ["ENV"], me["Account"], region, os.environ["LOGIN_SUFFIX"],
                      os.environ["BOOTSTRAP_RELEASE_STAGE"])  # fmt: skip

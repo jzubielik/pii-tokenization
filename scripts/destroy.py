@@ -62,8 +62,8 @@ def delete(cfn: Any, stack: str) -> None:
 
 
 def keys_are_the_key_admins(env: str) -> bool:
-    """On an account in the prod release stage (BOOTSTRAP_RELEASE_STAGE_<account>) the Keys
-    stack and its keys belong to the key administrator: make keys creates them, make
+    """On an account in the prod release stage (BOOTSTRAP_RELEASE_STAGE in [account.<name>]) the
+    Keys stack and its keys belong to the key administrator: make keys creates them, make
     keys-destroy deletes them (scripts/keys.py)."""
     return os.environ.get("BOOTSTRAP_RELEASE_STAGE") == "prod"
 
@@ -158,7 +158,7 @@ def main() -> int:
     env = validate_env(os.environ["ENV"])
     session = boto3.Session()
     if session.client("sts").get_caller_identity()["Account"] != os.environ["ACCOUNT"]:
-        raise SystemExit(f"profile is not in ACCOUNT_{env}; nothing done")
+        raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     cfn, logs = session.client("cloudformation"), session.client("logs")
     part = os.environ.get("STACK", "")
     purging = os.environ.get("PURGE") == "1"

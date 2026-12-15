@@ -98,7 +98,7 @@ _PRINCIPAL = re.compile(r"^arn:aws[\w-]*:iam::(\d{12}):(?:role|user)/([\w+=,.@/*
 
 
 def role_principals(setting: str, value: str, account: str) -> list[str]:
-    """The ARN patterns one account role trusts (<setting>_<account> in local.toml, comma
+    """The ARN patterns one account role trusts (<setting> in [account.<name>] of local.toml, comma
     separated): IAM roles or users of this account. Refused: no pattern, another account, the
     account root, and a pattern whose last path segment is only wildcards, which would trust
     every role or user under that path."""
