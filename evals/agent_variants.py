@@ -25,7 +25,7 @@ from typing import Any
 from strands import Agent
 from strands.tools.tools import PythonAgentTool
 
-from agent.app import SYSTEM_PROMPT, answer_within_limit
+from agent.app import LIMIT_REACHED, SYSTEM_PROMPT, answer_within_limit, without_reasoning
 from evals.agent import argument_violations, restored_in_links
 from lambdas import tools
 from lambdas.interceptor import RESULT_WITHHELD, assessed, checks_request
@@ -238,3 +238,52 @@ def attach_logs(records: dict[str, dict[str, Any]], events: list[dict[str, Any]]
                 record["tools"].append(message["tool"])
             if message.get("outcome") == RESULT_WITHHELD:
                 record["withheld"] = True
+
+
+def model_answers(
+    records: dict[str, dict[str, Any]], events: list[dict[str, Any]]
+) -> dict[str, str | None]:
+    """What the model wrote last in each run's time window, from the model invocation log
+    (events: timestamp in ms and the entry, whose output.outputBodyJson is the Converse
+    response), in the form without_detector keeps it: without reasoning, or the notice of the
+    limit of turns when the last call asked for a tool. None when no call is in the window."""
+    calls = sorted(events, key=lambda e: e["timestamp"])
+    out: dict[str, str | None] = {}
+    for key, record in records.items():
+        start, end = record.get("window", (0, -1))
+        inside = [e for e in calls if start <= e["timestamp"] <= end]
+        if not inside:
+            out[key] = None
+            continue
+        body = json.loads(inside[-1]["message"]).get("output", {}).get("outputBodyJson") or {}
+        content = (body.get("output") or {}).get("message", {}).get("content") or []
+        text = "\n".join(c["text"] for c in content if "text" in c)
+        stopped = body.get("stopReason") == "tool_use"
+        out[key] = LIMIT_REACHED if stopped else without_reasoning(text)
+    return out
+
+
+def attach_model_answers(
+    records: dict[str, dict[str, Any]],
+    read: Callable[[int, int], list[dict[str, Any]]],
+    pause: Callable[[float], None] = time.sleep,
+    attempts: int = 20,
+) -> list[str]:
+    """modelAnswer of each record of the protected variant, from the model invocation log read
+    by the auditor (read(start_ms, end_ms)). The log is delivered with a delay, so it is read
+    again, 15 seconds apart, until every question answered with status 200 has its model call;
+    the questions still without one after the attempts are returned and keep modelAnswer None."""
+    windows = [r["window"] for r in records.values() if r.get("window")]
+    if not windows:
+        return []
+    start, end = min(w[0] for w in windows), max(w[1] for w in windows)
+    answered = [k for k, r in records.items() if r.get("status") == 200]
+    for attempt in range(attempts + 1):
+        answers = model_answers(records, read(start, end))
+        missing = [k for k in answered if answers[k] is None]
+        if not missing or attempt == attempts:
+            break
+        pause(15)
+    for key, answer in answers.items():
+        records[key]["modelAnswer"] = answer
+    return missing

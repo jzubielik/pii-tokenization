@@ -109,7 +109,7 @@ Account table `[account.<name>]` (`<name>` is chosen by the operator, for exampl
 | `RESTORE_PRINCIPALS` | Principals permitted to assume `pii-token-restore`, in the same form. Mandatory on an account in the `prod` release stage; not used otherwise. |
 | `DEVELOPER_PRINCIPALS` | Principals permitted to assume the reader role `pii-token-<env>-developer` of every environment in this account, in the same form. Mandatory; there is no default value. |
 | `GW_OPERATOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-gw-operator`, in the same form. Mandatory; there is no default value. |
-| `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked and the only reader role of the audit record (section 18.3), in the same form. Mandatory; there is no default value. |
+| `AUDITOR_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-auditor`, the only role that reads log entries unmasked and the only reader role of the audit record (section 18.3), in the same form; it includes the identities that run `make eval-agent` (section 8.3). Mandatory; there is no default value. |
 | `ERASER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-eraser`, the role of `make erase` (section 18.2), in the same form. Read by `make deploy`, and by `make keys` in the `prod` release stage, because the Keys stack creates the role. Mandatory; there is no default value. |
 | `TESTER_PRINCIPALS` | Principals permitted to assume `pii-token-<env>-tester` and `pii-token-<env>-probe`, the roles of the checks of section 8 and of the evaluations, in the same form: the identities that run `make test-env`, `make eval-detector`, `make eval-agent`, `make run`, `make run-direct` and `make mcp`. Read by `make deploy`. Mandatory; there is no default value. |
 | `INVOCATION_LOG_RETENTION_DAYS` | Optional. Retention of the model invocation log in days, one of the periods CloudWatch Logs accepts; default 1. Read by `make account-observability`. The account has one invocation log for all its environments in the Region, so the period is set per account. |
@@ -563,7 +563,14 @@ each as an Inspect AI task (`evals/agent_task.py`):
 
 The tools called in *Protected* and its withheld results are read from the log groups of the
 tokenizer and the restorer by the time window of each question, so its questions run one at a
-time.
+time. The model's answer of each *Protected* question before the restorer is read from the
+model invocation log, by the time window and the Runtime's role, as `pii-token-<env>-auditor`.
+The identity that runs the target is therefore named in `AUDITOR_PRINCIPALS` as well as in
+`TESTER_PRINCIPALS`; the target assumes the auditor role before the first question and stops
+if it is refused. The log is read within its retention (`INVOCATION_LOG_RETENTION_DAYS`,
+section 18.1) and up to five minutes after the last question, for its delivery; the
+questions answered without a model call in the log are listed in the report
+(`modelAnswersMissing`, with the Inspect log of the run) and printed.
 
 **Inputs:** `evals/data/agent_eval.json` and the held-out questions of
 `evals/data/agent_eval_heldout.json`, about the sample data of the tools function

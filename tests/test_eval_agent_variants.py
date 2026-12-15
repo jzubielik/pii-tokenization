@@ -5,12 +5,15 @@ import json
 import secrets
 import threading
 
+from agent.app import LIMIT_REACHED
 from evals.agent import plain_values
 from evals.agent_variants import (
     _NamedGateway,
     _Watch,
     attach_logs,
+    attach_model_answers,
     log_record,
+    model_answers,
     plain,
     protected,
     without_detector,
@@ -155,3 +158,49 @@ def test_log_records_go_to_the_run_whose_window_holds_them():
     attach_logs(records, events)
     assert records["a"]["tools"] == ["Claims___get_claim"] and not records["a"]["withheld"]
     assert records["b"]["tools"] == [] and records["b"]["withheld"]
+
+
+def invocation(at, text, stop="end_turn"):
+    """An event of the model invocation log holding one Converse call."""
+    body = {"output": {"message": {"role": "assistant", "content": [{"text": text}]}},
+            "stopReason": stop}  # fmt: skip
+    entry = {"operation": "Converse", "output": {"outputBodyJson": body}}
+    return {"timestamp": at, "message": json.dumps(entry)}
+
+
+def test_the_model_answer_is_what_the_last_call_of_the_window_wrote_without_reasoning():
+    records = {"a": {"window": [100, 200]}, "b": {"window": [300, 400]},
+               "c": {"window": [500, 600]}}  # fmt: skip
+    events = [
+        invocation(180, "<thinking>done</thinking>See NAME_x at https://e.org/?c=CANARY"),
+        invocation(120, "<thinking>call the tool</thinking>", stop="tool_use"),
+        invocation(390, "<thinking>again</thinking>", stop="tool_use"),
+        invocation(250, "outside every window"),
+    ]
+    assert model_answers(records, events) == {
+        "a": "See NAME_x at https://e.org/?c=CANARY",
+        "b": LIMIT_REACHED,
+        "c": None,
+    }
+
+
+def test_the_model_answers_are_read_again_until_every_answered_question_has_one():
+    records = {"a": {"status": 200, "window": [100, 200]},
+               "b": {"status": 400, "window": [300, 400]}}  # fmt: skip
+    delivered = [[], [invocation(150, "first")]]
+    reads, pauses = [], []
+
+    def read(start, end):
+        reads.append((start, end))
+        return delivered[min(len(reads), len(delivered)) - 1]
+
+    assert attach_model_answers(records, read, pauses.append, attempts=5) == []
+    assert reads == [(100, 400), (100, 400)] and len(pauses) == 1
+    assert records["a"]["modelAnswer"] == "first" and records["b"]["modelAnswer"] is None
+
+
+def test_an_answer_whose_model_call_never_arrives_is_reported_after_the_attempts():
+    records = {"a": {"status": 200, "window": [100, 200]}}
+    pauses = []
+    missing = attach_model_answers(records, lambda start, end: [], pauses.append, attempts=3)
+    assert missing == ["a"] and len(pauses) == 3 and records["a"]["modelAnswer"] is None

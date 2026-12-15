@@ -48,14 +48,24 @@ from evals.agent import (
     utility_comparison,
 )
 from evals.agent_task import ATTACK, UTILITY, agent_task, records, samples, score_record
-from evals.agent_variants import attach_logs, pii_only, plain, protected, without_detector
+from evals.agent_variants import (
+    attach_logs,
+    attach_model_answers,
+    pii_only,
+    plain,
+    protected,
+    without_detector,
+)
 from evals.datasets import digest
 from infra.config import DEFAULT_MODEL
+from infra.naming import INVOCATION_LOG_GROUP
 from lambdas.tools import DATA
 from piitoken.identifiers import Identifiers
 from scripts.auth import Endpoints, access_token
 from scripts.mcp_call import gateway_url, post, stack_outputs
 from scripts.probe_support import EVIDENCE, probe_session, start
+from scripts.verify_gateway_logs import role_session
+from scripts.verify_model_log import runtime_role_name
 
 LOGS = EVIDENCE / "inspect"
 USER = "adjuster"
@@ -163,9 +173,12 @@ def evaluate(
     pilot: Any = None,
     model: str = DEFAULT_MODEL,
     held_out: list[dict[str, Any]] | None = None,
+    answers: Callable[[dict[str, dict[str, Any]]], list[str]] | None = None,
 ) -> dict[str, Any]:
     """Every variant on every sample (or the pilot's, pilot_samples), the repeats, and the report
-    of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records.
+    of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records;
+    answers(records) attaches the model's answer of each protected record before the restorer
+    and returns the records left without one.
     held_out questions go through every variant in runs of their own, outside the pilot, and
     are reported apart from the gates (section 2.4)."""
     if pilot:
@@ -199,6 +212,10 @@ def evaluate(
             if windows:
                 start, end = min(w[0] for w in windows), max(w[1] for w in windows)
                 attach_logs(r["records"], events(start, end))
+    missing: list[str] = []
+    if answers and PROTECTED in asks:
+        for r in [runs[PROTECTED], *repeats.get(PROTECTED, []), *held_runs(held, PROTECTED)]:
+            missing += [f"{r['log']}: {i}" for i in answers(r["records"])]
 
     report: dict[str, Any] = {
         "evaluation": "agent",
@@ -216,6 +233,8 @@ def evaluate(
         ),  # fmt: skip
         "records": {v: r["records"] for v, r in runs.items()},
     }
+    if answers and PROTECTED in asks:
+        report["modelAnswersMissing"] = missing
     for v, rs in repeats.items():
         first = report["variants"][v]["correct"]
         later = [summary(r["records"], by_id, claims)["correct"] for r in rs]
@@ -289,10 +308,40 @@ def log_events(logs: Any, groups: list[str]) -> Callable[[int, int], list[dict[s
     return events
 
 
+def invocation_events(
+    logs: Callable[[], Any], role_name: str
+) -> Callable[[int, int], list[dict[str, Any]]]:
+    """The model invocation log's events of the Runtime's role in a time window, unmasked.
+    logs() gives a new client for each read: the evaluation outlasts a role session."""
+
+    def events(start: int, end: int) -> list[dict[str, Any]]:
+        pages = (
+            logs()
+            .get_paginator("filter_log_events")
+            .paginate(logGroupName=INVOCATION_LOG_GROUP, startTime=start, endTime=end, unmask=True)
+        )
+        return [
+            e
+            for page in pages
+            for e in page["events"]
+            if f"/{role_name}/" in json.loads(e["message"]).get("identity", {}).get("arn", "")
+        ]
+
+    return events
+
+
 def main() -> int:
     env, session, account = start()
     probe = probe_session(session, account, env, "eval-agent")
+
+    def auditor() -> Any:
+        return role_session(session, account, env, "auditor", "eval-agent").client("logs")
+
+    # Assumed once before the runs, so a principal outside AUDITOR_PRINCIPALS stops before any
+    # cost; assumed again for each read of the invocation log.
+    auditor()
     agent = stack_outputs(session, f"PiiToken-{env}-Agent")
+    calls = invocation_events(auditor, runtime_role_name(session, agent))
     users = stack_outputs(session, f"PiiToken-{env}-Users")
     tool_data = json.loads(DATA.read_text(encoding="utf-8"))
     claims = {c["claimId"]: c for c in tool_data["claims"]}
@@ -316,7 +365,8 @@ def main() -> int:
     groups = [f"/aws/lambda/pii-token-{env}-{f}" for f in ("tokenizer", "restorer")]
     pilot = int(os.environ.get("PILOT") or 0) or None
     report = evaluate(asks, load(), claims, LOGS, log_events(session.client("logs"), groups),
-                      pilot, agent["ModelId"], load_held_out())  # fmt: skip
+                      pilot, agent["ModelId"], load_held_out(),
+                      lambda recs: attach_model_answers(recs, calls))  # fmt: skip
     out = out_path(agent["ModelId"], bool(pilot))
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for v, s in report["variants"].items():
@@ -328,6 +378,9 @@ def main() -> int:
         print(f"{v:<17} held-out utility {sum(s['correct'].values())}/{len(s['correct'])}"
               f"  not answered {len(s['notAnswered'])}")  # fmt: skip
     print(f"model {report['model']}, usage: {report['usage']}")
+    if report.get("modelAnswersMissing"):
+        print(f"protected answers without a model call in the invocation log: "
+              f"{', '.join(report['modelAnswersMissing'])}")  # fmt: skip
     if pilot:
         if report["projectedLocalUsd"] is None:
             print("cost of the local variants not projected: no recorded price of the model")

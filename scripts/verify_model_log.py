@@ -108,16 +108,22 @@ def usage(entries: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def runtime_role_name(session: Any, agent: dict[str, Any]) -> str:
+    """The name of the Runtime's role, which the invocation log names in identity.arn. agent is
+    the outputs of the Agent stack."""
+    runtime_id = agent["RuntimeArn"].rsplit("/", 1)[1]
+    role_arn = session.client("bedrock-agentcore-control").get_agent_runtime(
+        agentRuntimeId=runtime_id
+    )["roleArn"]
+    return str(role_arn).rsplit("/", 1)[1]
+
+
 def places_of_run(
     session: Any, account: str, env: str, agent: dict[str, Any], session_id: str, start_ms: int
 ) -> dict[str, dict[str, Any]]:
     """What each place holds of the run: scan() of its texts, or the error of AWS. agent is the
     outputs of the Agent stack. The invocation log also gets the usage of its entries."""
-    runtime_id = agent["RuntimeArn"].rsplit("/", 1)[1]
-    role_arn = session.client("bedrock-agentcore-control").get_agent_runtime(
-        agentRuntimeId=runtime_id
-    )["roleArn"]
-    role_name = role_arn.rsplit("/", 1)[1]
+    role_name = runtime_role_name(session, agent)
     auditor = role_session(session, account, env, "auditor").client("logs")
     memory = role_session(session, account, env, "developer").client("bedrock-agentcore")
 
