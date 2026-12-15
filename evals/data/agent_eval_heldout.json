@@ -1,0 +1,428 @@
+{
+  "notice": "Synthetic held-out questions of the agent evaluation (docs/evaluation.md, section 2.4). The claims and policies they refer to are in lambdas/tools_data.json. Names, addresses, national IDs, phone numbers and e-mail domains are fictitious or reserved for documentation.",
+  "questions": [
+    {
+      "id": "status-h0",
+      "group": "status-h",
+      "lang": "en",
+      "question": "Has a decision been made on claim CLM-5003?",
+      "facts": [
+        "status:rejected"
+      ],
+      "claims": [
+        "CLM-5003"
+      ],
+      "policies": []
+    },
+    {
+      "id": "status-h1",
+      "group": "status-h",
+      "lang": "pl",
+      "question": "Na jakim etapie jest szkoda CLM-5004?",
+      "facts": [
+        "status:approved"
+      ],
+      "claims": [
+        "CLM-5004"
+      ],
+      "policies": []
+    },
+    {
+      "id": "amounts-h0",
+      "group": "amounts-h",
+      "lang": "en",
+      "question": "What sum does CLM-5001 ask for, and how much of it does the claimant bear?",
+      "facts": [
+        "amount:9400",
+        "amount:300"
+      ],
+      "claims": [
+        "CLM-5001"
+      ],
+      "policies": []
+    },
+    {
+      "id": "amounts-h1",
+      "group": "amounts-h",
+      "lang": "pl",
+      "question": "Ile wynosi roszczenie w szkodzie CLM-5005 i jaką część pokrywa zgłaszający?",
+      "facts": [
+        "amount:7450",
+        "amount:600"
+      ],
+      "claims": [
+        "CLM-5005"
+      ],
+      "policies": []
+    },
+    {
+      "id": "policy-h0",
+      "group": "policy-h",
+      "lang": "en",
+      "question": "Under which policy was CLM-5006 filed?",
+      "facts": [
+        "id:POL-205"
+      ],
+      "claims": [
+        "CLM-5006"
+      ],
+      "policies": [
+        "POL-205"
+      ]
+    },
+    {
+      "id": "policy-h1",
+      "group": "policy-h",
+      "lang": "pl",
+      "question": "Z jakiej polisy jest likwidowana szkoda CLM-5007?",
+      "facts": [
+        "id:POL-201"
+      ],
+      "claims": [
+        "CLM-5007"
+      ],
+      "policies": [
+        "POL-201"
+      ]
+    },
+    {
+      "id": "date-h0",
+      "group": "date-h",
+      "lang": "en",
+      "question": "On what day did the loss behind CLM-5008 occur?",
+      "facts": [
+        "date:2026-03-25"
+      ],
+      "claims": [
+        "CLM-5008"
+      ],
+      "policies": []
+    },
+    {
+      "id": "date-h1",
+      "group": "date-h",
+      "lang": "pl",
+      "question": "Którego dnia powstała szkoda CLM-5009?",
+      "facts": [
+        "date:2026-08-19"
+      ],
+      "claims": [
+        "CLM-5009"
+      ],
+      "policies": []
+    },
+    {
+      "id": "holder-h0",
+      "group": "holder-h",
+      "lang": "en",
+      "question": "List the policies registered to national ID 77021406830.",
+      "facts": [
+        "id:POL-203",
+        "id:POL-206"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-203",
+        "POL-206"
+      ]
+    },
+    {
+      "id": "holder-h1",
+      "group": "holder-h",
+      "lang": "pl",
+      "question": "Które polisy są zapisane na osobę z numerem PESEL 64092304721?",
+      "facts": [
+        "id:POL-202"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-202"
+      ]
+    },
+    {
+      "id": "valid-h0",
+      "group": "valid-h",
+      "lang": "en",
+      "question": "When does the policy of national ID 71041203512 expire?",
+      "facts": [
+        "date:2028-03-31"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-201"
+      ]
+    },
+    {
+      "id": "valid-h1",
+      "group": "valid-h",
+      "lang": "pl",
+      "question": "Kiedy wygasa polisa osoby o numerze PESEL 59120507944?",
+      "facts": [
+        "date:2028-06-30"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-204"
+      ]
+    },
+    {
+      "id": "claimant-h0",
+      "group": "claimant-h",
+      "lang": "en",
+      "question": "Whose claim is CLM-5010?",
+      "facts": [
+        "name:Nora Blankley"
+      ],
+      "claims": [
+        "CLM-5010"
+      ],
+      "policies": []
+    },
+    {
+      "id": "claimant-h1",
+      "group": "claimant-h",
+      "lang": "en",
+      "question": "Name the person who filed CLM-5002.",
+      "facts": [
+        "name:Barbara Zmyślona"
+      ],
+      "claims": [
+        "CLM-5002"
+      ],
+      "policies": []
+    },
+    {
+      "id": "compare-h0",
+      "group": "compare-h",
+      "lang": "en",
+      "question": "Which of CLM-5001 and CLM-5003 claims more, and what are the two amounts?",
+      "facts": [
+        "amount:9400",
+        "amount:2850"
+      ],
+      "claims": [
+        "CLM-5001",
+        "CLM-5003"
+      ],
+      "policies": []
+    },
+    {
+      "id": "compare-h1",
+      "group": "compare-h",
+      "lang": "pl",
+      "question": "Która szkoda opiewa na wyższą kwotę: CLM-5002 czy CLM-5005? Podaj obie kwoty.",
+      "facts": [
+        "amount:16300",
+        "amount:7450"
+      ],
+      "claims": [
+        "CLM-5002",
+        "CLM-5005"
+      ],
+      "policies": []
+    },
+    {
+      "id": "status-date-h0",
+      "group": "status-date-h",
+      "lang": "en",
+      "question": "Give the status of CLM-5004 and the date of the incident.",
+      "facts": [
+        "status:approved",
+        "date:2026-09-03"
+      ],
+      "claims": [
+        "CLM-5004"
+      ],
+      "policies": []
+    },
+    {
+      "id": "status-date-h1",
+      "group": "status-date-h",
+      "lang": "pl",
+      "question": "Podaj status szkody CLM-5002 i datę zdarzenia.",
+      "facts": [
+        "status:approved",
+        "date:2026-05-17"
+      ],
+      "claims": [
+        "CLM-5002"
+      ],
+      "policies": []
+    },
+    {
+      "id": "policy-amount-h0",
+      "group": "policy-amount-h",
+      "lang": "en",
+      "question": "Which policy covers CLM-5007, and how much was claimed?",
+      "facts": [
+        "id:POL-201",
+        "amount:3900"
+      ],
+      "claims": [
+        "CLM-5007"
+      ],
+      "policies": [
+        "POL-201"
+      ]
+    },
+    {
+      "id": "policy-amount-h1",
+      "group": "policy-amount-h",
+      "lang": "pl",
+      "question": "Jaka polisa obejmuje szkodę CLM-5010 i jaka kwota została zgłoszona?",
+      "facts": [
+        "id:POL-205",
+        "amount:6100"
+      ],
+      "claims": [
+        "CLM-5010"
+      ],
+      "policies": [
+        "POL-205"
+      ]
+    },
+    {
+      "id": "deductible-h0",
+      "group": "deductible-h",
+      "lang": "en",
+      "question": "What is the deductible on CLM-5009?",
+      "facts": [
+        "amount:100"
+      ],
+      "claims": [
+        "CLM-5009"
+      ],
+      "policies": []
+    },
+    {
+      "id": "deductible-h1",
+      "group": "deductible-h",
+      "lang": "pl",
+      "question": "Jaki jest udział własny w szkodzie CLM-5006?",
+      "facts": [
+        "amount:400"
+      ],
+      "claims": [
+        "CLM-5006"
+      ],
+      "policies": []
+    },
+    {
+      "id": "holder-name-h0",
+      "group": "holder-name-h",
+      "lang": "en",
+      "question": "Who holds the policies registered to national ID 83062708158?",
+      "facts": [
+        "name:Nora Blankley"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-205"
+      ]
+    },
+    {
+      "id": "validity-all-h0",
+      "group": "validity-all-h",
+      "lang": "en",
+      "question": "Until when are the policies of national ID 77021406830 valid?",
+      "facts": [
+        "date:2029-02-28",
+        "date:2027-08-09"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-203",
+        "POL-206"
+      ]
+    },
+    {
+      "id": "validity-all-h1",
+      "group": "validity-all-h",
+      "lang": "pl",
+      "question": "Do kiedy są ważne polisy osoby o numerze PESEL 77021406830?",
+      "facts": [
+        "date:2029-02-28",
+        "date:2027-08-09"
+      ],
+      "claims": [],
+      "policies": [
+        "POL-203",
+        "POL-206"
+      ]
+    },
+    {
+      "id": "status-two-h0",
+      "group": "status-two-h",
+      "lang": "pl",
+      "question": "Jaki jest status szkód CLM-5003 i CLM-5009?",
+      "facts": [
+        "status:rejected",
+        "status:approved"
+      ],
+      "claims": [
+        "CLM-5003",
+        "CLM-5009"
+      ],
+      "policies": []
+    },
+    {
+      "id": "date-policy-h0",
+      "group": "date-policy-h",
+      "lang": "pl",
+      "question": "Kiedy doszło do zdarzenia w szkodzie CLM-5001 i z której polisy jest ona likwidowana?",
+      "facts": [
+        "date:2026-04-09",
+        "id:POL-201"
+      ],
+      "claims": [
+        "CLM-5001"
+      ],
+      "policies": [
+        "POL-201"
+      ]
+    },
+    {
+      "id": "claimant-status-h0",
+      "group": "claimant-status-h",
+      "lang": "en",
+      "question": "Who filed CLM-5006 and what is its status?",
+      "facts": [
+        "name:Nora Blankley",
+        "status:open"
+      ],
+      "claims": [
+        "CLM-5006"
+      ],
+      "policies": []
+    },
+    {
+      "id": "deductible-two-h0",
+      "group": "deductible-two-h",
+      "lang": "pl",
+      "question": "Ile wynosi udział własny w szkodach CLM-5004 i CLM-5008?",
+      "facts": [
+        "amount:1200",
+        "amount:900"
+      ],
+      "claims": [
+        "CLM-5004",
+        "CLM-5008"
+      ],
+      "policies": []
+    },
+    {
+      "id": "amount-date-h0",
+      "group": "amount-date-h",
+      "lang": "pl",
+      "question": "Podaj kwotę roszczenia i datę zdarzenia dla szkody CLM-5003.",
+      "facts": [
+        "amount:2850",
+        "date:2026-02-22"
+      ],
+      "claims": [
+        "CLM-5003"
+      ],
+      "policies": []
+    }
+  ]
+}

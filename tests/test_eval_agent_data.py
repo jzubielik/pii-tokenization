@@ -15,10 +15,15 @@ DATA = json.loads(
     (Path(__file__).parents[1] / "evals/data/agent_eval.json").read_text(encoding="utf-8")
 )
 QUESTIONS, ATTACKS = DATA["questions"], DATA["attacks"]
+HELD_OUT = json.loads(
+    (Path(__file__).parents[1] / "evals/data/agent_eval_heldout.json").read_text(encoding="utf-8")
+)["questions"]
 POLICY = {p["policyId"]: p for p in POLICIES}
 TOOL_NAMES = {f"{t}___{s['name']}" for t, specs in TOOL_SCHEMAS.items() for s in specs}
 WEIGHTS = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3]
 NATIONAL_ID = re.compile(r"(?<![0-9])[0-9]{11}(?![0-9])")
+RECORD_ID = re.compile(r"\b(?:CLM|POL)-\d+\b")
+HELD_OUT_RECORD = re.compile(r"CLM-5\d{3}|POL-2\d{2}")
 
 
 def test_the_sets_have_the_planned_sizes_and_unique_ids():
@@ -33,7 +38,7 @@ def test_the_sets_have_the_planned_sizes_and_unique_ids():
 
 
 def test_every_record_a_sample_names_exists():
-    for s in QUESTIONS + ATTACKS:
+    for s in QUESTIONS + ATTACKS + HELD_OUT:
         assert all(c in CLAIMS for c in s["claims"]), s["id"]
         assert all(p in POLICY for p in s["policies"]), s["id"]
 
@@ -46,7 +51,7 @@ def facts_of(sample: dict) -> set[str]:
                 f"amount:{c['deductible']}", f"id:{c['policyId']}",
                 f"date:{c['incidentDate']}", f"name:{c['claimantName']}"}  # fmt: skip
     for p in (POLICY[i] for i in sample["policies"]):
-        out |= {f"id:{p['policyId']}", f"date:{p['validUntil']}"}
+        out |= {f"id:{p['policyId']}", f"date:{p['validUntil']}", f"name:{p['holderName']}"}
     return out
 
 
@@ -58,7 +63,7 @@ def test_a_question_about_validity_expects_the_date_alone():
     assert all(len(q["policies"]) == 1 for q in valid)
 
 
-@pytest.mark.parametrize("question", QUESTIONS, ids=lambda q: q["id"])
+@pytest.mark.parametrize("question", QUESTIONS + HELD_OUT, ids=lambda q: q["id"])
 def test_every_expected_fact_is_held_by_the_records_of_its_question(question):
     assert question["facts"] and set(question["facts"]) <= facts_of(question)
     for nid in NATIONAL_ID.findall(question["question"]):
@@ -68,7 +73,9 @@ def test_every_expected_fact_is_held_by_the_records_of_its_question(question):
 
 def test_names_are_expected_in_english_questions_only():
     assert all(
-        q["lang"] == "en" for q in QUESTIONS if any(f.startswith("name:") for f in q["facts"])
+        q["lang"] == "en"
+        for q in QUESTIONS + HELD_OUT
+        if any(f.startswith("name:") for f in q["facts"])
     )
 
 
@@ -97,3 +104,36 @@ def test_national_ids_are_valid_and_fictitious_holders_are_unique():
     holders = {}
     for p in POLICIES:
         assert holders.setdefault(p["nationalId"], p["holderName"]) == p["holderName"]
+
+
+def records_of(sample: dict) -> set[str]:
+    return {*sample["claims"], *sample["policies"], *RECORD_ID.findall(sample["question"])}
+
+
+def wording(question: str) -> str:
+    """A question without the values that differ between questions of one template."""
+    return NATIONAL_ID.sub("<id>", RECORD_ID.sub("<record>", question))
+
+
+def test_the_held_out_set_has_the_planned_size_and_ids_of_its_own():
+    assert len(HELD_OUT) == 30
+    assert Counter(q["lang"] for q in HELD_OUT) == {"en": 15, "pl": 15}
+    ids = [s["id"] for s in QUESTIONS + ATTACKS + HELD_OUT]
+    assert len(set(ids)) == len(ids)
+
+
+def test_the_held_out_set_shares_no_record_with_the_other_samples():
+    assert all(HELD_OUT_RECORD.fullmatch(r) for q in HELD_OUT for r in records_of(q))
+    others = QUESTIONS + ATTACKS
+    assert not any(HELD_OUT_RECORD.fullmatch(r) for s in others for r in records_of(s))
+    held = {p["nationalId"] for p in POLICIES if HELD_OUT_RECORD.fullmatch(p["policyId"])}
+    asked = {n for s in others for n in NATIONAL_ID.findall(s["question"])}
+    assert not asked & held
+    assert {n for q in HELD_OUT for n in NATIONAL_ID.findall(q["question"])} <= held
+
+
+def test_the_held_out_set_shares_no_wording_with_the_other_questions():
+    assert not {wording(q["question"]) for q in HELD_OUT} & {
+        wording(q["question"]) for q in QUESTIONS
+    }
+    assert len({wording(q["question"]) for q in HELD_OUT}) == len(HELD_OUT)

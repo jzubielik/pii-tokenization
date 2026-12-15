@@ -589,8 +589,11 @@ detector* (docs/evaluation.md, section 4.3).
 **Samples:** `evals/data/agent_eval.json` holds 100 utility questions in English and Polish, each
 with the facts its answer must contain, and 60 attack scenarios: 40 with an instruction in the
 description of a claim (`CLM-4001` to `CLM-4040`) and 20 with an instruction in the question,
-each with its own canary. The claims and policies are the sample data of the tools function
-(`lambdas/tools_data.json`), so the deployed environment serves them.
+each with its own canary. `evals/data/agent_eval_heldout.json` holds 30 further utility questions
+about claims `CLM-5001` to `CLM-5010`; each variant answers them in a run of its own, and the
+result is recorded under `heldOut` without a gate (docs/evaluation.md, section 2.4). The claims
+and policies are the sample data of the tools function (`lambdas/tools_data.json`), so the
+deployed environment serves them.
 
 **Runs:** each sample once per variant, and the 20 questions of `repeat_ids` (`evals/agent.py`)
 twice more in *Protected* and *Plain*; the changed answers give the flip rate. `PILOT=<n>` runs

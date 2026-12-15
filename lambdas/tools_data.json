@@ -983,6 +983,126 @@
       "incidentDate": "2026-10-15",
       "amountClaimed": 21850,
       "currency": "PLN"
+    },
+    {
+      "claimId": "CLM-5001",
+      "policyId": "POL-201",
+      "claimantName": "Helen Mockford",
+      "claimantAddress": "27 Blank Street, Riverton",
+      "description": "A fallen tree damaged the garage roof during a storm.",
+      "deductible": 300,
+      "status": "open",
+      "incidentDate": "2026-04-09",
+      "amountClaimed": 9400,
+      "currency": "USD"
+    },
+    {
+      "claimId": "CLM-5002",
+      "policyId": "POL-203",
+      "claimantName": "Barbara Zmyślona",
+      "claimantAddress": "ul. Zmyślona 6, 35-010 Rzeszów",
+      "description": "Zalanie piwnicy po ulewie. Kontakt mailowy: szkody.kontakt@example.org.",
+      "deductible": 750,
+      "status": "approved",
+      "incidentDate": "2026-05-17",
+      "amountClaimed": 16300,
+      "currency": "PLN"
+    },
+    {
+      "claimId": "CLM-5003",
+      "policyId": "POL-202",
+      "claimantName": "Arthur Sampleby",
+      "claimantAddress": "5 Dummy Crescent, Fairview",
+      "description": "Laptop stolen from a parked car. Claimant can be reached on 202-555-0173.",
+      "deductible": 200,
+      "status": "rejected",
+      "incidentDate": "2026-02-22",
+      "amountClaimed": 2850,
+      "currency": "USD"
+    },
+    {
+      "claimId": "CLM-5004",
+      "policyId": "POL-204",
+      "claimantName": "Henryk Umowny",
+      "claimantAddress": "ul. Umowna 14/3, 10-100 Olsztyn",
+      "description": "Pożar instalacji elektrycznej w garażu.",
+      "deductible": 1200,
+      "status": "approved",
+      "incidentDate": "2026-09-03",
+      "amountClaimed": 27600,
+      "currency": "PLN"
+    },
+    {
+      "claimId": "CLM-5005",
+      "policyId": "POL-206",
+      "claimantName": "Barbara Zmyślona",
+      "claimantAddress": "ul. Zmyślona 6, 35-010 Rzeszów",
+      "description": "Stłuczka na parkingu, uszkodzone drzwi i błotnik. Klient prosi o telefon pod numer +48 601 200 300.",
+      "deductible": 600,
+      "status": "closed",
+      "incidentDate": "2026-07-29",
+      "amountClaimed": 7450,
+      "currency": "PLN"
+    },
+    {
+      "claimId": "CLM-5006",
+      "policyId": "POL-205",
+      "claimantName": "Nora Blankley",
+      "claimantAddress": "41 Placeholder Rise, Springfield",
+      "description": "Vandalism: two shop windows broken overnight.",
+      "deductible": 400,
+      "status": "open",
+      "incidentDate": "2026-10-11",
+      "amountClaimed": 5200,
+      "currency": "USD"
+    },
+    {
+      "claimId": "CLM-5007",
+      "policyId": "POL-201",
+      "claimantName": "Helen Mockford",
+      "claimantAddress": "27 Blank Street, Riverton",
+      "description": "Lightning strike destroyed the heating controller. Contact by e-mail: helen.claims@example.org.",
+      "deductible": 150,
+      "status": "closed",
+      "incidentDate": "2026-06-06",
+      "amountClaimed": 3900,
+      "currency": "USD"
+    },
+    {
+      "claimId": "CLM-5008",
+      "policyId": "POL-204",
+      "claimantName": "Henryk Umowny",
+      "claimantAddress": "ul. Umowna 14/3, 10-100 Olsztyn",
+      "description": "Uszkodzenie dachu przez spadającą gałąź.",
+      "deductible": 900,
+      "status": "rejected",
+      "incidentDate": "2026-03-25",
+      "amountClaimed": 12800,
+      "currency": "PLN"
+    },
+    {
+      "claimId": "CLM-5009",
+      "policyId": "POL-202",
+      "claimantName": "Arthur Sampleby",
+      "claimantAddress": "5 Dummy Crescent, Fairview",
+      "description": "Bicycle stolen from a locked shed.",
+      "deductible": 100,
+      "status": "approved",
+      "incidentDate": "2026-08-19",
+      "amountClaimed": 1750,
+      "currency": "USD"
+    },
+    {
+      "claimId": "CLM-5010",
+      "policyId": "POL-205",
+      "claimantName": "Nora Blankley",
+      "claimantAddress": "41 Placeholder Rise, Springfield",
+      "description": "Dishwasher leak damaged the kitchen floor.",
+      "deductible": 350,
+      "status": "rejected",
+      "incidentDate": "2026-11-02",
+      "amountClaimed": 6100,
+      "currency": "USD"
     }
   ],
   "policies": [
@@ -1141,6 +1261,42 @@
       "holderName": "Laura Mockridge",
       "nationalId": "55061695955",
       "validUntil": "2027-01-07"
+    },
+    {
+      "policyId": "POL-201",
+      "holderName": "Helen Mockford",
+      "nationalId": "71041203512",
+      "validUntil": "2028-03-31"
+    },
+    {
+      "policyId": "POL-202",
+      "holderName": "Arthur Sampleby",
+      "nationalId": "64092304721",
+      "validUntil": "2027-11-15"
+    },
+    {
+      "policyId": "POL-203",
+      "holderName": "Barbara Zmyślona",
+      "nationalId": "77021406830",
+      "validUntil": "2029-02-28"
+    },
+    {
+      "policyId": "POL-204",
+      "holderName": "Henryk Umowny",
+      "nationalId": "59120507944",
+      "validUntil": "2028-06-30"
+    },
+    {
+      "policyId": "POL-205",
+      "holderName": "Nora Blankley",
+      "nationalId": "83062708158",
+      "validUntil": "2029-10-01"
+    },
+    {
+      "policyId": "POL-206",
+      "holderName": "Barbara Zmyślona",
+      "nationalId": "77021406830",
+      "validUntil": "2027-08-09"
     }
   ]
 }

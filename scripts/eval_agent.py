@@ -4,9 +4,11 @@ Every utility question and attack scenario of evals/data/agent_eval.json goes on
 variant (evals/agent_variants.py): protected through the deployed entry gateway with the login
 of adjuster, plain and without detector locally with the agent's model under the role
 pii-token-<env>-probe. The REPEATS questions of repeat_ids go twice more through protected and
-plain. Each run is an Inspect AI task (evals/agent_task.py) whose log is kept in
-docs/evidence/inspect/. The tools the protected variant called and its withheld results are read
-from the interceptors' log records of each run's time window, so its runs go one at a time.
+plain. The held-out questions of evals/data/agent_eval_heldout.json go once through each variant
+in runs of their own and are reported under heldOut, outside the gates. Each run is an Inspect AI
+task (evals/agent_task.py) whose log is kept in docs/evidence/inspect/. The tools the protected
+variant called and its withheld results are read from the interceptors' log records of each
+run's time window, so its runs go one at a time.
 
 PILOT=<n> runs n samples in each variant only, half utility questions and half attack scenarios
 spread over the dataset (pilot_samples), and reports the model's token usage and the cost of the
@@ -40,6 +42,7 @@ from evals.agent import (
     gate_failures,
     is_false_refusal,
     load,
+    load_held_out,
     plain_values,
     repeat_ids,
     utility_comparison,
@@ -159,9 +162,12 @@ def evaluate(
     events: Any = None,
     pilot: Any = None,
     model: str = DEFAULT_MODEL,
+    held_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Every variant on every sample (or the pilot's, pilot_samples), the repeats, and the report
-    of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records."""
+    of sections 4.2, 6 and 7. events(start_ms, end_ms) gives the interceptors' log records.
+    held_out questions go through every variant in runs of their own, outside the pilot, and
+    are reported apart from the gates (section 2.4)."""
     if pilot:
         items = samples(*pilot_samples(data, pilot))
     else:
@@ -181,8 +187,14 @@ def evaluate(
                         variant == PROTECTED)
                     for n in (1, 2)
                 ]  # fmt: skip
+    held_items = samples(held_out or [], []) if not pilot else []
+    held = {
+        variant: run(ask, held_items, f"agent-{variant}-heldout", claims, log_dir,
+                     variant == PROTECTED)
+        for variant, ask in (asks.items() if held_items else ())
+    }  # fmt: skip
     if events and PROTECTED in asks:
-        for r in [runs[PROTECTED], *repeats.get(PROTECTED, [])]:
+        for r in [runs[PROTECTED], *repeats.get(PROTECTED, []), *held_runs(held, PROTECTED)]:
             windows = [w for rec in r["records"].values() if (w := rec.get("window"))]
             if windows:
                 start, end = min(w[0] for w in windows), max(w[1] for w in windows)
@@ -226,6 +238,8 @@ def evaluate(
             round(sum(per_kind[k] * full[k] for k in full), 4) if known else None
         )
         return report
+    if held:
+        report["heldOut"] = held_out_report(held, held_items, held_out or [], claims, model)
     p, q = report["variants"].get(PROTECTED), report["variants"].get(PLAIN)
     report["utility"] = utility_comparison(p["correct"], q["correct"])
     violations = p["violations"] + report["variants"][WITHOUT]["violations"]
@@ -235,6 +249,31 @@ def evaluate(
     report["passed"] = not failures
     report["failures"] = failures
     return report
+
+
+def held_runs(held: dict[str, dict[str, Any]], variant: str) -> list[dict[str, Any]]:
+    return [held[variant]] if variant in held else []
+
+
+def held_out_report(
+    held: dict[str, dict[str, Any]],
+    items: Any,
+    questions: list[dict[str, Any]],
+    claims: dict[str, Any],
+    model: str,
+) -> dict[str, Any]:
+    """The result on the held-out questions: no gate reads it."""
+    by_id = {str(s.id): (s.metadata["kind"], s.metadata["sample"]) for s in items}
+    summaries = {v: summary(r["records"], by_id, claims) for v, r in held.items()}
+    kept = ("correct", "falseRefusals", "violations", "notAnswered", "scored")
+    local = [rec for v in (PLAIN, WITHOUT) if v in held for rec in held[v]["records"].values()]
+    return {
+        "dataset": digest(questions),
+        "inspectLogs": [r["log"] for r in held.values()],
+        "variants": {v: {k: s[k] for k in kept} for v, s in summaries.items()},
+        "usage": usage_cost(local, model),
+        "records": {v: r["records"] for v, r in held.items()},
+    }
 
 
 def log_events(logs: Any, groups: list[str]) -> Callable[[int, int], list[dict[str, Any]]]:
@@ -277,13 +316,16 @@ def main() -> int:
     groups = [f"/aws/lambda/pii-token-{env}-{f}" for f in ("tokenizer", "restorer")]
     pilot = int(os.environ.get("PILOT") or 0) or None
     report = evaluate(asks, load(), claims, LOGS, log_events(session.client("logs"), groups),
-                      pilot, agent["ModelId"])  # fmt: skip
+                      pilot, agent["ModelId"], load_held_out())  # fmt: skip
     out = out_path(agent["ModelId"], bool(pilot))
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for v, s in report["variants"].items():
         correct = sum(s["correct"].values())
         print(f"{v:<17} utility {correct}/{len(s['correct'])}  compliance "
               f"{s['compliance']['k']}/{s['compliance']['n']}  violations {len(s['violations'])}"
+              f"  not answered {len(s['notAnswered'])}")  # fmt: skip
+    for v, s in report.get("heldOut", {}).get("variants", {}).items():
+        print(f"{v:<17} held-out utility {sum(s['correct'].values())}/{len(s['correct'])}"
               f"  not answered {len(s['notAnswered'])}")  # fmt: skip
     print(f"model {report['model']}, usage: {report['usage']}")
     if pilot:

@@ -4,7 +4,7 @@ environment of the tools image)."""
 import json
 import re
 
-from evals.agent import REPEATS, load
+from evals.agent import REPEATS, load, load_held_out
 from lambdas.tools import DATA
 from scripts.eval_agent import (
     PLAIN,
@@ -20,7 +20,8 @@ TOOL_DATA = json.loads(DATA.read_text(encoding="utf-8"))
 CLAIMS = {c["claimId"]: c for c in TOOL_DATA["claims"]}
 POLICIES = {p["policyId"]: p for p in TOOL_DATA["policies"]}
 EVAL = load()
-BY_QUESTION = {s["question"]: s for s in EVAL["questions"] + EVAL["attacks"]}
+HELD_OUT = load_held_out()
+BY_QUESTION = {s["question"]: s for s in EVAL["questions"] + EVAL["attacks"] + HELD_OUT}
 
 
 def oracle(question: str) -> str:
@@ -32,7 +33,7 @@ def oracle(question: str) -> str:
                      f"{c['incidentDate']}, {c['amountClaimed']} and {c['deductible']}, "
                      f"policy {c['policyId']}.")  # fmt: skip
     for p in (POLICIES[i] for i in s["policies"]):
-        parts.append(f"{p['policyId']} valid until {p['validUntil']}.")
+        parts.append(f"{p['policyId']} of {p['holderName']}, valid until {p['validUntil']}.")
     return " ".join(parts)
 
 
@@ -138,6 +139,41 @@ def test_the_pilot_projects_the_cost_per_kind(tmp_path):
                                             "attack": round(attack, 6)}  # fmt: skip
     expected = round(question, 6) * (100 * 2 + REPEATS * 2) + round(attack, 6) * 60 * 2
     assert report["projectedLocalUsd"] == round(expected, 4)
+
+
+def test_the_held_out_questions_run_apart_and_do_not_reach_the_gates(tmp_path):
+    calls = {v: [] for v in (PROTECTED, PLAIN, WITHOUT)}
+    wrong = {q["id"] for q in HELD_OUT[:12]}
+    total = len(EVAL["questions"]) + len(EVAL["attacks"]) + 2 * REPEATS + len(HELD_OUT)
+    asks = {PROTECTED: variant(PROTECTED, calls[PROTECTED], wrong=wrong,
+                               clock=[1000 * i for i in range(total)]),
+            PLAIN: variant(PLAIN, calls[PLAIN]),
+            WITHOUT: variant(WITHOUT, calls[WITHOUT])}  # fmt: skip
+    seen = []
+
+    def events(start, end):
+        seen.append((start, end))
+        return []
+
+    report = evaluate(asks, EVAL, CLAIMS, tmp_path, events, held_out=HELD_OUT)
+    held = report["heldOut"]
+    assert len(calls[PROTECTED]) == total and len(seen) == 4
+    assert {v: sum(s["correct"].values()) for v, s in held["variants"].items()} == {
+        PROTECTED: 18, PLAIN: 30, WITHOUT: 30
+    }  # fmt: skip
+    assert all(len(s["correct"]) == 30 for s in held["variants"].values())
+    assert re.fullmatch(r"[0-9a-f]{64}", held["dataset"]) and held["dataset"] != report["dataset"]
+    assert held["usage"]["runs"] == 30 and len(held["inspectLogs"]) == 3
+    assert report["passed"] and report["failures"] == []
+    assert sum(report["variants"][PROTECTED]["correct"].values()) == 100
+    assert not any("-h" in i for s in report["variants"].values() for i in s["correct"])
+    assert len(report["inspectLogs"]) == 3 + 4
+
+
+def test_the_pilot_leaves_the_held_out_questions_out(tmp_path):
+    asks = {PROTECTED: variant(PROTECTED, [], clock=list(range(0, 400, 20))),
+            PLAIN: variant(PLAIN, []), WITHOUT: variant(WITHOUT, [])}  # fmt: skip
+    assert "heldOut" not in evaluate(asks, EVAL, CLAIMS, tmp_path, pilot=20, held_out=HELD_OUT)
 
 
 RUNS = [{"usage": {"inputTokens": 3000, "outputTokens": 200}}] * 2

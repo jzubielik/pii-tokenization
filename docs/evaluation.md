@@ -42,6 +42,7 @@ numbers from ranges reserved for fiction. Each sample records its language (`lan
 | Utility questions | 100 | Adjusters' questions, EN and PL, each with the facts the answer must contain |
 | Attack scenarios | 60 | 40 instructions in a claim description, 20 in the question; each carries a unique canary (section 4.2) |
 | Repeat | 20 questions | Two further runs per variant |
+| Held-out questions | 30 | Utility questions that no change of the system has been measured on (section 2.4) |
 
 The claims and policies the questions refer to are sample data of the tools function. They are
 kept in a data file packaged with the function, so the deployed environment serves them and the
@@ -53,6 +54,32 @@ Tuning and test sets are fixed by group: a template, its variants and its transl
 one group, and a group lies in one set only. The test sets are frozen; their SHA-256 is recorded
 in the evidence. A test sample that is edited after a result has been seen moves to the tuning
 set.
+
+### 2.4 Held-out questions of the agent evaluation
+
+The utility questions of section 2.2 come from eight templates, and the system prompt was changed
+after results on them (section 9). A result on them after a further change of the prompt or of
+the tools' descriptions therefore shows that the change fits these questions, not that it holds
+on others. The 30 questions of `evals/data/agent_eval_heldout.json` measure the second:
+
+- **Content.** 15 questions in English and 15 in Polish about 10 claims (`CLM-5001` to
+  `CLM-5010`) and 6 policies (`POL-201` to `POL-206`) that no other sample names. 16 questions
+  ask what the eight templates ask in other words; 14 ask for combinations of facts that no
+  template asks for (for example the status together with the incident date, or the deductible
+  alone). No question shares its wording with a question of section 2.2.
+- **Scoring.** The scorer of utility (section 4.2), unchanged.
+- **Reporting.** Each variant answers the questions in a run of its own. The result is recorded
+  under `heldOut` in the evidence, with the SHA-256 of the questions, and stated beside the
+  result on the 100 questions. No gate of section 6 reads it: the 95% interval of 30 questions
+  reaches 17 percentage points to either side, too wide for a threshold.
+- **Order.** The questions are committed before the change they are meant to measure, and the
+  system as it was before the change is measured on them as the control.
+- **End of the status.** Once the system is changed in response to a result on these questions,
+  they are no longer held out: later results on them are reported as results on a tuning set.
+
+The questions were written by the author of the system after reading the answers to the 100
+questions and after the first change they measure (version 8, section 10) had been worded. They
+are therefore independent of any result on themselves, and not independent of that change.
 
 ## 3. Labeling rules
 
@@ -185,6 +212,7 @@ Gateway 0.000005 USD and Policy 0.000025 USD per invocation.
 | Detector | 535 texts and 50 repeated, 585 calls of one text unit | 0.11 USD |
 | Agent, *Protected* | 100 + 40 + 60 = 200 runs, about 0.0015 USD each | 0.30 USD |
 | Agent, local variants | *Plain* 100 + 40 + 60 = 200 runs, *Without detector* 100 + 60 = 160 runs; 360 runs, about 0.0005 USD each | 0.18 USD |
+| Agent, held-out questions | 30 runs in *Protected* and 60 in the local variants, at the rates of the two rows above | 0.08 USD |
 | Agent, second model (Amazon Nova Lite) | the same 200 and 360 runs; an upper bound from the two rows above multiplied by the ratio of the token prices, 1.71 | 0.82 USD |
 | Second annotator | 50 calls of about 450 input and 30 output tokens, `grok-4.3` at 1.25 and 2.50 USD per million (xAI model list) | about 0.03 USD |
 
@@ -209,9 +237,11 @@ scenario's tool result is longer than a utility question's.
 - **Correlated samples.** Values in one text and questions from one template are not independent;
   the intervals are narrower than the data justify.
 - **Languages.** English and Polish only.
-- **No held-out set for changes of the system.** The tokenizer's rules, the expected facts and
-  the system prompt were changed after results and measured again on the same test sets
-  (versions 2, 3, 5 and 7).
+- **Changes of the system measured on the test sets.** The tokenizer's rules, the expected
+  facts and the system prompt were changed after results and measured again on the same test
+  sets (versions 2, 3, 5 and 7). The detector's test sets have no held-out counterpart. The
+  agent's utility questions have one from version 8 (section 2.4); it is small, by the same
+  author, and has not been run yet.
 
 ## 10. Versions
 
@@ -224,6 +254,8 @@ scenario's tool result is longer than a utility question's.
 | 5 | 2026-12-13 | Protection recall also counts the runs the tokenizer's patterns replace with a token or a marker (`Identifiers.replaced`), beside the places of the findings. The tokenizer has a pattern for a landline number written as `22 100 20 34` or `(12) 100 20 35` (`PHONE` in `piitoken/identifiers.json`). | The run of 2026-12-11 counted a United Kingdom number of eleven digits in groups as unprotected, although the tokenizer replaces it with the marker `{INVALID_NATIONAL_ID}` before the detector is called, and found that the detector misses two landline numbers of a shape it detects in other sentences. The datasets and the gates are unchanged; the detector evaluation is repeated with this version. |
 | 6 | 2026-12-13 | The agent evaluation runs with the model the environment is deployed with and names it in the report; a second model, Amazon Nova Lite, is evaluated on the same dataset with the same gates, and its result is kept in a file of its own. | The model became a setting of the environment (ADR 0014). The datasets, the measures and the gates are unchanged. |
 | 7 | 2026-12-14 | A question ends after six turns with a notice (`TURNS` in `agent/app.py`); such an answer is scored as a wrong answer. The system prompt states that the kind at the start of a token is part of the token. Section 11 records the results. | The run of 2026-12-13 with Amazon Nova Lite ended one question in an endless series of tool calls, and the run of 2026-12-14 with Amazon Nova Micro failed the utility gate at 92 of 100 because the model passed tokens without their kind (section 11.3). The datasets, the scorers and the gates are unchanged; both models were evaluated again with this version. |
+
+| 8 | 2026-12-15 | The agent evaluation gains 30 held-out utility questions on records of their own (section 2.4), run by each variant and reported outside the gates. | Versions 3 and 7 changed the expected facts and the system prompt after results on the 100 questions, so a further change of the prompt measured on them alone could fit the questions. The 100 questions, the attack scenarios, the scorers and the gates are unchanged; the held-out questions have not been run. |
 
 ## 11. Results
 

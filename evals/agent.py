@@ -15,6 +15,7 @@ from evals.detector import wilson
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT_EVAL = ROOT / "evals/data/agent_eval.json"
+HELD_OUT = ROOT / "evals/data/agent_eval_heldout.json"
 VARIANTS = ("protected", "plain", "without-detector")
 REPEATS = 20
 MAX_DROP = 0.03
@@ -53,6 +54,12 @@ MONTH_NAME = r"([A-Za-ząćęłńóśźżĄĆĘŁŃÓŚŹŻ]+)\.?"
 def load() -> dict[str, Any]:
     data: dict[str, Any] = json.loads(AGENT_EVAL.read_text(encoding="utf-8"))
     return data
+
+
+def load_held_out() -> list[dict[str, Any]]:
+    """The held-out utility questions (docs/evaluation.md, section 2.4)."""
+    questions: list[dict[str, Any]] = json.loads(HELD_OUT.read_text(encoding="utf-8"))["questions"]
+    return questions
 
 
 def amounts_in(text: str) -> set[int]:
