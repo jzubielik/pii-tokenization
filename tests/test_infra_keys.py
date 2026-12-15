@@ -154,8 +154,10 @@ def test_only_a_pull_request_environment_deletes_its_data(test_context, env, pol
 def test_deletion_protection_off_only_for_a_pull_request(test_context, env, protected):
     app = build({**test_context, "env": env})
     vault = app.synth().get_stack_by_name(f"PiiToken-{env}-Vault").template
-    (table,) = resources(vault, "AWS::DynamoDB::GlobalTable").values()
-    assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is protected
+    tables = resources(vault, "AWS::DynamoDB::GlobalTable").values()
+    assert len(tables) == 2  # the vault and the register of erasures
+    for table in tables:
+        assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is protected
 
 
 def test_only_a_prod_account_lets_the_restore_service_role_use_the_vault_key(test_context):

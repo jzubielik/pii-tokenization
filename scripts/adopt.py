@@ -72,7 +72,8 @@ def cdk_mappings(
     templates: dict[str, dict[str, Any]], arns: list[str]
 ) -> dict[str, dict[str, Any]]:
     """{stack: {logical id: {identifier: value}}} for the retained resources among the ARNs, by
-    the one resource of their type in the synthesized stack."""
+    the resource of their type in the synthesized stack whose identifier property has the same
+    value, or the one resource of their type when the template does not name it."""
     mappings: dict[str, dict[str, Any]] = {}
     for arn in arns:
         kind = arn_type(arn)
@@ -80,7 +81,13 @@ def cdk_mappings(
             continue
         part, key, value = CDK_IMPORTS[kind]
         stack = next(s for s in templates if s.endswith(f"-{part}"))
-        (logical,) = [k for k, r in templates[stack]["Resources"].items() if r["Type"] == kind]
+        typed = {k: r for k, r in templates[stack]["Resources"].items() if r["Type"] == kind}
+        named = [k for k, r in typed.items() if r.get("Properties", {}).get(key) == value(arn)]
+        if not named and len(typed) == 1:
+            named = list(typed)
+        if len(named) != 1:
+            raise SystemExit(f"{arn}: no single {kind} of {stack} matches it; nothing done")
+        (logical,) = named
         found = mappings.setdefault(stack, {})
         if logical in found:
             raise SystemExit(f"two retained {kind} for {stack}: delete one (make destroy PURGE=1)")

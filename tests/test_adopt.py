@@ -36,6 +36,28 @@ def test_a_stack_without_retained_resources_has_no_mapping():
     }
 
 
+REGISTER = "arn:aws:dynamodb:us-east-2:111122223333:table/pii-token-dev-erasures"
+
+
+def test_tables_of_one_stack_map_by_their_names():
+    named = templates()
+    named["PiiToken-dev-Vault"]["Resources"] = {
+        "Vault23237E5B": {"Type": "AWS::DynamoDB::GlobalTable",
+                          "Properties": {"TableName": "pii-token-dev-vault"}},
+        "Erasures5A1B2C3D": {"Type": "AWS::DynamoDB::GlobalTable",
+                             "Properties": {"TableName": "pii-token-dev-erasures"}},
+    }  # fmt: skip
+    assert cdk_mappings(named, [REGISTER, TABLE]) == {
+        "PiiToken-dev-Vault": {
+            "Erasures5A1B2C3D": {"TableName": "pii-token-dev-erasures"},
+            "Vault23237E5B": {"TableName": "pii-token-dev-vault"},
+        }
+    }
+    stray = "arn:aws:dynamodb:us-east-2:111122223333:table/pii-token-dev-other"
+    with pytest.raises(SystemExit, match="no single"):
+        cdk_mappings(named, [stray])
+
+
 def test_two_retained_resources_of_one_type_are_refused():
     other = "arn:aws:cognito-idp:us-east-2:111122223333:userpool/us-east-2_Other"
     with pytest.raises(SystemExit):
