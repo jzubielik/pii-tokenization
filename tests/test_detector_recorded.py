@@ -66,17 +66,9 @@ def tokenizer(text: str, run: dict) -> Tokenizer:
 
 
 def expected_answer(text: str, run: dict) -> str:
-    """The text, with eleven digits that fail the check digit masked for good unless the
-    detector found them as a phone number, which made them a token first (docs/threat-model.md,
-    section 10)."""
-    found = [(f["beginOffset"], f["endOffset"]) for f in run["detected"]]
-    out, pos = "", 0
-    for start, end, name in Identifiers.load().replaced(text):
-        if any(start < e and b < end for b, e in found):
-            continue
-        out += text[pos:start] + f"{{{name}}}"
-        pos = end
-    return out + text[pos:]
+    """The text itself: every value hidden from the model is a token, also eleven digits that
+    fail the check digit and that the detector did not find (ADR 0017)."""
+    return text
 
 
 def test_the_record_holds_runs_with_findings():

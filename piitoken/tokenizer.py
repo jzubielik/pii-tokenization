@@ -220,6 +220,11 @@ class Tokenizer:
         found, become tokens, so the answer can carry the values back. The places come from the
         findings' offsets (places); findings that cannot be placed stop the question."""
         call = _Call()
+        return self._tokenized(text, call), call.replacements
+
+    def _tokenized(self, text: str, call: _Call) -> str:
+        """Valid identifiers, then every place the detector found, then every run that fails a
+        check digit, become tokens (ADR 0017)."""
         substitute = self._substitute(call)
         source = self.identifiers.replace(text, substitute, mask_invalid=False)
         spans = self._places(source)
@@ -231,7 +236,7 @@ class Tokenizer:
             text += set_apart(text[-1:], substitute(kind, source[start:end]), right)
             done = end
         text += source[done:]
-        return self.identifiers.replace(text, substitute), call.replacements
+        return self.identifiers.replace(text, substitute)
 
     def detokenize_arguments(
         self, arguments: Any, fields: set[str]
@@ -374,7 +379,7 @@ class Tokenizer:
 
     def _number(self, number: int | float, rule: str, call: _Call) -> Any:
         """A number is its digits: below a tokenized field a token of them, elsewhere what the
-        identifier patterns make of a whole number, a token or the marker of a failed check
+        identifier patterns make of a whole number, a token of its kind or of a failed check
         digit (12345678903.0 is the whole number 12345678903). Other numbers, and every number
         with a fraction, pass as numbers. The detector is not asked about a number in free
         text: it judges text by its context, and a number has none."""
@@ -392,16 +397,9 @@ class Tokenizer:
         return json.dumps(self._data(data, rule, call), ensure_ascii=False)
 
     def _free(self, text: str, call: _Call) -> str:
-        # Valid identifiers become tokens before the detector sees the text; each place it finds
-        # becomes the marker of its kind ({PHONE}), not a token: free text of a tool carries no
-        # value the agent passes back. The second pass masks any identifier-shaped run left.
-        substitute = self._substitute(call)
-        text = self.identifiers.replace(text, substitute, mask_invalid=False)
-        masked, done = "", 0
-        for start, end, kind in self._places(text):
-            masked += text[done:start] + f"{{{kind}}}"
-            done = end
-        return self.identifiers.replace(masked + text[done:], substitute)
+        # Free text of a tool is tokenized as a question is: a value hidden from the model is
+        # restored in the answer, and argumentKinds keeps its token out of every tool argument.
+        return self._tokenized(text, call)
 
     def _places(self, text: str) -> list[tuple[int, int, str]]:
         if not text.strip():

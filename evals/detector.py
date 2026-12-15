@@ -47,7 +47,7 @@ def replaced_places(
     identifiers: Identifiers | None = None,
 ) -> list[tuple[int, int, str]] | None:
     """The places the tokenizer replaces for these findings and, with identifiers, the runs its
-    patterns replace with a token or a marker; None when it cannot place the findings (reported
+    patterns replace with a token; None when it cannot place the findings (reported
     by placement_problems)."""
     try:
         placed = places(sample["text"], findings, kinds, prefixes)

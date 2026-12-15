@@ -1,8 +1,8 @@
 """Writes Python's matches of the identifier patterns for every regex sample.
 
 The patterns are the tokenizer's, with digit-run boundaries and without the check digit:
-every run of exactly 11 digits, which the tokenizer turns into a token or the {INVALID_KIND} marker
-and the CloudWatch rules must mask (make verify-regex-engines).
+every run of exactly 11 digits, which the tokenizer turns into a token, NATIONAL_ID_ or
+INVALID_NATIONAL_ID_, and the CloudWatch rules must mask (make verify-regex-engines).
 """
 
 import json

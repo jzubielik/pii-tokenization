@@ -129,7 +129,7 @@ def test_response_tokenizes_claim(handler, guardrail):
     assert out["deductible"] == 500
     assert out["claimId"] == "CLM-1001"
     assert "NATIONAL_ID_" in out["description"]
-    assert "{PHONE}" in out["description"]
+    assert "PHONE_" in out["description"]
     assert not [v for v in PLAIN if v in json.dumps(out)]
     [seen] = guardrail.seen
     assert "12345678903" not in seen and "NATIONAL_ID_" in seen
@@ -215,11 +215,12 @@ def test_logs_contain_no_plain_values(handler, vault, caplog):
     assert len(caplog.records) == 2
     assert not [v for v in PLAIN if v in caplog.text]
     logged = json.loads(caplog.records[0].getMessage())
-    assert len(logged.pop("tokens")) == 3
+    # Name, address, national ID, and the phone the detector found in the description.
+    assert len(logged.pop("tokens")) == 4
     assert logged == {
         "requestId": "req-1",
         "direction": "tool-response",
-        "replacements": 3,
+        "replacements": 4,
         "tool": "Claims___get_claim",
         "records": {"claimId": ["CLM-1001"]},
     }
@@ -404,12 +405,17 @@ def test_notification_response_logs_status_and_keys_only(handler, caplog):
     assert logged["keys"] == ["headers", "statusCode"]
 
 
-def test_free_text_keeps_guardrail_markers_and_masks_what_it_leaves(vault, guardrail):
+def test_free_text_gets_tokens_for_the_detectors_places_and_the_runs_it_leaves(vault, guardrail):
+    """Every value hidden from the model in free text is restored in the answer: the places the
+    detector found become tokens of their kind (ADR 0017), like those of a question."""
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     text = "Phone 12025550143, typo ID 12345678901, ID 12345678903."
     out, _ = tokenizer.tokenize({"description": text})
-    expected = "Phone {PHONE}, typo ID {INVALID_NATIONAL_ID}, ID NATIONAL_ID_"
-    assert out["description"].startswith(expected)
+    phone = vault.tokenize("PHONE", "12025550143")
+    typo = vault.tokenize("INVALID_NATIONAL_ID", "12345678901")
+    national = vault.tokenize("NATIONAL_ID", "12345678903")
+    assert out["description"] == f"Phone {phone}, typo ID {typo}, ID {national}."
+    assert vault.detokenize(out["description"]) == text
     [seen] = guardrail.seen
     assert "12345678903" not in seen
 
@@ -419,7 +425,7 @@ def test_free_text_holding_json_is_masked_inside(vault, guardrail):
     inner = {"note": "Call 12025550143", "claimantName": "Jane Doe"}
     out, _ = tokenizer.tokenize({"description": json.dumps(inner)})
     parsed = json.loads(out["description"])
-    assert parsed["note"] == "Call {PHONE}"
+    assert parsed["note"] == f"Call {vault.tokenize('PHONE', '12025550143')}"
     assert parsed["claimantName"].startswith("NAME_")
 
 
@@ -427,24 +433,26 @@ def test_object_under_a_free_text_field_is_masked_inside(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     nested = {"note": "Call 12025550143", "lines": ["Call 12025550143"], "claimantName": "Jane Doe"}
     out, _ = tokenizer.tokenize({"description": nested})
-    assert out["description"]["note"] == "Call {PHONE}"
-    assert out["description"]["lines"] == ["Call {PHONE}"]
+    phone = vault.tokenize("PHONE", "12025550143")
+    assert out["description"]["note"] == f"Call {phone}"
+    assert out["description"]["lines"] == [f"Call {phone}"]
     assert out["description"]["claimantName"].startswith("NAME_")
 
 
 def test_text_outside_free_text_fields_is_not_sent_to_the_guardrail(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     out, _ = tokenizer.tokenize({"status": "Call 12025550143"})
-    assert out["status"] == "Call {INVALID_NATIONAL_ID}"
+    assert out["status"] == f"Call {vault.tokenize('INVALID_NATIONAL_ID', '12025550143')}"
     assert guardrail.seen == []
 
 
-def test_overlapping_findings_in_free_text_are_one_marker(vault):
+def test_overlapping_findings_in_free_text_are_one_token_of_the_longest_kind(vault):
     text = "Write to Jane Doe Street 12, Springfield"
     response = evaluated(text, ("NAME", "Jane Doe"), ("ADDRESS", "Doe Street 12, Springfield"))
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail_checks(FakeBedrock(response), TYPES))
     out, _ = tokenizer.tokenize({"description": text})
-    assert out == {"description": "Write to {ADDRESS}"}
+    token = vault.tokenize("ADDRESS", "Jane Doe Street 12, Springfield")
+    assert out == {"description": f"Write to {token}"}
 
 
 def result_response(result: dict) -> dict:
@@ -616,7 +624,8 @@ def test_a_whole_number_written_as_a_float_is_its_digits(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     out, _ = tokenizer.tokenize({"policies": [12345678903.0, 1.2345678903e10, 12345678904.0]})
     token = vault.tokenize("NATIONAL_ID", "12345678903")
-    assert out == {"policies": [token, token, "{INVALID_NATIONAL_ID}"]}
+    invalid = vault.tokenize("INVALID_NATIONAL_ID", "12345678904")
+    assert out == {"policies": [token, token, invalid]}
 
 
 def test_a_number_with_a_fraction_is_no_identifier(vault, guardrail):
@@ -625,10 +634,13 @@ def test_a_number_with_a_fraction_is_no_identifier(vault, guardrail):
     assert tokenizer.tokenize(document) == (document, 0)
 
 
-def test_a_number_that_fails_the_check_digit_gets_the_marker_like_its_digits(vault, guardrail):
+def test_a_number_that_fails_the_check_digit_gets_a_token_like_its_digits(vault, guardrail):
     tokenizer = Tokenizer(Identifiers.load(), vault, guardrail)
     out, _ = tokenizer.tokenize({"deductible": 12345678904, "description": 12025550143})
-    assert out == {"deductible": "{INVALID_NATIONAL_ID}", "description": "{INVALID_NATIONAL_ID}"}
+    assert out == {
+        "deductible": vault.tokenize("INVALID_NATIONAL_ID", "12345678904"),
+        "description": vault.tokenize("INVALID_NATIONAL_ID", "12025550143"),
+    }
 
 
 @pytest.mark.parametrize(
@@ -753,6 +765,19 @@ def test_a_refused_call_restores_nothing_and_logs_no_token(handler, vault, caplo
     with caplog.at_level(logging.INFO):
         handler(request_event(call_body(8, "Claims___get_claim", {"claimId": name})), CONTEXT)
     assert "tokens" not in json.loads(caplog.records[0].getMessage())
+
+
+def test_a_token_of_a_run_that_fails_the_check_digit_is_never_a_national_id_argument(
+    handler, vault
+):
+    """Free text and failed check digits now give tokens (ADR 0017); none of them reaches a
+    tool: the national ID argument accepts the kind NATIONAL_ID only."""
+    for kind, value in (("INVALID_NATIONAL_ID", "12345678901"), ("PHONE", "12025550143")):
+        token = vault.tokenize(kind, value)
+        assert refused(handler, "Policies___find_by_national_id", {"nationalId": token}) == {
+            "error": "invalid_arguments",
+            "token_not_accepted": [{"field": "nationalId", "accepts": ["NATIONAL_ID"]}],
+        }
 
 
 def test_a_token_is_restored_only_in_an_argument_that_accepts_its_kind(handler, vault):

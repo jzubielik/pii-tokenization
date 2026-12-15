@@ -101,9 +101,10 @@ def normalize(kind: str, value: str) -> str:
     """The form under which spellings of one value find one token. Only changes that cannot make
     two different values equal: Unicode composition, white space, letter case (lower(), not
     casefold(), which would equate Strauß and Strauss) and, in a phone number, separators. No
-    removal of diacritics, no country code, no expansion of abbreviations."""
+    removal of diacritics, no country code, no expansion of abbreviations. A run that failed a
+    check digit (INVALID_KIND) is digits in any grouping, as a phone number is."""
     text = " ".join(unicodedata.normalize("NFC", value).split()).lower()
-    if kind == "PHONE":
+    if kind == "PHONE" or kind.startswith("INVALID_"):
         text = PHONE_SEPARATORS.sub("", text)
     return text
 

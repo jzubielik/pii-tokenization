@@ -125,8 +125,8 @@ sequenceDiagram
     Note over G: exchanged token check, restorer,<br/>Cedar rule
     G->>T: get_claim
     T-->>G: name, address, description with ID and phone (plain)
-    Note over G: tokenizer: fields tokenized,<br/>free text masked
-    G-->>A: NAME_…, ADDRESS_…, NATIONAL_ID_…, {PHONE}
+    Note over G: tokenizer: fields and<br/>free text tokenized
+    G-->>A: NAME_…, ADDRESS_…, NATIONAL_ID_…, PHONE_…
     A->>M: tool result (tokens)
     M-->>A: call find_by_national_id
     A->>G: {"nationalId": "NATIONAL_ID_…"} (token)
@@ -176,7 +176,7 @@ flowchart TD
     q2 -- yes --> tok
     q2 -- "no usable answer<br/>from the detector" --> refuse[Question refused<br/>HTTP 503]
     q2 -- no --> q3{11 digits that fail<br/>the check digit?}
-    q3 -- yes --> inv["Marker {INVALID_NATIONAL_ID}"]
+    q3 -- yes --> inv[Token INVALID_NATIONAL_ID_…]
     q3 -- no --> pass[Passed as it is]
 
     where -- "tool result" --> f{Field of the result}
@@ -187,7 +187,7 @@ flowchart TD
     f -- "free-text field" --> g1{Valid national ID?}
     g1 -- yes --> tok
     g1 -- no --> g2{Found by<br/>the detector?}
-    g2 -- yes --> mark["Marker, e.g. {PHONE}"]
+    g2 -- yes --> tok
     g2 -- no --> q3
     f -- "field on no list, value under no field,<br/>or text that is not a JSON object or list" --> stop[Whole result withheld]
 ```
@@ -195,8 +195,7 @@ flowchart TD
 | Term | Meaning |
 | --- | --- |
 | Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind gives the same token within an environment, also in another letter case, spacing or, for a phone number, with other separators, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). A token expires with its vault entry and is replaced by a new one before Memory could outlive it ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). |
-| Marker | A fixed string in braces, such as `{PHONE}`. It states only the kind of the value that was removed, has no entry in the vault and cannot be restored. |
-| `{INVALID_NATIONAL_ID}` | The marker for a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on; it is not a valid national ID, so it does not become a token. |
+| `INVALID_NATIONAL_ID_…` | The token of a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on in plain form; it is not a valid national ID, so no tool argument accepts it. The answer restores it like any token ([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)). |
 | Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
 
 Values detected in the user's question become tokens because the answer has to return them
@@ -204,7 +203,9 @@ to the user. The places of those values come from the positions the detector rep
 a search for the detected text, so the same letters elsewhere in the question are left as they
 are; findings that share characters become one token
 ([ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). Values
-the detector finds in the free text of a tool result become markers and cannot be restored.
+the detector finds in the free text of a tool result become tokens in the same way, so a contact
+number in a claim description reaches the adjuster
+([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)).
 
 Tool arguments follow the opposite direction: a token is restored to its value only in an
 argument configured to accept its kind, an argument outside the tool's input schema refuses
@@ -219,7 +220,7 @@ flowchart LR
     subgraph l1 [Layer 1: interceptor]
         direction TB
         a1[Before the agent<br/>receives anything]
-        a2[Value becomes a token<br/>or a marker]
+        a2[Value becomes a token]
     end
     subgraph l2 [Layer 2: CloudWatch Logs data protection]
         direction TB
@@ -233,7 +234,7 @@ flowchart LR
 | --- | --- | --- |
 | Where | On the path of the data, before the agent and the model | In a log group, when an entry ingested after the policy was set is read |
 | Detection | Identifier pattern with a check digit, field lists, the detector | Four custom rules for a run of 11 digits and four managed identifiers (name, address, e-mail address, phone number) |
-| Effect | The value is replaced by a token or a marker | A reader without `logs:Unmask` sees asterisks; the stored entry is unchanged |
+| Effect | The value is replaced by a token | A reader without `logs:Unmask` sees asterisks; the stored entry is unchanged |
 | Applies | To every question and every tool result | Only to a value that reached a log in plain form |
 
 The second layer does not tokenize: CloudWatch Logs has no access to the HMAC key or to the

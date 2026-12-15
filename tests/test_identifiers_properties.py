@@ -10,7 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from piitoken.identifiers import SEPARATORS, Identifiers
-from piitoken.vault import TOKEN, MemoryStore, Vault, local_mac
+from piitoken.vault import TOKEN, MemoryStore, Vault, local_mac, set_apart
 
 IDS = Identifiers.load()
 [NATIONAL_ID] = [e for e in IDS.patterns if e.name == "NATIONAL_ID"]
@@ -67,10 +67,17 @@ def test_a_valid_id_written_in_groups_is_one_value(written, before, after):
 
 @EXAMPLES
 @given(invalid_ids, words, words)
-def test_eleven_digits_with_a_wrong_check_digit_are_no_id_and_are_masked(number, before, after):
+def test_eleven_digits_with_a_wrong_check_digit_are_no_id_and_are_restored_from_their_token(
+    number, before, after
+):
     text = before + number + after
     assert IDS.find(text) == []
-    assert IDS.replace(text, tokens().tokenize) == f"{before}{{INVALID_NATIONAL_ID}}{after}"
+    vault = tokens()
+    replaced = IDS.replace(text, vault.tokenize)
+    token = vault.tokenize("INVALID_NATIONAL_ID", number)
+    assert replaced == before + set_apart(before[-1:], token, after[:1]) + after
+    # A token is set apart from a letter by a space, which stays when it is restored.
+    assert vault.detokenize(replaced) == before + set_apart(before[-1:], number, after[:1]) + after
 
 
 @EXAMPLES

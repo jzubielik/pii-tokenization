@@ -3,12 +3,13 @@ sends, before the gateways exist; run by make smoke-interceptor. Each event goes
 the gateway calls with it (lambdas/interceptor.py, served_by):
 
 1. a tools/call response of Claims___get_claim with the plain claim, to the tokenizer: it must
-   return it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the detector;
+   return it with tokens (NAME_, ADDRESS_, NATIONAL_ID_, and PHONE_ for the phone the detector
+   found in the description);
 2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1,
    to the restorer: it must restore 12345678903 from the vault;
 3. a tools/call response whose free-text field has two IDs with a wrong check digit separated
    by a comma only (the detector let the second one through), to the tokenizer: both must come
-   back as {INVALID_NATIONAL_ID} and no run of 11 digits may be left.
+   back as INVALID_NATIONAL_ID_ tokens and no run of 11 digits may be left.
 
 Exercises, each with the function's own role, the HMAC key in KMS, the index entries of the
 vault and InvokeGuardrailChecks (tokenizer) and the token entries of the vault (restorer).
@@ -41,15 +42,16 @@ PLAIN = ["Jane Doe", "12 Example Street", "12345678903", "12025550143"]
 NATIONAL_ID = "12345678903"
 # Same digits as NATIONAL_ID with other check digits: not valid national IDs.
 INVALID_PAIR = "12345678901,12345678902"
-INVALID_MARKER = "{INVALID_NATIONAL_ID}"
+INVALID = "INVALID_NATIONAL_ID_"
 ELEVEN_DIGITS = re.compile(r"\d{11}")
 
 
 def check_invalid_pair(mcp: dict[str, Any]) -> list[str]:
     text = mcp["transformedGatewayResponse"]["body"]["result"]["content"][0]["text"]
     problems = []
-    if text.count(INVALID_MARKER) != 2:
-        problems.append(f"{text.count(INVALID_MARKER)} {INVALID_MARKER} markers, expected 2")
+    found = [t for t in TOKEN.findall(text) if t.startswith(INVALID)]
+    if len(found) != 2:
+        problems.append(f"{len(found)} {INVALID} tokens, expected 2")
     if ELEVEN_DIGITS.search(text):
         problems.append("a run of 11 digits is left")
     print(f"invalid pair: {text!r}")
@@ -111,7 +113,7 @@ def check_response(mcp: dict[str, Any]) -> tuple[dict[str, Any], str]:
         raise SystemExit(
             f"response: plain values left {leaked}, NATIONAL_ID_ token {bool(national)}"
         )
-    print(f"response: {len(tokens)} tokens; phone masked: {'{PHONE}' in claim['description']}")
+    print(f"response: {len(tokens)} tokens; phone tokenized: {'PHONE_' in claim['description']}")
     print(f"  {json.dumps(claim, ensure_ascii=False)}")
     return claim, national[0]
 

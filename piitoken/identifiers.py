@@ -145,11 +145,13 @@ class Identifiers:
         return self.fields.get(name)
 
     def kinds(self) -> set[str]:
-        """Every kind a token can have: of the named fields, the patterns and the guardrail."""
+        """Every kind a token can have: of the named fields, the patterns, the runs that fail a
+        pattern's validator (INVALID_KIND) and the guardrail."""
         return (
             set(self.fields.values())
             | set(self.guardrail_types)
             | {pattern.name for pattern in self.patterns}
+            | {f"INVALID_{pattern.name}" for pattern in self.patterns if pattern.checked}
         )
 
     def classify(self, name: str) -> str | None:
@@ -202,7 +204,7 @@ class Identifiers:
 
     def replaced(self, text: str) -> list[tuple[int, int, str]]:
         """The runs replace() replaces, by position, each with the kind of its token or the
-        name of its marker."""
+        kind of a run that fails its validator (INVALID_KIND)."""
         out, pos = [], 0
         for start, end, pattern, _, valid in self._runs(text):
             if start >= pos:
@@ -214,20 +216,17 @@ class Identifiers:
         self, text: str, substitute: Callable[[str, str], str], *, mask_invalid: bool = True
     ) -> str:
         """Valid identifiers become substitute(kind, value); a run that matches a pattern but
-        fails its validator becomes the {INVALID_KIND} marker, so it reaches no one in clear
-        (mask_invalid=False leaves it, for a caller that masks it later). An identifier
-        written with separators is replaced as a whole."""
+        fails its validator becomes substitute(INVALID_KIND, the run as written), a token that
+        no tool argument accepts and the answer restores as it was written (mask_invalid=False
+        leaves it, for a caller that replaces it later); overlapping readings are one such run.
+        An identifier written with separators is replaced as a whole."""
         out, pos = [], 0
         for start, end, pattern, value, valid in self._runs(text):
-            if start < pos:
+            if start < pos or not (valid or mask_invalid):
                 continue
-            if valid:
-                new = set_apart(text[start - 1 : start], substitute(pattern.name, value),
-                                text[end : end + 1])  # fmt: skip
-            elif mask_invalid:
-                new = f"{{INVALID_{pattern.name}}}"
-            else:
-                continue
+            kind, value = (pattern.name, value) if valid else (f"INVALID_{pattern.name}",
+                                                               text[start:end])  # fmt: skip
+            new = set_apart(text[start - 1 : start], substitute(kind, value), text[end : end + 1])
             out += [text[pos:start], new]
             pos = end
         return "".join(out) + text[pos:]

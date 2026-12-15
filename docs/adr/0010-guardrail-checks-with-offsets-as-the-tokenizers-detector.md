@@ -2,7 +2,8 @@
 
 **Status:** accepted, 2026-12-11. Supersedes ADR 0003; amends ADR 0005 and ADR 0007. Amended by
 ADR 0012, 2026-12-12: decision 7 is replaced, the agent's model calls carry no guardrail and the
-guardrail resource is removed.
+guardrail resource is removed. Amended by ADR 0017, 2026-12-15: decision 6 is replaced, free
+text of a tool result receives tokens.
 
 ## Context
 

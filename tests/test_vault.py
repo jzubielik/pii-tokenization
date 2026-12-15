@@ -47,6 +47,8 @@ def test_same_value_same_token(vault):
         ("EMAIL", "Jane.Doe@Example.com", "jane.doe@example.com"),
         ("PHONE", "+1 202-555-0143", "+12025550143"),
         ("PHONE", "(202) 555.0143", "202/555 0143"),
+        ("INVALID_NATIONAL_ID", "123 456 789 01", "12345678901"),
+        ("INVALID_NATIONAL_ID", "123-456-789-01", "123.456.789.01"),
     ],
 )
 def test_spellings_of_one_value_share_a_token(vault, kind, first, second):

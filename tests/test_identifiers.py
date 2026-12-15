@@ -36,19 +36,20 @@ def test_about_ten_percent_of_random_numbers_pass(ids):
     assert 0.09 < hits / n < 0.11
 
 
-def test_replace_tokenizes_valid_ids_and_masks_the_rest(ids):
-    """A run that fails the check digit (a typo, or a phone number) gets the {INVALID_KIND}
-    marker and no token: nothing to restore, and the model never sees it."""
+def test_replace_tokenizes_a_run_that_fails_the_check_digit_under_a_kind_of_its_own(ids):
+    """A run that fails the check digit (a typo, or a phone number) becomes a token of the kind
+    INVALID_KIND: the model never sees it, no tool argument accepts it, and the answer restores
+    it."""
     text = "ID 12345678903, phone 12025550143."
-    expected = "ID <NATIONAL_ID>, phone {INVALID_NATIONAL_ID}."
+    expected = "ID <NATIONAL_ID>, phone <INVALID_NATIONAL_ID>."
     assert ids.replace(text, lambda kind, _: f"<{kind}>") == expected
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("IDs 12345678903,12345678901 match.", "IDs <NATIONAL_ID>,{INVALID_NATIONAL_ID} match."),
-        ('{"nationalId": "12345678901"}', '{"nationalId": "{INVALID_NATIONAL_ID}"}'),
+        ("IDs 12345678903,12345678901 match.", "IDs <NATIONAL_ID>,<INVALID_NATIONAL_ID> match."),
+        ('{"nationalId": "12345678901"}', '{"nationalId": "<INVALID_NATIONAL_ID>"}'),
         ('{"event_timestamp":1796548976773}', '{"event_timestamp":1796548976773}'),
         ("Account 61109010140000071219812874", "Account 61109010140000071219812874"),
         ("Reference 123456789031 only.", "Reference 123456789031 only."),
@@ -75,14 +76,14 @@ def test_an_identifier_with_separators_next_to_another_number_is_found(ids, text
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("ref 123 456 789 01.", "ref {INVALID_NATIONAL_ID}."),
-        ("ID 123-456-789-04", "ID {INVALID_NATIONAL_ID}"),
+        ("ref 123 456 789 01.", "ref <INVALID_NATIONAL_ID:123 456 789 01>."),
+        ("ID 123-456-789-04", "ID <INVALID_NATIONAL_ID:123-456-789-04>"),
     ],
 )
-def test_eleven_digits_with_separators_that_fail_the_check_digit_get_the_marker(
+def test_eleven_digits_with_separators_that_fail_the_check_digit_get_a_token_as_written(
     ids, text, expected
 ):
-    assert ids.replace(text, lambda kind, _: "<ID>") == expected
+    assert ids.replace(text, lambda kind, value: f"<{kind}:{value}>") == expected
     assert ids.replace(text, lambda kind, _: "<ID>", mask_invalid=False) == text
 
 
@@ -106,9 +107,10 @@ def test_a_valid_identifier_is_found_between_groups_joined_by_another_separator(
 
 def test_two_readings_of_one_chain_leave_no_part_of_it_in_clear(ids):
     """07 123 456 789 and 123 456 789 03 both pass the check digit: neither is taken for the
-    identifier, and the whole stretch gets the marker."""
+    identifier, and the whole stretch, as written, becomes one token that is no identifier."""
     text = "policy 07 123 456 789 03 holds"
-    assert ids.replace(text, lambda kind, _: "<ID>") == "policy {INVALID_NATIONAL_ID} holds"
+    replaced = ids.replace(text, lambda kind, value: f"<{kind}:{value}>")
+    assert replaced == "policy <INVALID_NATIONAL_ID:07 123 456 789 03> holds"
     assert ids.find(text) == []
 
 
@@ -160,6 +162,12 @@ def test_the_stretches_of_a_chain_grow_with_its_length_not_with_its_square():
     assert max(len(digits) for _, _, digits, _ in stretches) == MAX_DIGITS
 
 
+def test_a_failed_check_digit_is_a_kind_of_token_so_its_digits_are_kept_out_of_the_search(ids):
+    assert "INVALID_NATIONAL_ID" in ids.kinds()
+    token = "INVALID_NATIONAL_ID_12345678-90123456-78901234"
+    assert ids.replace(f"see {token}", lambda kind, _: f"<{kind}>") == f"see {token}"
+
+
 def test_the_reading_with_separators_applies_only_to_patterns_with_a_validator():
     config = json.loads(DEFAULT_CONFIG.read_text())
     config["patterns"].append({"name": "PIN", "regex": "[0-9]{4}"})
@@ -177,13 +185,14 @@ def test_the_reading_with_separators_applies_only_to_patterns_with_a_validator()
     ],
 )
 def test_overlapping_readings_of_any_kind_leave_no_identifier_behind(ids, text):
-    replaced = ids.replace(text, lambda kind, _: "<ID>")
+    replaced = ids.replace(text, lambda kind, _: f"<{kind}>")
     assert ids.find(replaced) == []
-    assert "<ID>" not in replaced or ids.find(text) != []
+    assert "<NATIONAL_ID>" not in replaced or ids.find(text) != []
 
 
-def test_overlapping_readings_become_one_marker(ids):
-    assert ids.replace("6.4356578507 0", lambda kind, _: "<ID>") == "{INVALID_NATIONAL_ID}"
+def test_overlapping_readings_become_one_token_of_the_text_as_written(ids):
+    replaced = ids.replace("6.4356578507 0", lambda kind, value: f"<{kind}:{value}>")
+    assert replaced == "<INVALID_NATIONAL_ID:6.4356578507 0>"
     assert ids.find("6.4356578507 0") == []
 
 
@@ -192,7 +201,7 @@ def test_a_chain_in_which_every_stretch_is_valid_is_handled_in_linear_time(ids):
 
     text = " ".join(["0"] * 20_000)  # 00000000000 passes the check digit
     started = time.perf_counter()
-    assert ids.replace(text, lambda kind, _: "<ID>") == "{INVALID_NATIONAL_ID}"
+    assert ids.replace(text, lambda kind, _: f"<{kind}>") == "<INVALID_NATIONAL_ID>"
     assert time.perf_counter() - started < 2
 
 
