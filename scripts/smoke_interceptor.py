@@ -3,11 +3,11 @@ sends, before the gateways exist; run by make smoke-interceptor. Each event goes
 the gateway calls with it (lambdas/interceptor.py, served_by):
 
 1. a tools/call response of Claims___get_claim with the plain claim, to the tokenizer: it must
-   return it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the guardrail;
+   return it with tokens (NAME_, ADDRESS_, NATIONAL_ID_) and the phone masked by the detector;
 2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1,
    to the restorer: it must restore 12345678903 from the vault;
 3. a tools/call response whose free-text field has two IDs with a wrong check digit separated
-   by a comma only (the guardrail let the second one through), to the tokenizer: both must come
+   by a comma only (the detector let the second one through), to the tokenizer: both must come
    back as {INVALID_NATIONAL_ID} and no run of 11 digits may be left.
 
 Exercises, each with the function's own role, the HMAC key in KMS, the index entries of the

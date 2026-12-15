@@ -53,14 +53,15 @@ class UsersStack(Stack):
             deletion_protection=not n.ephemeral,
             removal_policy=retention(n),
         )
-        # Test users of a test environment (runbook, limitations): production users sign in
-        # through the organisation's identity provider, which enforces MFA and sign-in risk.
+        # Test users of a test environment (docs/threat-model.md, section 10): production users
+        # sign in through the organisation's identity provider, which enforces MFA and sign-in
+        # risk.
         acknowledge(self.pool, "AwsSolutions-COG2",
                     "Deliberately off for the test users: a second factor at every login slows "
-                    "the checks; listed in the runbook's limitations.")  # fmt: skip
+                    "the checks; listed in the threat model's limitations.")  # fmt: skip
         acknowledge(self.pool, "AwsSolutions-COG8",
                     "Threat protection needs the Plus plan, which has no free tier; the test "
-                    "users do not need it. Listed in the runbook's limitations.")  # fmt: skip
+                    "users do not need it. Listed in the threat model's limitations.")  # fmt: skip
         self.pool.add_domain(
             "LoginDomain",
             cognito_domain=cognito.CognitoDomainOptions(domain_prefix=n.domain_prefix),

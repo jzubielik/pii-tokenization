@@ -253,7 +253,7 @@ login:
 	$(call ops,login,,$(TOKENS))
 
 # The deployed interceptor functions called directly, a tool response to the tokenizer and a
-# tool request to the restorer (scripts/smoke_interceptor.py): key, vault and guardrail before
+# tool request to the restorer (scripts/smoke_interceptor.py): key, vault and detector before
 # the gateways exist.
 smoke-interceptor:
 	$(call ops,smoke-interceptor)

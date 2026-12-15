@@ -415,7 +415,7 @@ class VaultStack(Stack):
              "queue applies only to asynchronous invocations, and errors return to the caller."},
             {"id": "CKV_AWS_117", "comment": "The function reaches only AWS APIs over IAM-signed "
              "HTTPS; a VPC without NAT and its interface endpoints are not part of this "
-             "project (runbook, limitations)."},
+             "project (docs/threat-model.md, section 10)."},
         ]})  # fmt: skip
         acknowledge(function, "AwsSolutions-L1",
                     "Python 3.14 is the newest version AgentCore Runtime offers, and the agent's "

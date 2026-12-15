@@ -108,7 +108,7 @@ class MaskingStack(Stack):
         release stage the key administrator deploys KeysStack and is the principal whose key
         changes the rule reports, so a rule there could be changed or removed by the principal
         it watches. In the test release stage the execution role manages both, as it manages
-        the keys themselves (runbook, limitations)."""
+        the keys themselves (docs/threat-model.md, section 10)."""
         topic = sns.Topic(
             self,
             "Alerts",

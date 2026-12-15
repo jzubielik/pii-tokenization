@@ -36,7 +36,7 @@ class Outcome:
 
 
 # Tokens restored in one answer above which the answer is reported. Chosen for the demo's
-# tools and not measured on traffic (runbook, section 16).
+# tools and not measured on traffic (docs/threat-model.md, section 10).
 RESTORES_IN_ONE_ANSWER = 20
 
 OUTCOMES = (

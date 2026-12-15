@@ -162,7 +162,7 @@ def mcp_event(method: str, response: dict | None) -> dict:
 
 
 def untouchable() -> Tokenizer:
-    """A tokenizer whose key, vault and guardrail all fail when used."""
+    """A tokenizer whose key, vault and detector all fail when used."""
 
     def fail(*_):
         raise AssertionError("used")

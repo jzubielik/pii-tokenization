@@ -67,8 +67,8 @@ def tokenizer(text: str, run: dict) -> Tokenizer:
 
 def expected_answer(text: str, run: dict) -> str:
     """The text, with eleven digits that fail the check digit masked for good unless the
-    detector found them as a phone number, which made them a token first (runbook, section
-    16)."""
+    detector found them as a phone number, which made them a token first (docs/threat-model.md,
+    section 10)."""
     found = [(f["beginOffset"], f["endOffset"]) for f in run["detected"]]
     out, pos = "", 0
     for start, end, name in Identifiers.load().replaced(text):
