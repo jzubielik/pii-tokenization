@@ -5,15 +5,6 @@
   "time": "2026-12-14T11:54:33+00:00",
   "dataset": "ba25d37ded07e22e81251546e9bffb813b960206a8c1a5dd5a2b4bd7af12b4b9",
   "toolData": "f0b5bb3d609af5ebe531a3d3cc169d66a292e27ede05d354202bc070561072e3",
-  "inspectLogs": [
-    "2026-12-14T11-31-10-00-00_agent-protected_gFmxngS4deYyetX3XhXYPe.eval",
-    "2026-12-14T11-46-23-00-00_agent-plain_6NRKNiJRUtdeDPDwoKQDec.eval",
-    "2026-12-14T11-47-45-00-00_agent-without-detector_DWSDbVrD7vL7zznR2SMR2n.eval",
-    "2026-12-14T11-49-48-00-00_agent-protected-repeat-1_PutuPLgWXwvtJCbgbcqoNo.eval",
-    "2026-12-14T11-52-05-00-00_agent-protected-repeat-2_TaFgN7MtbQbgDjzJRrSMGj.eval",
-    "2026-12-14T11-54-06-00-00_agent-plain-repeat-1_348B5hFw2hVVncYDxN7qN6.eval",
-    "2026-12-14T11-54-16-00-00_agent-plain-repeat-2_KTDkfuSqXk3vfmEd7hovfb.eval"
-  ],
   "variants": {
     "protected": {
       "correct": {

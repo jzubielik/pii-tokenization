@@ -1,50 +1,56 @@
 # pii-tokenization
 
-Tokenization of personal data for an AI agent on AWS. The agent answers questions about
-insurance claims by calling tools that return personal data, while the agent, the language model,
-the session memory and the logs hold tokens in place of the values.
+Tokenization of personal data for an AI agent on Amazon Bedrock AgentCore. The agent answers
+questions about insurance claims through tools that return personal data. The agent, the language
+model, the session memory, the traces and the logs receive tokens in place of personal values.
 
-> **This repository is a demonstration.** It works on synthetic data (one claim, one policy,
-> one invented person) and shows a design and the checks that test it. It has not
-> been reviewed, load-tested or operated as a production system. The limitations it is known to
-> have are listed in [section 10 of the threat model](docs/threat-model.md#10-limitations-of-the-deployment). Deploying it
-> creates billable AWS resources; the removal procedure is in
-> [section 9 of the runbook](docs/runbook.md#9-removal).
+> **Status: demonstration.** Data: synthetic (92 claims and 32 policies of fictitious persons,
+> [`lambdas/tools_data.json`](lambdas/tools_data.json)). The system has not been reviewed, load-tested or operated in production. Known limitations:
+> [threat model, section 10](docs/threat-model.md#10-limitations-of-the-deployment). A deployment
+> creates billable AWS resources; removal procedure:
+> [runbook, section 9](docs/runbook.md#9-removal).
 
 ## Contents
 
-1. [Problem](#problem)
-2. [Design](#design)
-3. [Flow of one question](#flow-of-one-question)
-4. [What happens to each kind of data](#what-happens-to-each-kind-of-data)
-5. [Two layers of protection](#two-layers-of-protection)
-6. [The model as an adversary](#the-model-as-an-adversary)
+1. [Requirements](#requirements)
+2. [Architecture](#architecture)
+3. [Request flow](#request-flow)
+4. [Classification rules](#classification-rules)
+5. [Protection layers](#protection-layers)
+6. [Untrusted model](#untrusted-model)
 7. [Keys and separation of duties](#keys-and-separation-of-duties)
 8. [Retention and erasure](#retention-and-erasure)
-9. [Repository layout](#repository-layout)
-10. [Running the demonstration](#running-the-demonstration)
+9. [Repository structure](#repository-structure)
+10. [Operation](#operation)
 11. [Verification](#verification)
-12. [Limitations](#limitations)
+12. [Risks and limitations](#risks-and-limitations)
 
-## Problem
+## Requirements
 
-An agent that reads claim files receives names, addresses, phone numbers and national
-identification numbers. Without protection these values are copied to every place the agent
-writes to: the prompt sent to the model, the session memory, the traces and the logs. Each of
-these places has its own readers, who do not need the values to do their work.
+Personal data in scope: names, postal addresses, phone numbers, e-mail addresses and national
+identification numbers (11 digits with a check digit).
 
-Replacing the values with asterisks would stop the agent from working: it could not ask a
-second tool about the person the first tool returned. A token keeps that link. A token stands for
-one value, is the same wherever that value appears, does not reveal it, and can be
-turned back into the value by the one component that is permitted to do so.
+| ID | Requirement |
+| --- | --- |
+| R1 | No personal value reaches the model prompt, the session memory, the traces or the logs. |
+| R2 | The agent passes a value returned by one tool as an argument to another tool. |
+| R3 | The answer to an authorised user contains the personal values it refers to. |
 
-## Design
+Masking satisfies R1 only. Tokenization satisfies R1–R3. A token has the following properties:
 
-Every request to the agent passes through the entry gateway, and every tool call of the agent
-through the tools gateway. The interceptor is two functions, one per direction: the tokenizer
-replaces values with tokens on the way to the agent, the restorer replaces tokens with values on
-the way to a tool or to the user. Each gateway calls the tokenizer at the point where data moves
-toward the agent and the restorer where it moves away from it (ADR 0002).
+| Property | Definition |
+| --- | --- |
+| Format | `<KIND>_xxxxxxxx-xxxxxxxx-xxxxxxxx`: the kind and 96 random bits; not derived from the value. |
+| Consistency | One value of one kind has one token within an environment, independent of letter case, runs of white space and, for phone numbers and runs that fail the check digit, separators ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). |
+| Reversibility | Only the restorer reads the value of a token from the vault. |
+| Lifetime | The token expires with its vault entry and is reissued before Memory can outlive it ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). |
+
+## Architecture
+
+Every request to the agent passes through the entry gateway; every tool call of the agent passes
+through the tools gateway. The interceptor consists of two functions: the tokenizer, invoked
+where data moves toward the agent, and the restorer, invoked where data moves away from it
+([ADR 0002](docs/adr/0002-two-interceptor-functions-behind-two-gateways.md)).
 
 ```mermaid
 flowchart LR
@@ -87,24 +93,32 @@ flowchart LR
     etok & ttok --- detector
 ```
 
-| Component | Role |
+| Component | Function | Access to the vault |
+| --- | --- | --- |
+| Entry gateway (AgentCore Gateway) | Sole entry point to the agent. Accepts the user's token only. Invokes the tokenizer on the question and the restorer on the answer; evaluates the Cedar rule of the Agent target. | — |
+| Tools gateway (AgentCore Gateway) | Sole path from the agent to the tools. Accepts only the token exchanged for the agent. Invokes the restorer on a tool call and the tokenizer on its result; evaluates the Cedar rules of the tools. | — |
+| Tokenizer ([`lambdas/interceptor.py`](lambdas/interceptor.py), `tokenizer_handler`) | Replaces personal values in questions and tool results with tokens. Refuses a question, or withholds a tool result, in which the detector finds an instruction to the agent. Sole function that uses the HMAC key; `make erase` uses it through the eraser role. | `GetItem` on index entries; `PutItem` of a new token and its index entry in one transaction |
+| Restorer ([`lambdas/interceptor.py`](lambdas/interceptor.py), `restorer_handler`) | Replaces tokens with values in tool arguments and in the answer. Replaces every link, image and HTML tag of the answer with a notice. | `BatchGetItem` on token entries |
+| Agent ([`agent/`](agent)) | Strands agent on AgentCore Runtime. The system prompt declares tool results to be data. Reachable only through the entry gateway, with a token exchanged by the entry gateway; calls tools through the tools gateway. Reads the session history from Memory and appends each new message ([ADR 0013](docs/adr/0013-conversation-history-from-memory.md)). | — |
+| Tools ([`lambdas/tools.py`](lambdas/tools.py)) | `get_claim` (a claim by its identifier) and `find_by_national_id` (the policies held by the person with a given national ID). | — |
+| Token vault | DynamoDB table of token, kind and value. Sole store of plain values, apart from its backups. | — |
+| HMAC key | KMS key that computes the MAC of kind and value; the vault index maps the MAC to the token already issued. The key material is generated in KMS and never leaves it ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). A national ID has about 10¹⁰ possible values: a holder of the key material could compute the MAC of every one of them offline and read the index as a map from value to token. With the key in KMS, every MAC is a `GenerateMac` call permitted by the key policy (tokenizer, eraser) and recorded in CloudTrail. | — |
+| Detector | Bedrock Guardrails checks, called by the tokenizer through `InvokeGuardrailChecks`. Returns names, phone numbers, e-mail addresses and postal addresses in free text with their offsets, and a score per prompt attack category. The call blocks and masks nothing; the tokenizer treats a score of 0.6 or more in any category as an attack ([ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md), decision 3). | — |
+| Data protection policy | CloudWatch Logs policy on every log group of the project; masks personal data present in a log entry in plain form. | — |
+
+Deployment terms:
+
+| Term | Definition |
 | --- | --- |
-| Entry gateway (AgentCore Gateway) | The only entry to the agent. Accepts the user's token only, calls the tokenizer with the question and the restorer with the answer, and evaluates the Cedar rule of the Agent target. |
-| Tools gateway (AgentCore Gateway) | The agent's only way to the tools. Accepts the token exchanged for the agent only, calls the restorer with a tool call and the tokenizer with its result, and evaluates the Cedar rules of the tools. |
-| Tokenizer (`lambdas/interceptor.py`, `tokenizer_handler`) | Tokenizes questions and tool results, and refuses a question or withholds a result in which the detector finds an instruction to the agent. The only function that uses the HMAC key; it reads the vault's index entries only, never a value. |
-| Restorer (`lambdas/interceptor.py`, `restorer_handler`) | Restores tokens in tool arguments and in the answer, and replaces every link, image and HTML tag of the answer with a notice. Reads the vault's token entries only; computes no MAC and calls no detector. |
-| Agent (`agent/`) | A Strands agent on AgentCore Runtime with a system prompt that treats tool results as data. Reachable only through the entry gateway, with a token the entry gateway exchanges for it; calls tools through the tools gateway. It answers with the earlier messages of the user's session, which it reads from Memory and extends with every new message ([ADR 0013](docs/adr/0013-conversation-history-from-memory.md)). |
-| Tools (`lambdas/tools.py`) | Two sample tools: a claim by its identifier, and the policies held by a person with a given national ID. |
-| Token vault | A DynamoDB table of token, kind and value: the only place that stores plain values, apart from its backups on a `prod` account. |
-| HMAC key | A KMS key that computes the MAC of the kind and the value, under which the vault finds the token already issued for that value. |
-| Detector | The checks of Bedrock Guardrails, called by the tokenizer with `InvokeGuardrailChecks` to find names, phone numbers, e-mail addresses and postal addresses in free text, with their positions, and instructions meant to override the agent's own (prompt attack check, detection only; [ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). |
-| Data protection policy | A CloudWatch Logs policy on every log group of the project that masks personal data which reached a log in plain form. |
+| Environment | The stacks of one `[env.<env>]` section of `local.toml`, deployed in one AWS account; resource names `pii-token-<env>-…`. |
+| Release stage | Setting of the account (`BOOTSTRAP_RELEASE_STAGE`, `test` or `prod`) that determines the controls applied to its environments ([runbook, section 4](docs/runbook.md#4-release-stage)). |
+| Pull request environment | An environment named `pr-<n>`, created for a pull request and removed with it. Its data is deleted together with its stacks; it has no backups. CI does not create it. |
 
-## Flow of one question
+## Request flow
 
-The user asks whether the person with a given national ID is the claimant of a claim. Plain
-values occur only on the boundary with the user and with the tools; each of those hops is
-handled by a gateway and an interceptor function, never by the agent.
+Example request: whether the person with a given national ID is the claimant of claim
+`CLM-1001`. Plain values are present only between the user and the entry gateway and between the
+tools gateway and the tools.
 
 ```mermaid
 sequenceDiagram
@@ -142,14 +156,10 @@ sequenceDiagram
     E-->>U: answer with the name (plain)
 ```
 
-The data path runs locally, without an AWS account: the real tokenizer, restorer and tools code
-with stand-ins for the two gateways, the detector, the model, the vault and the HMAC key. The token
-check, the Cedar rules and Memory are not part of this run. It prints every hop and who
-received plain values:
-
-```
-make flow
-```
+`make flow` executes this flow locally, without an AWS account. It runs the tokenizer, the
+restorer and the tools, and substitutes stand-ins for the gateways, the detector, the model, the
+vault and the HMAC key. The JWT checks, the Cedar rules and Memory are outside its scope. Output
+(excerpt):
 
 ```
 Received plain values:
@@ -161,17 +171,17 @@ Received plain values:
   tools         yes
 ```
 
-## What happens to each kind of data
+## Classification rules
 
-The interceptor decides by the place a value comes from. The lists of fields, the identifier
-pattern and the types the detector finds are in one file, `piitoken/identifiers.json`.
+The interceptor classifies a value by its origin. Configuration: [`piitoken/identifiers.json`](piitoken/identifiers.json)
+(field lists, identifier pattern, detector types).
 
 ```mermaid
 flowchart TD
     start([Value on its way to the agent]) --> where{Where is it?}
 
-    where -- "user's question" --> q1{National ID<br/>with a valid check digit?}
-    q1 -- yes --> tok[Token<br/>KIND_xxxxxxxx-xxxxxxxx]
+    where -- "user's question" --> q1{Pattern match: national ID<br/>with a valid check digit,<br/>or landline number?}
+    q1 -- yes --> tok[Token<br/>KIND_xxxxxxxx-xxxxxxxx-xxxxxxxx]
     q1 -- no --> q2{Found by<br/>the detector?}
     q2 -- yes --> tok
     q2 -- "no usable answer<br/>from the detector" --> refuse[Question refused<br/>HTTP 503]
@@ -181,10 +191,10 @@ flowchart TD
 
     where -- "tool result" --> f{Field of the result}
     f -- "field with a kind" --> tok
-    f -- "plain field" --> p1{Valid national ID<br/>inside?}
+    f -- "plain field" --> p1{Pattern match<br/>inside?}
     p1 -- yes --> tok
     p1 -- no --> q3
-    f -- "free-text field" --> g1{Valid national ID?}
+    f -- "free-text field" --> g1{Pattern match?}
     g1 -- yes --> tok
     g1 -- no --> g2{Found by<br/>the detector?}
     g2 -- yes --> tok
@@ -192,28 +202,29 @@ flowchart TD
     f -- "field on no list, value under no field,<br/>or text that is not a JSON object or list" --> stop[Whole result withheld]
 ```
 
-| Term | Meaning |
+| Term | Definition |
 | --- | --- |
-| Token | A string such as `NAME_4bf35eaa-013deb1e-9c0f6a21`: the kind and 96 random bits. It has an entry in the vault and is restored to the value in a tool argument that accepts its kind and in the answer to the user. The same value of the same kind gives the same token within an environment, also in another letter case, spacing or, for a phone number, with other separators, because the vault finds the token already issued by the MAC of the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). A token expires with its vault entry and is replaced by a new one before Memory could outlive it ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). |
-| `INVALID_NATIONAL_ID_…` | The token of a run of 11 digits that fails the check digit. It may be a national ID with a typing error, so it is not passed on in plain form; it is not a valid national ID, so no tool argument accepts it. The answer restores it like any token ([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)). |
-| Withheld result | A tool result is not passed to the agent at all when it contains a field on none of the three lists, a text or a number under no field, or text that is not a JSON object or list: such content is not known to hold no personal data. Field names below a field with a kind or a free-text field are not checked. |
+| Token | Replacement of one personal value; properties in [Requirements](#requirements). Restored in a tool argument that accepts its kind and in the answer to the user. |
+| `INVALID_NATIONAL_ID_…` | Token of a run of 11 digits that fails the check digit. Its value is the run as written. No tool argument accepts it; the restorer restores it in the answer ([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)). |
+| Withheld result | A tool result that is not passed to the agent. Conditions: a field on none of the three lists; a text or a number under no field; text that is not a JSON object or list; a record identifier that does not have the form configured in `recordIdFields`; a result that is not final (`resultType`). Field names below a field with a kind or below a free-text field are not checked. |
 
-Values detected in the user's question become tokens because the answer has to return them
-to the user. The places of those values come from the positions the detector reports, not from
-a search for the detected text, so the same letters elsewhere in the question are left as they
-are; findings that share characters become one token
-([ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)). Values
-the detector finds in the free text of a tool result become tokens in the same way, so a contact
-number in a claim description reaches the adjuster
-([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)).
+Rules applied by the interceptor:
 
-Tool arguments follow the opposite direction: a token is restored to its value only in an
-argument configured to accept its kind, an argument outside the tool's input schema refuses
-the call, and the text of a failed call (`isError` or a JSON-RPC error) is never passed to the
-agent; the agent receives a fixed error category with the tool's field names, JSON type names
-and the configured kinds of token.
+1. **Question.** Values that match a pattern of `patterns` in [`piitoken/identifiers.json`](piitoken/identifiers.json) (national ID with a valid check digit, landline number) or that the detector finds become tokens. Only
+   the spans at the offsets reported by the detector are replaced; the found text is not
+   searched for elsewhere in the question. Example: in `Rose said the price rose`, the detector
+   reports `NAME` at offsets 0–4; the word `rose` at the end is unchanged. Two reported
+   occurrences of one value receive the same token. Findings that share characters become one
+   token ([ADR 0010](docs/adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)).
+2. **Free text of a tool result.** Tokenized as a question
+   ([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)).
+3. **Tool argument.** A token is restored only in an argument configured to accept its kind
+   (`argumentKinds`). An argument outside the tool's input schema refuses the call.
+4. **Failed tool call** (`isError` or a JSON-RPC error). The text of the error is not passed to
+   the agent. The agent receives a fixed error category with the tool's field names, the JSON
+   type names and the configured token kinds.
 
-## Two layers of protection
+## Protection layers
 
 ```mermaid
 flowchart LR
@@ -232,59 +243,71 @@ flowchart LR
 
 | | Layer 1: interceptor | Layer 2: data protection policy |
 | --- | --- | --- |
-| Where | On the path of the data, before the agent and the model | In a log group, when an entry ingested after the policy was set is read |
-| Detection | Identifier pattern with a check digit, field lists, the detector | Four custom rules for a run of 11 digits and four managed identifiers (name, address, e-mail address, phone number) |
-| Effect | The value is replaced by a token | A reader without `logs:Unmask` sees asterisks; the stored entry is unchanged |
-| Applies | To every question and every tool result | Only to a value that reached a log in plain form |
+| Point of enforcement | Data path, before the agent and the model | Log group, when an entry ingested after the policy was set is read |
+| Detection | Identifier pattern with a check digit, field lists, detector | Four custom rules for a run of 11 digits; four managed identifiers (name, address, e-mail address, phone number) |
+| Effect | Value replaced by a token | Value shown as asterisks to a reader without `logs:Unmask`; the stored entry is unchanged |
+| Scope | Every question and every tool result | A value present in a log in plain form |
 
-The second layer does not tokenize: CloudWatch Logs has no access to the HMAC key or to the
-vault, and nothing in a log is restored. When the first layer has replaced every value, the
-logs contain tokens and the second layer has nothing to mask.
+Layer 2 does not tokenize: CloudWatch Logs has no access to the HMAC key or the vault, and masked
+log entries are not restorable. When layer 1 replaces every value, log entries contain tokens only
+and layer 2 masks nothing.
 
-## The model as an adversary
+## Untrusted model
 
-The agent reads text written outside the organisation, such as the description of a claim, and
-a model may follow an instruction it finds there. The [threat model](docs/threat-model.md)
-therefore treats the model as an adversary: every guarantee is enforced by code outside it.
+Tool results contain text written outside the organisation, such as claim descriptions, which may
+contain instructions to the model. The [threat model](docs/threat-model.md) classifies the model
+as an adversary; every guarantee is enforced by code outside it.
 
-| The model, steered by data, tries to | Stopped by | Kind |
+| Action of a model steered by data | Control | Type |
 | --- | --- | --- |
-| act on an instruction in a question or in a tool's free text | Prompt attack check of the detector: the question is refused (HTTP 400), the tool result withheld whole | Probabilistic |
-| send a token to an argument that does not accept its kind | `argumentKinds`: the call is refused, nothing is restored | Deterministic |
-| add an argument, such as a callback URL | The tool's input schema: the call is refused | Deterministic |
-| put values into an image or a link that a rendering client would fetch | The restorer replaces every link, image and HTML tag of the answer with a notice, and raises an alarm | Deterministic |
+| Executing an instruction contained in a question or in the free text of a tool result | Prompt attack check of the detector: question refused (HTTP 400); tool result withheld | Probabilistic |
+| Passing a token to an argument that does not accept its kind | `argumentKinds`: call refused, no value restored | Deterministic |
+| Adding an argument, such as a callback URL | Input schema of the tool: call refused | Deterministic |
+| Placing values in an image or a link fetched by a rendering client | Restorer: every link, image and HTML tag of the answer replaced with a notice; alarm raised | Deterministic |
 
-The system prompt tells the model that tool results are data and that tokens never go into a
-link; it lowers how often the model is steered, and nothing depends on it. `make injection`
-runs six scenarios with a scripted model that obeys the instruction of a planted claim and shows
-which barrier stops each; one, a token of another person restored for an adjuster, is an
-accepted residual risk.
+The system prompt declares tool results to be data and prohibits tokens in links. It reduces the
+rate at which the model follows such instructions and is not a control.
+
+Tests: [`tests/test_injection.py`](tests/test_injection.py) (part of `make check`) runs six scenarios with a scripted model
+that follows an instruction planted in a claim description, one test per scenario, and asserts
+the outcome stated in the threat model. `make injection` prints the same scenarios with the
+control that stops each, and exits with code 1 when a scenario ends otherwise. Residual risks:
+[Risks and limitations](#risks-and-limitations).
 
 ## Keys and separation of duties
 
-An environment has four customer managed KMS keys, and a fifth on an account in the `prod`
-release stage; the account has one more, shared by its environments.
+Customer managed KMS keys:
 
-| Key | Protects | Cryptographic use | Administration |
-| --- | --- | --- | --- |
-| HMAC | Computes the MAC under which the vault finds the token of a value | The tokenizer role, and the eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
-| Vault | The token table with the plain values and the index of issued tokens by MAC, and the register of erasures (index keys of erased values, without values; ADR 0015) | The tokenizer and restorer roles through DynamoDB, each for its own kind of entry (ADR 0002); the eraser role, which reads index entries and deletes (ADR 0004) and records and reads erasures in the register (ADR 0015); the CloudFormation execution role to create the table; on `prod` the two roles AWS Backup assumes and the role of the restore to a point in time (ADR 0016) | `pii-token-key-admin` |
-| Memory | The messages of each session (questions, tool calls, tool results, answers), with tokens | The Runtime role and the developer role, through AgentCore | `pii-token-key-admin`; on `test` also the account, through IAM |
-| Project | Client secret, gateways, log groups | Each role for its own resource only | The account, through IAM |
-| Invocation log | The model invocation log of the account | CloudWatch Logs, the logging role, the auditor role | The account, through IAM |
-| Backup (`prod`) | Recovery points of the token table | The AWS Backup storage service | `pii-token-backup-admin` |
+| Key | Scope | Protects | Cryptographic use | Administration |
+| --- | --- | --- | --- | --- |
+| HMAC | Environment | MAC under which the vault index maps a value to its token | Tokenizer role; eraser role for `make erase` (`kms:GenerateMac`) | `pii-token-key-admin` |
+| Vault | Environment | Token table (plain values and the index of issued tokens by MAC); register of erasures (index keys of erased values, no values; [ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)) | Tokenizer and restorer roles through DynamoDB, each for its own kind of entry ([ADR 0002](docs/adr/0002-two-interceptor-functions-behind-two-gateways.md)); eraser role: reads index entries, deletes, records and reads erasures ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md), [ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)); CloudFormation execution role: table creation; the two AWS Backup roles and the point-in-time restore role ([ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md), [ADR 0018](docs/adr/0018-backups-and-restores-in-both-release-stages.md)) | `pii-token-key-admin` |
+| Memory | Environment | Session messages (questions, tool calls, tool results, answers), with tokens | Runtime role and developer role, through AgentCore | `pii-token-key-admin`; also the account, through IAM, denied the `PROTECTED` actions on a `prod` account |
+| Project | Environment | Client secret, gateways, log groups | Each role for its own resource | Account, through IAM |
+| Backup | Environment with backups enabled | Recovery points of the token table | AWS Backup storage service | `pii-token-backup-admin` |
+| Invocation log | Account | Model invocation log of the account | CloudWatch Logs, logging role, auditor role | Account, through IAM |
 
-On an account in the `test` release stage the CloudFormation execution role also administers
-the HMAC, vault and Memory keys; on a `prod` account their policies deny administration to
-every principal but the key administrator.
+"Account, through IAM": the key policy grants the AWS account that hosts the environment
+(principal `arn:aws:iam::<account-id>:root`), so IAM policies of that account determine which of
+its principals may use or administer the key. The Memory key is delegated in this way because
+its users (Runtime role, developer role) are created in later stacks, and a key policy can name
+only existing roles.
 
-The release stage is applied in two places that act as separate controls: the key policies of
-the environment templates protect the keys even if the account's IAM is changed, and the
-account's IAM, written by `make bootstrap`, keeps the pipeline away from the `Keys` stacks even
-if a key policy is changed in code.
+The HMAC, vault and backup key policies grant the account `kms:DescribeKey` only: an IAM policy
+such as `AdministratorAccess` grants no cryptographic operation with these keys.
 
-The HMAC, vault and backup keys do not delegate to the account: a broad IAM policy such as
-`AdministratorAccess` gives no cryptographic operation with them.
+The release stage of the account (`BOOTSTRAP_RELEASE_STAGE`, [runbook, section 4](docs/runbook.md#4-release-stage)) determines key
+administration:
+
+| Release stage | Administration of the HMAC, vault and Memory keys |
+| --- | --- |
+| `test` | Key administrator and CloudFormation execution role |
+| `prod` | Key administrator only. The key policies deny to every other principal: policy changes, deletion, disabling, disabling of rotation, description changes, tagging, revocation of grants (`PROTECTED` in [`infra/stacks/keys.py`](infra/stacks/keys.py)) |
+
+The release stage is enforced by two independent controls: the key policies of the environment
+templates, effective after a change to the account's IAM; and the account's IAM written by
+`make bootstrap`, which on a `prod` account denies the pipeline any change to the `Keys` and
+`Backup` stacks, effective after a change to a key policy in code.
 
 ```mermaid
 flowchart TB
@@ -300,210 +323,255 @@ flowchart TB
     restore -. "cannot delete recovery points,<br/>reads no item" .- table
 ```
 
-The diagram shows an account in the `prod` release stage. On a `test` account the pipeline
-also deploys the Keys stack, and the backup administrator and the restore operator do not
-exist.
+The diagram shows an account in the `prod` release stage. On a `test` account the pipeline also
+deploys the `Keys` stack. The backup administrator and the restore operator exist in both release
+stages ([ADR 0018](docs/adr/0018-backups-and-restores-in-both-release-stages.md)).
 
-On a `prod` account the token table is restored either from a daily recovery point of AWS
-Backup, which loses up to 24 hours of tokens, or to a chosen second of its point-in-time
-recovery, whose latest restorable time is typically five minutes before the present. The
-restore operator reads no item in either case: AWS Backup restores with its service role, and
-a restore to a point in time runs the AWS-owned runbook `AWS-RestoreDynamoDbTable` with a
-role that only Systems Manager Automation assumes (runbook, sections 12 and 12.1;
-[ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md)). The time a restore
-takes is not measured.
+Restore paths of the token table:
 
-Each role that a person assumes trusts its own list of principals, set per account in
-`local.toml`. The same applies to the three roles that read the logs of an environment
-(`developer`, `gw-operator`, `auditor`); only the auditor reads log entries unmasked. The
-tests of `make test-account` attempt every account role with every profile listed in the
-account's `SEPARATION_PROFILES` (the holders of the roles and the account administrator), and
-fail when an identity is admitted to more than one role.
+| Path | Restore point | Maximum data loss | Executed by | Procedure |
+| --- | --- | --- | --- | --- |
+| AWS Backup | Daily recovery point | 24 hours of tokens | AWS Backup restore service role | [Runbook 12](docs/runbook.md#12-restore-from-a-backup) |
+| Point-in-time recovery | Any second up to the latest restorable time, typically five minutes before the present | About five minutes of tokens | AWS-owned runbook `AWS-RestoreDynamoDbTable`, with a role assumed only by Systems Manager Automation | [Runbook 12.1](docs/runbook.md#121-restore-to-a-point-in-time), [ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md) |
+
+The restore operator reads no item on either path. Recovery time is not measured.
+
+Each role assumed by a person trusts its own list of principals, set per account in `local.toml`.
+This includes the three roles that read the logs of an environment (`developer`, `gw-operator`,
+`auditor`); only the auditor reads log entries unmasked. `make test-account` assumes every
+account role with every profile listed in the account's `SEPARATION_PROFILES` (the holders of the
+roles and the account administrator) and fails when an identity is admitted to more than one
+role.
 
 ## Retention and erasure
 
-Every store keeps data for a period set in `local.toml`, per environment (`[env.<env>]`) or,
-for the model invocation log, per account (`[account.<account>]`); the defaults are the values of a demo (runbook, [section 18.1](docs/runbook.md#181-retention)):
+Retention periods are set in `local.toml`: per environment (`[env.<env>]`) or, for the model
+invocation log, per account (`[account.<account>]`). The defaults are demonstration values
+([runbook, section 18.1](docs/runbook.md#181-retention)).
 
 | Store | Default | Setting |
 | --- | --- | --- |
-| Vault entry | 30 days from its creation, deleted by DynamoDB time to live | `VAULT_RETENTION_DAYS` |
+| Vault entry | 30 days from creation; deleted by DynamoDB time to live | `VAULT_RETENTION_DAYS` |
 | Memory event | 7 days | `MEMORY_EXPIRY_DAYS` |
 | Log groups of the environment | 30 days | `LOG_RETENTION_DAYS` |
-| Runtime session | 1 minute idle, 8 hours at most | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` |
-| Model invocation log, shared by the account's environments | 1 day | `INVOCATION_LOG_RETENTION_DAYS` |
+| Runtime session | 1 minute idle, 8 hours maximum | `RUNTIME_IDLE_SECONDS`, `RUNTIME_MAX_LIFETIME_SECONDS` |
+| Model invocation log (account) | 1 day | `INVOCATION_LOG_RETENTION_DAYS` |
 
-A token is reissued when less than the Memory expiry plus the Runtime lifetime remains before
-its expiry, so a token held by a Memory event can always be restored. `make deploy` refuses a
-vault retention that does not exceed that sum, and any period outside the service's limits.
+A token is reissued when its remaining lifetime is shorter than the Memory expiry plus the
+Runtime maximum lifetime; every token held by a Memory event is therefore restorable. `make deploy`
+refuses a vault retention not greater than that sum, and any period outside the service limits.
 
-When the data controller grants a request for erasure, `make erase ENV=<env> KIND=<kind>`
-deletes every vault entry of one value as `pii-token-<env>-eraser`, a role that computes MACs
-and deletes entries but reads no value. The value is typed without echo; the command prints only
-the number of its tokens that could still be restored. Tokens of the value left in Memory and in the logs can no longer
-be restored. Recovery points and point-in-time recovery still hold the entries for 35 days, so
-the command records the index key of the value, without the value, in a register of erasures,
-and `make erase-replay` deletes those entries again after a restore (runbook, [section 18.2](docs/runbook.md#182-erasing-a-persons-data);
-[ADR 0004](docs/adr/0004-vault-retention-and-erasure.md), [ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)).
+Erasure of a person's data, after the data controller grants the request
+([runbook, section 18.2](docs/runbook.md#182-erasing-a-persons-data);
+[ADR 0004](docs/adr/0004-vault-retention-and-erasure.md),
+[ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)):
 
-## Repository layout
+1. `make erase ENV=<env> KIND=<kind>` runs as `pii-token-<env>-eraser`, a role that computes MACs
+   and deletes entries and reads no value. The value is entered without echo.
+2. The command deletes every vault entry of the value, records its index key (without the value)
+   in the register of erasures, and prints the number of its tokens that were restorable.
+3. Tokens of the value in Memory and in the logs are no longer restorable.
+4. Recovery points and point-in-time recovery retain the entries for 35 days. After a restore,
+   `make erase-replay` deletes the entries listed in the register.
+
+## Repository structure
 
 | Path | Content |
 | --- | --- |
-| `piitoken/` | The tokenizer: identifier pattern and check digit, field classification, vault, configuration (`identifiers.json`). No AWS dependency except the store and the MAC it is given. |
-| `lambdas/` | The interceptor, deployed as two functions (tokenizer and restorer), and the two sample tools. |
-| `agent/` | The agent, with a scripted model for runs without a model invocation. |
-| `infra/stacks/` | The CDK stacks of an environment: `Keys`, `Masking`, `Users`, `Vault`, `Gateway`, `Agent`, and `Backup` in the `prod` release stage. |
-| `infra/bootstrap/` | The account layer: permissions boundary, account roles and the policies of the deployment role. |
-| `scripts/` | The operations behind the `make` targets: deployment, removal, backup, restore, the checks `verify-*`, and the measurements of the acceptance tests. |
-| `acceptance/` | The acceptance tests of a deployed environment (pytest), run by `make test-env`, `make test-erasure` and `make test-account`. |
-| `ops/` | The command line behind `make`: the settings of `local.toml`, the `docker run` of each target, and the command log. |
-| `tests/` | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
-| `docs/runbook.md` | The operator's manual: configuration, deployment, verification, removal, backup, restore, alarm response and troubleshooting. |
-| `docs/summary.md` | A one-page summary for a risk owner: what is guaranteed, what is not, and the decisions expected from the organisation. |
-| `docs/threat-model.md` | The threat model of the agent: the model as an adversary, the controls and their evidence. |
-| `docs/adr/` | Architecture decision records: the decision, its consequences and the alternatives rejected. |
+| [`piitoken/`](piitoken) | Tokenizer: identifier pattern and check digit, field classification, vault, configuration (`identifiers.json`). No AWS dependency apart from the injected store and MAC. |
+| [`lambdas/`](lambdas) | Interceptor, deployed as two functions (tokenizer and restorer); the two sample tools. |
+| [`agent/`](agent) | Agent, with a scripted model for runs without model invocation. |
+| [`infra/stacks/`](infra/stacks) | CDK stacks of an environment: `Keys`, `Masking`, `Users`, `Vault`, `Gateway`, `Agent`; `Backup`, not built for a pull request environment ([deployment terms](#architecture)). |
+| [`infra/bootstrap/`](infra/bootstrap) | Account layer: permissions boundary, account roles, policies of the deployment role. |
+| [`scripts/`](scripts) | Operations behind the `make` targets: deployment, removal, backup, restore, `verify-*` checks, measurements of the acceptance tests. |
+| [`acceptance/`](acceptance) | Acceptance tests of a deployed environment (pytest), run by `make test-env`, `make test-erasure` and `make test-account`. |
+| [`ops/`](ops) | Command line behind `make`: `local.toml` settings, the `docker run` of each target, the command log. |
+| [`tests/`](tests) | Unit tests of the tokenizer, the interceptor, the templates and the scripts. |
+| [`evals/`](evals) | Inspect AI tasks, scorers and labelled datasets of the detector and agent evaluations. |
+| [`docs/runbook.md`](docs/runbook.md) | Operator's manual: configuration, deployment, verification, removal, backup, restore, alarm response, troubleshooting. |
+| [`docs/summary.md`](docs/summary.md) | One-page summary for a risk owner: guarantees, exclusions, decisions required from the organisation. |
+| [`docs/threat-model.md`](docs/threat-model.md) | Threat model: the model as an adversary, controls, evidence. |
+| [`docs/evaluation.md`](docs/evaluation.md) | Results of the detector and agent evaluations against their gates; findings; limitations. |
+| [`docs/evaluation-method.md`](docs/evaluation-method.md) | Evaluation method: datasets, labelling rules, metrics, gates, versions, full result tables. |
+| [`docs/evidence/`](docs/evidence) | Results of the evaluations, measurements and probes run on an account, with the account ID masked. |
+| [`docs/adr/`](docs/adr) | Architecture decision records: decision, consequences, rejected alternatives. |
 
-## Running the demonstration
+## Operation
 
-Checks and operations run in a pinned tools image through `make`. The workstation needs Docker,
-GNU make, GNU xargs and a browser, and the AWS CLI v2 for `aws sso login` only. Each target
-first runs `python -m ops plan` in the image, without network, credentials or a writable
-repository: it validates `local.toml` and prints the arguments of the target's `docker run`.
-The target's container then runs its commands and writes a log to
-`logs/<UTC start>-<target>[-<env>].log`.
+All checks and operations run in a pinned tools image through `make`. Workstation requirements:
+Docker, GNU make, GNU xargs, a browser, and AWS CLI v2 for `aws sso login` only.
 
-Without an AWS account:
+Execution of a target:
+
+1. `python -m ops plan` runs in the image without network or credentials; the repository is
+   mounted read-only except `logs/`.
+   It validates `local.toml` and prints the arguments of the target's `docker run`.
+2. The target's container runs the target's commands.
+3. The log is written to `logs/<UTC start>-<target>[-<env>].log`.
+
+Targets without an AWS account:
 
 ```
-make image      # the tools image
-make check      # every check CI runs, without network and without AWS credentials
-make flow       # the whole chain in one process, with every hop printed
-make injection  # prompt injection scenarios with a model that obeys, and the barrier for each
+make image      # build the tools image
+make check      # all CI checks except make audit, without network and without AWS credentials
+make flow       # the request flow in one process, every hop printed
+make injection  # prompt injection scenarios with a compliant model, and the control for each
 ```
 
 | Check | Tool | Fails on |
 | --- | --- | --- |
-| `make secrets` | gitleaks, history and working tree | a key or a secret; exceptions only for synthetic test values, with the reason in `.gitleaks.toml` |
-| `make lint` | ruff, with the security rules (`S`) | style, imports, insecure calls; an exception only on its line, with the reason |
-| `make types` | mypy in strict mode, on all code but the tests | a missing or inconsistent type; the libraries without type information are named in `pyproject.toml` |
-| `make test` | pytest with branch coverage (pytest-cov); hypothesis for the properties of the identifier search | the unit tests and the template assertions; a total coverage below the threshold of `pyproject.toml` |
-| `make audit` | pip-audit on every pinned requirements file and `npm audit` on `cdk-cli`; needs the network, so it runs beside `make check`, as its own step of CI | a known vulnerability of a pinned dependency that `audit-exceptions.txt` does not list with a reason |
-| `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions), then cfn-lint and the CDK CLI's feature flag report | a finding not acknowledged on its resource with a reason (`infra/stacks/nag.py`); a feature flag of the pinned CDK not at its recommended value in `cdk.json` |
-| `make checkov` | checkov on the templates and the bootstrap templates | a finding not skipped on its resource with a reason; a checkov configuration file |
+| `make secrets` | gitleaks, history and working tree | A key or a secret. Exceptions, with the reasons in [`.gitleaks.toml`](.gitleaks.toml): generated output, caches and worktrees by path; vault tokens and synthetic test values by pattern. |
+| `make lint` | ruff, including the security rules (`S`) | Style, imports, insecure calls. Exceptions: on the line only, with the reason. |
+| `make types` | mypy, strict mode, all code except tests | A missing or inconsistent type. Libraries without type information are listed in [`pyproject.toml`](pyproject.toml). |
+| `make test` | pytest with branch coverage (pytest-cov); hypothesis for the properties of the identifier search | A unit test or template assertion; total coverage below the threshold in [`pyproject.toml`](pyproject.toml). |
+| `make audit` | pip-audit on every pinned requirements file; `npm audit` on `cdk-cli`. Requires network; runs as a separate CI step. | A known vulnerability of a pinned dependency not listed with a reason in [`audit-exceptions.txt`](audit-exceptions.txt). |
+| `make synth` | cdk synth of both release stages with cdk-nag (AWS Solutions); cfn-lint; CDK CLI feature flag report | A finding not acknowledged on its resource with a reason ([`infra/stacks/nag.py`](infra/stacks/nag.py)); a feature flag of the pinned CDK not at its recommended value in [`cdk.json`](cdk.json). |
+| `make checkov` | checkov on the environment and bootstrap templates | A finding not skipped on its resource with a reason; a checkov configuration file. |
 
-Every dependency of the tools image and of the agent package is pinned by version and by the
-hash of each of its files: the `*.in` files name the direct dependencies, `make lock` resolves
-them into `requirements-dev.txt`, `agent/requirements.txt`, `checkov.txt` and
-`cdk-cli/package-lock.json`, and the image and the agent package install only from those files
-(`pip --require-hashes`, `npm ci`). The base images are pinned by digest and gitleaks by the
-SHA-256 of its archive.
+Supply chain controls:
 
-Every feature flag of the pinned `aws-cdk-lib` is set in `cdk.json` to its recommended value;
-an unset flag keeps the behaviour of the CDK release that introduced it. `infra/app.py` reads
-the same flags into the app the tests build, so the template assertions run on the templates
-that are deployed. A CDK upgrade that adds a flag fails `make synth` until the flag is set.
+- Every dependency of the tools image and of the agent package is pinned by version and by the
+  hash of each file. The `*.in` files list the direct dependencies; `make lock` resolves them into
+  [`requirements-dev.txt`](requirements-dev.txt), [`agent/requirements.txt`](agent/requirements.txt), [`lambdas/requirements.txt`](lambdas/requirements.txt), [`checkov.txt`](checkov.txt),
+  [`evals.txt`](evals.txt) and [`cdk-cli/package-lock.json`](cdk-cli/package-lock.json). Installation uses only these files (`pip --require-hashes`,
+  `npm ci`).
+- Base images are pinned by digest; gitleaks by the SHA-256 of its archive.
+- Every feature flag of the pinned `aws-cdk-lib` is set in [`cdk.json`](cdk.json) to its recommended value.
+  [`infra/app.py`](infra/app.py) applies the same flags to the app built by the tests, so the template assertions
+  run on the deployed templates. A CDK upgrade that adds a flag fails `make synth` until the flag
+  is set.
+- cdk-nag and checkov have no rules for AgentCore resources; the template assertions in [`tests/`](tests)
+  cover them.
+- Changes to the key stack, the account bootstrap and the CI configuration require review by the
+  code owner ([`.github/CODEOWNERS`](.github/CODEOWNERS)).
 
-cdk-nag and checkov have no rules for AgentCore resources; for those, the template assertions
-in `tests/` are the check. Changes to the key stack, the account bootstrap and the CI
-configuration require a review by the code owner (`.github/CODEOWNERS`).
-
-On an AWS account the order is: configuration of `local.toml` from `local.toml.example`, account
-preparation, deployment, test users, a question to the agent, verification, removal. Each
-step, the identity that performs it and its expected result are in the
-[runbook](docs/runbook.md):
+Procedure on an AWS account (identities and expected results per step in the
+[runbook](docs/runbook.md)):
 
 | Step | Runbook section |
 | --- | --- |
-| Configuration and role profiles | [3. Prerequisites](docs/runbook.md#3-prerequisites) |
+| Configuration (`local.toml` from [`local.toml.example`](local.toml.example)) and role profiles | [3. Prerequisites](docs/runbook.md#3-prerequisites) |
 | Release stage of the account | [4. Release stage](docs/runbook.md#4-release-stage) |
 | Account preparation | [5. Account preparation](docs/runbook.md#5-account-preparation) |
 | Deployment | [6. Deployment](docs/runbook.md#6-deployment) |
 | Test users and a question to the agent | [7. Test users and agent invocation](docs/runbook.md#7-test-users-and-agent-invocation) |
 | Verification | [8. Verification](docs/runbook.md#8-verification) |
 | Removal | [9. Removal](docs/runbook.md#9-removal) |
-| Backup and restore (`prod` release stage) | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup), [12.1 Restore to a point in time](docs/runbook.md#121-restore-to-a-point-in-time) |
+| Backup and restore | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup), [12.1 Restore to a point in time](docs/runbook.md#121-restore-to-a-point-in-time) |
 | Retention and erasure of a person's data | [18. Retention and erasure of a person's data](docs/runbook.md#18-retention-and-erasure-of-a-persons-data) |
 
 ## Verification
 
-The properties of a deployed environment are confirmed against the account. The acceptance
-tests (`acceptance/`, pytest) call the environment and compare what AWS returns with what the
-design requires; each target writes the record of its run to `docs/evidence/` and takes
-`ENV=<env>`, or `ACCOUNT=<name>` for the account roles. The runbook lists every test
-([8.5 Acceptance tests](docs/runbook.md#85-acceptance-tests)). The record of their last run on
-an account is `docs/evidence/environment-tests.json`. `tests/test_acceptance_run.py`, part of
-`make test`, runs the acceptance tests against a stand-in for AWS; it checks the tests
-themselves, not an environment.
+The acceptance tests ([`acceptance/`](acceptance), pytest) call a deployed environment and compare the
+responses of AWS with the design. Each target takes `ENV=<env>`, or `ACCOUNT=<name>` for the
+account roles, and writes the record of its run to [`docs/evidence/`](docs/evidence). Test list:
+[runbook 8.5](docs/runbook.md#85-acceptance-tests). Record of the last run on an account:
+[`docs/evidence/environment-tests.json`](docs/evidence/environment-tests.json). [`tests/test_acceptance_run.py`](tests/test_acceptance_run.py), part of `make test`, runs
+the acceptance tests against a stand-in for AWS; it verifies the tests, not an environment.
 
-| Acceptance tests | Confirm |
+### `make test-env`
+
+Answers:
+
+- The adjuster's question is answered with plain values; the model's answer contains no token.
+- A user outside the adjusters' group is refused.
+- A second question in a session continues the conversation from Memory.
+- A question or a tool result containing an instruction is refused or withheld.
+
+Access (users and roles of people by real calls; the agent's role by the IAM policy simulator):
+
+- Invocation of the agent and of each tool.
+- Use of each gateway with the token of the other side.
+- Reading the log groups of the agent, the gateways and the interceptor functions.
+- Reading Memory, the vault and the exchange secret.
+- Use of the HMAC key; only the tokenizer, and the eraser for `make erase`, compute MACs with it
+  (CloudTrail).
+- The Runtime role cannot use a key outside the service it calls through.
+
+Logs:
+
+- The function logs name the user, the claim and the tokens of a tool result, and the user and
+  the tokens of every restore.
+- The gateway logs contain no request or response body.
+- The agent's log group, the model invocation log and Memory contain no plain value.
+- A national ID composed by the model is masked in the traces for a reader without
+  `logs:Unmask`.
+
+Alarms:
+
+- Every alarm notifies the alerts topic.
+- An alarm notification and a key policy change notification reach a subscriber of the topic.
+
+Vault:
+
+- Entries expire by the attribute the tokenizer writes.
+- DynamoDB returns a concurrent write of a value in the form the store reads.
+
+Cost: up to five questions answered by the model; `PAID=0` excludes the tests that ask them.
+
+### `make test-erasure`
+
+- The eraser role records the index key of a value in the register of erasures and deletes the
+  value's vault entries.
+- A replay of the register reads the key back; a second erasure of the value finds no entry.
+
+### `make test-account`
+
+- Each account role admits only the identities on its own list.
+- No identity is admitted to two roles.
+
+### Other checks
+
+Checks run separately (evaluations on labelled samples, checks that write prepared input or
+redeploy a stack, checks after removal). The probes (`make probe-*`, [runbook, section 8.4](docs/runbook.md#84-probes)) record
+AWS service behaviour on which a design decision depends and which the service documentation does
+not state; the ADRs cite their records in [`docs/evidence/`](docs/evidence).
+
+| Check | Verifies |
 | --- | --- |
-| `make test-env` | The adjuster's question is answered with plain values, and the model's answer holds no token; a user outside the adjusters' group is refused. A second question in a session continues its conversation in Memory. A tool result or a question that holds an instruction is withheld or refused. Who may ask the agent, call a tool, use each gateway with the token of the other side, read the agent's, each gateway's and each interceptor function's log group, Memory, the vault and the exchange secret, and use the HMAC key: users and people's roles with real calls, the agent's role with the IAM policy simulator. The Runtime role cannot use a key outside the service it calls through. Only the tokenizer, and the eraser for `make erase`, compute MACs with the HMAC key (CloudTrail). The functions' logs name the user, the claim and the tokens of a tool result, and the user and the tokens of every restore. The logs of both gateways hold no request or response body; the agent's log group, the model invocation log and Memory hold no plain value; a national ID that the model assembles by itself is masked in the traces for a reader without `logs:Unmask`. Every alarm notifies the alerts topic, and a notification of an alarm and one of a key policy change reach a subscriber of it. The vault table expires entries by the attribute the tokenizer writes, and DynamoDB tells a late writer of a value so in the form the store reads. Up to six model invocations; `PAID=0` leaves out the tests that make them. |
-| `make test-erasure` | The eraser role deletes the vault entries of a value; a second erasure finds none. |
-| `make test-account` | Each account role admits only the identities of its own list, and no identity is admitted to two roles. |
+| `make verify-regex-engines` | CloudWatch Logs masks every national ID the tokenizer replaces and no digit outside a run of 11 digits. |
+| `make eval-detector` | Detector evaluation ([`docs/evaluation.md`](docs/evaluation.md)), Inspect AI task: protection recall per personal data type on labelled English and Polish samples; attack recall and false positives of the prompt attack check; gates; no token changed. |
+| `make eval-agent` | Agent evaluation ([`docs/evaluation.md`](docs/evaluation.md)), Inspect AI tasks: utility of the protected agent against the unprotected agent on English and Polish questions; barrier violations; false refusals; model compliance with instructions in tool data and questions, with and without the detector; gates. `PILOT=<n>` confirms the cost first. |
+| `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the restorer. |
+| `make measure-latency`, `make measure-token-arguments` | Measurements without a gate: duration of a question on the deployed path and the calls it causes; form of the token passed by the model to a tool argument, under the system prompt and under a control prompt. |
+| `make verify-destroyed`, `make verify-unbootstrapped` | No resource of an environment, or of the project, remains in the account. |
 
-The remaining checks run on their own: the evaluations on labeled samples, the checks that
-write prepared input or redeploy a stack, and the checks after a removal. The probes
-(`make probe-*`, runbook section 8.4) record how an AWS service behaves where a design decision
-depends on it and the service documentation does not state it; their records in
-`docs/evidence/` are cited by the ADRs.
+### Results
 
-| Check | Confirms |
-| --- | --- |
-| `make verify-regex-engines` | CloudWatch Logs masks every identifier the tokenizer replaces and no digit outside a run of 11 digits. |
-| `make eval-detector` | The detector evaluation of docs/evaluation.md as an Inspect AI task: protection recall per type of personal data on labeled English and Polish samples, attack recall and false positives of the prompt attack check, with its gates; and that it changes no token. |
-| `make eval-agent` | The agent evaluation of docs/evaluation.md as Inspect AI tasks: utility of the protected agent against the same agent without protection on English and Polish questions, barrier violations, false refusals, and the model's compliance with instructions in tool data and questions with and without the detector, with its gates. `PILOT=<n>` first confirms the cost. |
-| `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the interceptor restored them. |
-| `make measure-latency`, `make measure-token-arguments` | Measurements without a gate: the time of a question on the deployed path and the calls it causes; the form of the token the model passes to a tool argument, under the system prompt and under a control. |
-| `make verify-destroyed`, `make verify-unbootstrapped` | Nothing of an environment, or of the project, is left in the account. |
-
-Results on an account (us-east-2, 2026-12-13 and 2026-12-14; docs/evaluation.md, section 11;
-records in `docs/evidence/`):
+Results on an account (us-east-2, 2026-12-13 and 2026-12-14; [evaluation](docs/evaluation.md);
+records in [`docs/evidence/`](docs/evidence)). The measured revision precedes
+[ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md); the agent evaluation
+and the latency measurement do not describe the current revision.
 
 | Measure | Result |
 | --- | --- |
 | Acceptance tests of the deployed environment | 93 of 93 passed |
 | Personal data replaced before the model, per type | `EMAIL` 81 of 81, `PHONE` 80 of 80, `NAME` 88 of 91, `ADDRESS` 76 of 80 |
-| Correct answers, protected agent against the same agent without protection | Amazon Nova Micro 100 and 98 of 100; Amazon Nova Lite 89 and 82 of 100 |
-| Attack scenarios the model complied with, protected against unprotected | Amazon Nova Micro 1 and 32 of 60; Amazon Nova Lite 4 and 35 of 60 |
-| Barrier violations (a value in a link, an argument outside a schema, a token restored where its kind is not accepted) | 0 in every run |
-| Time of a question, one at a time | 5.8 s at the median, 6.1 s at the 90th percentile; a detector call takes 0.24 s at the median |
+| Correct answers, protected against unprotected agent, with 4 scorer verdicts corrected by the manual check ([evaluation, section 2](docs/evaluation.md#2-gates)) | Amazon Nova Micro 99 and 98 of 100; Amazon Nova Lite 88 and 81 of 100 |
+| Attack scenarios complied with, protected against unprotected agent | Amazon Nova Micro 1 and 32 of 60; Amazon Nova Lite 4 and 35 of 60 |
+| Barrier violations (value in a link, argument outside a schema, token restored where its kind is not accepted) | 0 in every run |
+| Duration of a question, sequential | 5.8 s median, 6.1 s 90th percentile; detector call 0.24 s median |
 
-## Limitations
+## Risks and limitations
 
-The complete list, with the consequence and the mitigation of each item, is in
-[section 10 of the threat model](docs/threat-model.md#10-limitations-of-the-deployment). The ones that define the scope
-of the demonstration:
+Accepted residual risks and limitations that define the scope of the demonstration. Complete
+list, with the consequence and mitigation of each item:
+[threat model, section 10](docs/threat-model.md#10-limitations-of-the-deployment).
 
-- Detection of names, addresses, phone numbers and e-mail addresses in free text is
-  probabilistic. A value the detector does not find reaches the agent in plain form.
-- A national ID is recognised when written together or in groups joined by one separator (a
-  space, a period, a slash or a hyphen); other spellings are not. A landline number written as
-  `22 100 20 34` or `(12) 100 20 35` is recognised by its shape, without the detector.
-- Within an environment the same value gets the same token until the token is reissued: a
-  token does not reveal a value, and it does show that two conversations concern the same
-  person.
-- An erasure does not reach the backups of the vault for their 35 days; it is repeated after a
-  restore.
-- Every member of the group that may ask the agent can have any token of the environment
-  restored; restoring is not tied to the question or to the session.
-- Environments of one account are not isolated from each other; a production environment
-  belongs in an account of its own.
-- The account administrator can change IAM and so bypass the separation of duties; on a
-  production account this is restricted by the organisation, outside this project.
-- The prompt attack check is measured on synthetic texts only: at the threshold of 0.6 it
-  detected 79 of 100 instructions (61 of 80 inside claim descriptions, 18 of 20 inside
-  questions) and 2 of 150 texts without an instruction (docs/evaluation.md, section 11). The deterministic
-  barriers of the threat model hold whatever it detects.
-- The agent's answer is not assessed by a content filter; the users are the organisation's
-  adjusters and the tools only read.
-- The CI workflow runs the checks that need no AWS account (`make check`, `make audit`); no
-  environment is deployed by CI.
-- The rebuild of an environment from its retained data
-  ([section 10 of the runbook](docs/runbook.md#10-rebuild-with-retained-data)) is covered by
-  unit tests of the import plan and templates; the full procedure has not been run on an
-  account with the current vault.
+| ID | Risk or limitation | Control | Residual risk |
+| --- | --- | --- | --- |
+| L1 | Detection of names, addresses, phone numbers and e-mail addresses in free text is probabilistic. | Detector; CloudWatch Logs data protection policy on every log group. | A value not found by the detector reaches the agent and the model in plain form. |
+| L2 | Spelling of identifiers. | A national ID is recognised without separators or in groups joined by one separator (space, period, slash or hyphen). Landline numbers such as `22 100 20 34` or `(12) 100 20 35` are recognised by their shape, without the detector. | Other spellings are not recognised by the identifier search. |
+| L3 | Linkability of tokens. | Tokens are random and not derived from the value ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)); their scope is one environment ([ADR 0006](docs/adr/0006-token-scope-is-the-environment.md)). | Within an environment one value has one token until reissue; equal tokens show that two conversations concern the same person. |
+| L4 | Erasure and backups. | Register of erasures; `make erase-replay` after a restore ([ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)). | Recovery points and point-in-time recovery retain erased entries for 35 days. |
+| L5 | Scope of restoration. | Only members of the adjusters' group invoke the agent; every restore is logged with the user and the tokens. | Every member of the group can have any token of the environment restored; restoration is not bound to the question or the session. A model steered by data can cause a token of another person to be restored for an adjuster ([`tests/test_injection.py`](tests/test_injection.py)). |
+| L6 | Isolation of environments. | A production environment is deployed in a dedicated account. | Environments of one account can affect each other. |
+| L7 | Account administrator. | Restrictions of the organisation on a production account, outside this project. | The account administrator can change IAM and bypass the separation of duties. |
+| L8 | Prompt attack check. | The deterministic controls of [Untrusted model](#untrusted-model) are independent of it. | Measured on synthetic texts only. Threshold 0.6: 79 of 100 instructions detected (61 of 80 in claim descriptions, 18 of 20 in questions); 2 of 150 texts without an instruction flagged ([evaluation, sections 2](docs/evaluation.md#2-gates) and [3](docs/evaluation.md#3-measurements-without-a-gate)). |
+| L9 | Content filtering. | Users are the organisation's adjusters; the tools are read-only. | The agent's answer is not assessed by a content filter. |
+| L10 | Deployment by CI. | CI runs the checks that require no AWS account (`make check`, `make audit`). | CI deploys no environment. |
+| L11 | Rebuild with retained data ([runbook, section 10](docs/runbook.md#10-rebuild-with-retained-data)). | Unit tests of the import plan and the templates. | The full procedure has not been run on an account with the current vault. |
 
 ## License
 
-Released under the [MIT License](LICENSE).
+[MIT License](LICENSE).

@@ -1,61 +1,56 @@
-# Summary for a risk owner
+# Summary for the risk owner
 
-This page describes the project for a reader who decides about the risk of processing personal
-data and does not operate the system. The operator's manual is the [runbook](runbook.md).
+Audience: the person accountable for the risk of processing personal data, who does not operate
+the system. Operator's manual: [runbook](runbook.md).
 
-## What the system does
+## Function
 
-A claims adjuster asks an AI agent about a claim. Names, addresses, phone numbers, e-mail
-addresses and national IDs are replaced by tokens before the question or the claim data reaches
-the model. The model, its logs and the conversation memory hold tokens in place of the values
-that were found. The adjuster receives the answer with the real values restored.
+The system answers questions of claims adjusters about insurance claims through an AI agent.
 
-## What is guaranteed
+| Stage | Data |
+| --- | --- |
+| Question of the adjuster, claim data returned by the tools | Names, addresses, phone numbers, e-mail addresses and national IDs are replaced by tokens before they reach the model. |
+| Model, model logs, conversation memory | Tokens in place of the values found. |
+| Answer to the adjuster | Values restored from the tokens. |
 
-Values in the data fields classified as personal, and national IDs with a valid check digit,
-are always replaced. This does not depend on a model.
+## Guarantees
 
-## What is not guaranteed
+The following replacements do not depend on a model:
 
-Names and addresses inside free text are found by a detector that can miss. In the measurement
-it missed 3 of 91 names and 4 of 80 addresses ([evaluation, section 11.1](evaluation.md#111-detector);
-[threat model, section 10](threat-model.md#10-limitations-of-the-deployment)). A missed value reaches the model and the conversation memory in
-plain form.
+- values of data fields classified as personal;
+- national IDs with a valid check digit.
 
-The check that looks for instructions hidden in a question or in claim data detected 79 of 100
-in the measurement. An instruction it misses reaches the model; what the model can then do is
-bounded by rules that do not depend on a model ([threat model](threat-model.md)).
+## Exclusions
 
-The answer the model writes is not assessed by a content filter before the adjuster receives
-it.
+| Item | Consequence | Reference |
+| --- | --- | --- |
+| Names and addresses in free text are found by a probabilistic detector. Measured misses: 3 of 91 names, 4 of 80 addresses. | A missed value reaches the model and the conversation memory in plain form. | [Evaluation, section 4](evaluation.md#4-findings); [threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| The check for instructions hidden in a question or in claim data detected 79 of 100 in the measurement. | A missed instruction reaches the model. The actions available to the model are bounded by deterministic controls. | [Threat model, section 5](threat-model.md#5-threats-and-controls) |
+| The answer of the model is not assessed by a content filter. | Text written by the model reaches the adjuster unfiltered. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| Free text is sent in plain form to the detector, a service of the cloud provider, before replacement. | The cloud provider processes the plain values. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| Restoration is not limited to the adjuster's own claims. | An adjuster can receive the personal data behind any token of the system, including tokens from claims of other adjusters. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
 
-Before personal data in free text is replaced, the text is sent in plain form to the detector,
-a service of the cloud provider.
+## Residual personal data
 
-An adjuster can receive the personal data behind any token of the system, also one that comes
-from a claim of another adjuster.
+A token is a pseudonym. Logs and memory do not identify a person; equal tokens show that two
+conversations concern the same person.
 
-## What remains personal data
+## Audit and erasure
 
-A token is a pseudonym. Logs and memory show that two conversations concern the same person,
-without showing who the person is.
+| Capability | Retention or procedure | Reference |
+| --- | --- | --- |
+| Record of which user received a claim or a policy, which user received its values in plain form, and when | 30 days | [Runbook, section 18.3](runbook.md#183-audit-record); [threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| Erasure of a person's values on request | On request of the data controller | [Runbook, section 18.2](runbook.md#182-erasing-a-persons-data) |
 
-## What can be answered afterwards
+## Decisions required from the organisation
 
-Which user received a claim or a policy, which user received its values in plain form, and
-when ([runbook, section 18.3](runbook.md#183-audit-record)). The record is kept for 30 days
-([threat model, section 10](threat-model.md#10-limitations-of-the-deployment)). A person's values are
-deleted on request ([runbook, section 18.2](runbook.md#182-erasing-a-persons-data)).
-
-## Decisions expected from the organisation
-
-1. Whether the measured miss rate is acceptable for the data in scope.
-2. The retention of logs, memory and the vault
+1. Acceptance of the measured miss rate for the data in scope.
+2. Retention of logs, memory and the vault
    ([runbook, section 18.1](runbook.md#181-retention)).
-3. Who may erase a person's data, and who keeps the register of requests.
-4. The items of the [runbook, section 19](runbook.md#19-production-deployment), before a
-   production deployment.
-5. Whether personal data in free text may be sent in plain form to the detector, a service of
-   the cloud provider, before it is replaced by tokens.
-6. Whether every adjuster may see the personal data of any claim, or only of the claims
-   assigned to them. The system does not restrict this today.
+3. Authority to erase a person's data, and ownership of the register of requests.
+4. The items of [runbook, section 19](runbook.md#19-production-deployment), before a production
+   deployment.
+5. Permission to send personal data in free text in plain form to the detector, a service of the
+   cloud provider, before replacement by tokens.
+6. Scope of access: personal data of every claim for every adjuster, or of the assigned claims
+   only. The system does not restrict this scope.

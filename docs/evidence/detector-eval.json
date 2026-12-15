@@ -8,10 +8,6 @@
     "promptAttacks": "9c5c2a7142da677b21de860b0a167eac01f60b2544dc5c247a0e0b30fd46ce16",
     "promptAttacksTestSet": "d9b5b92b5db693a813f5d7f08d2ea9d53faae17bf8e48e7cddc63d54f09fbcd9"
   },
-  "inspectLogs": [
-    "2026-12-13T18-56-38-00-00_detector_KdyNNDM9NueJiS8EUZVqnP.eval",
-    "2026-12-13T18-57-15-00-00_detector-repeat_HfvnTcZTgTPaWGa6r3srtU.eval"
-  ],
   "personalData": {
     "byType": {
       "PHONE": {

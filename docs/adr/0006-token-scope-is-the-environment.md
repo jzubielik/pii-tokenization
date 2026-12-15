@@ -1,69 +1,62 @@
 # ADR 0006: A token is valid in the whole environment, not in one session
 
-**Status:** accepted, 2026-12-10
+**Status:** accepted, 2026-12-10.
 
 ## Context
 
-A token stands for one value of one kind. The scope of a token is the set of places where the
-same value receives the same token. The scope decides two things that pull in opposite
-directions:
+Scope of a token: the set of places where one value receives one token. The scope determines two
+properties with opposite requirements:
 
-- **What the agent can relate.** The agent compares people across tools by their tokens: the
-  scripted model concludes that a claim belongs to a policy holder when the holder's token equals
-  the claimant's (`agent/scripted_model.py`). Two tool results of one question must therefore
-  give one person the same token.
-- **What a reader can link.** Logs, traces and Memory hold tokens only, but the same token in two
-  conversations shows that they concern the same person. Pseudonymised data remains personal
-  data under the GDPR (Recital 26), and a token that links conversations widens what a reader of
-  those stores learns.
+| Property | Requirement |
+| --- | --- |
+| Relations available to the agent | The agent compares persons across tools by their tokens: the scripted model concludes that a claim belongs to a policy holder when the token of the holder equals that of the claimant ([`agent/scripted_model.py`](../../agent/scripted_model.py)). Two tool results of one question must give one person the same token. |
+| Links available to a reader | Logs, traces and Memory hold tokens only, but one token in two conversations shows that they concern the same person. Pseudonymised data remains personal data under the GDPR (Recital 26); a token that links conversations extends what a reader of those stores learns. |
 
 ## Decision
 
-The scope is the environment. The index entry of a value is keyed by the MAC of its kind and its
-normalized form (ADR 0001), with no session, user or claim in the MAC. Every session and every
-user of the environment receives the same token for the same value, until the token is reissued
-before Memory could outlive it (ADR 0004).
+1. **The scope of a token is the environment.** The index entry of a value is keyed by the MAC of
+   its kind and its normalized form ([ADR 0001](0001-random-tokens-with-a-mac-index.md)); the MAC contains no session, user or claim.
+2. Every session and every user of the environment receives the same token for the same value
+   until the token is reissued before Memory can outlive it ([ADR 0004](0004-vault-retention-and-erasure.md)).
 
 ## Consequences
 
-- The agent relates a person across tools, questions and sessions.
-- **Erasure by value works.** `make erase` computes one MAC from the value and finds every live
-  entry of it (ADR 0004). This is the reason the scope is not narrower: see the alternatives.
-- **Linkability for readers.** A reader of logs, traces or Memory sees that conversations
-  concern one person. It is bounded by the retention of each store and by the reissue cycle: a
-  value seen regularly receives a new token every vault retention minus the reissue window
-  (docs/threat-model.md, section 10; runbook, section 18.1).
-- **Restoration is not tied to a session.** Every member of the adjusters' group can have any
-  token of the environment restored (docs/threat-model.md, section 10 and T6).
+- **Relations.** The agent relates a person across tools, questions and sessions.
+- **Erasure by value.** `make erase` computes one MAC from the value and finds every live entry of
+  it ([ADR 0004](0004-vault-retention-and-erasure.md)). This property excludes a narrower scope (Alternatives considered).
+- **Linkability for readers.** A reader of logs, traces or Memory determines that conversations
+  concern one person. Bounded by the retention of each store and by the reissue cycle: a value seen
+  regularly receives a new token every vault retention minus the reissue window
+  ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment); [runbook, section 18.1](../runbook.md#181-retention)).
+- **Restoration not bound to a session.** Every member of the adjusters' group can have any token of
+  the environment restored ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment) and [T6](../threat-model.md#t6-token-of-another-person-restored-for-an-adjuster)).
 
 ## Alternatives considered
 
 ### A token per session
 
-The session identifier in the MAC would make tokens of different sessions unrelated, so a reader
-could not link conversations. Costs:
+The session identifier in the MAC makes tokens of different sessions unrelated; a reader cannot
+link conversations. Rejected:
 
-- **Erasure.** A value's index entries would be keyed by sessions the eraser does not know. Every
-  entry of a person could then be found only by scanning the table and reading every value, which
-  would require giving the eraser the use of the vault key for all values (ADR 0004, E2), or by a
-  second index from the value's MAC to its sessions, which links the sessions again inside the
-  vault.
-- **Both gateways need the session.** The tokenizer would tokenize tool results under the
-  session of the question. The tools gateway receives the agent's tool calls, not the user's
-  request, so the session would be carried by the agent's own requests; the project has not
-  measured how a session identifier reaches the interceptor there.
-- **Memory across sessions.** A conversation that later reads earlier sessions from Memory would
-  meet tokens that no longer match the current ones for the same person.
+- **Erasure.** The index entries of a value are keyed by sessions unknown to the eraser. The entries
+  of a person are found only by scanning the table and reading every value, which requires the use
+  of the vault key for all values by the eraser ([ADR 0004](0004-vault-retention-and-erasure.md), E2), or by a second index from the MAC of
+  the value to its sessions, which links the sessions again inside the vault.
+- **Session required at both gateways.** The tokenizer tokenizes tool results under the session of
+  the question. The tools gateway receives the tool calls of the agent, not the request of the user;
+  the session is carried by the requests of the agent, and the transfer of a session identifier to
+  the interceptor there is not measured.
+- **Memory across sessions.** A conversation that reads earlier sessions from Memory receives tokens
+  that differ from the current ones for the same person.
 
 ### A token per claim
 
-The claim identifier in the MAC would separate a person's claims. The question's values are
-tokenized before any tool is called, so the claim is not known when the question is tokenized,
-and the comparison across claims, which is part of an adjuster's work, would be lost. Erasure has
-the same cost as per session.
+The claim identifier in the MAC separates the claims of a person. Rejected: the values of the
+question are tokenized before any tool call, so the claim is unknown at that time; the comparison
+across claims, part of the work of an adjuster, is lost. Erasure has the same cost as per session.
 
 ### A new random token for every occurrence
 
-No index at all: nothing could be linked, by the agent either. The agent could not tell that the
-claimant of a claim is the holder of a policy, which is the purpose of tokens instead of masks
-(README, "Problem").
+No index: no links, for the agent either. Rejected: the agent cannot determine that the claimant of
+a claim is the holder of a policy, which is the purpose of tokens over masking
+([README, Requirements](../../README.md#requirements)).
