@@ -10,6 +10,12 @@ profile must be permitted to assume (ERASER_PRINCIPALS in [account.<name>]):
 3. the index entry of that MAC gives the current token and the earlier ones still alive;
 4. one transaction deletes the index entry and those tokens.
 
+Before the delete, the index key is recorded in the register of erasures,
+pii-token-<env>-erasures (infra/stacks/vault.py), without the value, until the last recovery
+point that can hold the entries has expired. make erase-replay (replay) deletes again the
+entries of every index key in the register: after a restore of the vault, which returns the
+entries erased after the restored time (runbook, section 18.2).
+
 The role reads no token entry, so the value is never read back. Only the number of entries
 deleted is printed. Spellings the normalization does not join (piitoken/vault.py normalize)
 are other values: each needs its own run.
@@ -21,14 +27,78 @@ import getpass
 import os
 import sys
 import time
-from typing import Any
+from typing import Any, Protocol
 
 import boto3
 
 from infra.naming import Names, validate_env
+from infra.retention import DAY
+from infra.stacks.backup import RETENTION_DAYS
 from piitoken.identifiers import Identifiers
-from piitoken.vault import DynamoStore, ErasureInterrupted, erase, kms_mac
+from piitoken.vault import (
+    EXPIRES_AT,
+    DynamoStore,
+    ErasureInterrupted,
+    Store,
+    erase_index,
+    index_of,
+    kms_mac,
+)
 from scripts.verify_gateway_logs import role_session
+
+# An entry of the register outlives every recovery point and the point-in-time recovery window
+# of the vault taken before the erasure, with a day for TTL to run late.
+REGISTER_SECONDS = (RETENTION_DAYS + 1) * DAY
+
+
+class Register(Protocol):
+    def record(self, index: str, now: int) -> None: ...
+
+    def indexes(self) -> list[str]: ...
+
+
+class DynamoRegister:
+    def __init__(self, resource: Any, table_name: str) -> None:
+        self.table = resource.Table(table_name)
+
+    def record(self, index: str, now: int) -> None:
+        self.table.put_item(
+            Item={"index": index, "erasedAt": now, EXPIRES_AT: now + REGISTER_SECONDS}
+        )
+
+    def indexes(self) -> list[str]:
+        found: list[str] = []
+        request: dict[str, Any] = {"ProjectionExpression": "#i", "ExpressionAttributeNames": {
+            "#i": "index"}, "ConsistentRead": True}  # fmt: skip
+        while True:
+            page = self.table.scan(**request)
+            found += [str(item["index"]) for item in page.get("Items", [])]
+            if "LastEvaluatedKey" not in page:
+                return found
+            request["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def erase_recorded(register: Register, store: Store, index: str, now: int) -> int | None:
+    """Records the index key, then deletes its entries (erase_index). Recorded first: a run
+    that stops after the record leaves a key that make erase-replay deletes harmlessly, while
+    a delete without a record would return with the next restore."""
+    register.record(index, now)
+    return erase_index(store, index, now)
+
+
+def replay(register: Register, store: Store, now: int) -> tuple[int, int, list[str]]:
+    """Deletes again the entries of every recorded index key: the keys in the register, the
+    keys whose entries existed and were deleted, and the keys whose entries changed during
+    every attempt (ErasureInterrupted), which are left for another run."""
+    indexes = register.indexes()
+    deleted, interrupted = 0, []
+    for index in indexes:
+        try:
+            if erase_index(store, index, now) is not None:
+                deleted += 1
+        except ErasureInterrupted:
+            interrupted.append(index)
+    return len(indexes), deleted, interrupted
 
 
 def checked_kind(kind: str, kinds: set[str]) -> str:
@@ -51,23 +121,27 @@ def hmac_key_arn(cfn: Any, n: Names) -> str:
     return next(str(o["OutputValue"]) for o in outputs if o["OutputKey"] == "HmacKeyArn")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    (command,) = argv or sys.argv[1:] or ["erase"]
+    if command not in ("erase", "replay"):
+        raise SystemExit(f"unknown command {command}; nothing done")
     env = validate_env(os.environ["ENV"])
-    kind = checked_kind(os.environ.get("KIND", ""), Identifiers.load().kinds())
     session = boto3.Session()
     account = session.client("sts").get_caller_identity()["Account"]
     if account != os.environ["ACCOUNT"]:
         raise SystemExit(f"profile is not in ACCOUNT of [env.{env}] (local.toml); nothing done")
     n = Names(env, account, session.region_name, "")
+    if command == "replay":
+        return run_replay(session, account, env, n)
+    kind = checked_kind(os.environ.get("KIND", ""), Identifiers.load().kinds())
     key_arn = hmac_key_arn(session.client("cloudformation"), n)
     eraser = role_session(session, account, env, "eraser", "make-erase")
     value = read_value(sys.stdin, sys.stdin.isatty())
     try:
-        restorable = erase(
-            kms_mac(eraser.client("kms"), key_arn),
+        restorable = erase_recorded(
+            DynamoRegister(eraser.resource("dynamodb"), n.resource("erasures")),
             DynamoStore(eraser.resource("dynamodb"), n.resource("vault")),
-            kind,
-            value,
+            index_of(kms_mac(eraser.client("kms"), key_arn), kind, value),
             int(time.time()),
         )
     except ErasureInterrupted:
@@ -80,6 +154,23 @@ def main() -> int:
     else:
         print(f"make erase: the entries of this value are deleted; {restorable} of its tokens "
               "could still be restored")  # fmt: skip
+    return 0
+
+
+def run_replay(session: Any, account: str, env: str, n: Names) -> int:
+    eraser = role_session(session, account, env, "eraser", "make-erase-replay")
+    recorded, deleted, interrupted = replay(
+        DynamoRegister(eraser.resource("dynamodb"), n.resource("erasures")),
+        DynamoStore(eraser.resource("dynamodb"), n.resource("vault")),
+        int(time.time()),
+    )
+    print(f"make erase-replay: {recorded} recorded erasures, entries found and deleted for "
+          f"{deleted}")  # fmt: skip
+    if interrupted:
+        raise SystemExit(
+            f"make erase-replay: the entries of {len(interrupted)} recorded erasures changed "
+            "during every attempt; not deleted, run the command again"
+        )
     return 0
 
 

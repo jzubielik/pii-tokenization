@@ -312,15 +312,19 @@ def index_of(mac: Mac, kind: str, value: str) -> str:
 
 
 def erase(mac: Mac, store: Store, kind: str, value: str, now: int) -> int | None:
-    """Deletes every entry that holds the value of the kind: its index entry, the token bound
-    to it and the earlier tokens the index lists. Reads no value. The number of tokens that
-    could still be restored at now; None when the vault holds no entry for the value.
+    """Deletes every entry that holds the value of the kind (erase_index)."""
+    return erase_index(store, index_of(mac, kind, value), now)
+
+
+def erase_index(store: Store, index: str, now: int) -> int | None:
+    """Deletes the index entry, the token bound to it and the earlier tokens the index lists.
+    Reads no value. The number of tokens that could still be restored at now; None when the
+    vault holds no index entry.
 
     The delete applies only while the index entry names the token that was read: a token
     reissued in between has an entry the read did not list, so the entry is read again
     (DynamoDB Developer Guide, "Optimistic locking with version number"). ErasureInterrupted
     after ATTEMPTS."""
-    index = index_of(mac, kind, value)
     for _ in range(ATTEMPTS):
         found = store.find(index)
         if not found:

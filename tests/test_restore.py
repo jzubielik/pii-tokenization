@@ -5,12 +5,13 @@ from botocore.exceptions import ClientError
 
 from infra.naming import names
 from scripts.restore import (
+    await_job,
     check_and_tag,
     choose_point,
     protect,
     require_restore,
     require_table_absent,
-    restore,
+    start,
     vault_key_arn,
 )
 
@@ -67,7 +68,8 @@ class Dynamo:
         assert TableName == "pii-token-prod-vault"
         if not self.exists:
             raise self.exceptions.ResourceNotFoundException()
-        return {"Table": {"TableArn": TABLE, "SSEDescription": self.sse}}
+        return {"Table": {"TableArn": TABLE, "SSEDescription": self.sse,
+                          "DeletionProtectionEnabled": self.protected}}  # fmt: skip
 
     def tag_resource(self, ResourceArn, Tags):
         self.tagged = (ResourceArn, Tags)
@@ -75,8 +77,11 @@ class Dynamo:
     protected = False
     pitr = False
 
+    updates = 0
+
     def update_table(self, TableName, DeletionProtectionEnabled):
         self.protected = DeletionProtectionEnabled
+        self.updates += 1
 
     def update_continuous_backups(self, TableName, PointInTimeRecoverySpecification):
         self.pitr = PointInTimeRecoverySpecification["PointInTimeRecoveryEnabled"]
@@ -96,8 +101,8 @@ def test_an_existing_table_stops_the_restore():
 
 
 class Backup:
-    def __init__(self, points=(), states=("COMPLETED",)):
-        self.points, self.states = list(points), list(states)
+    def __init__(self, points=(), states=("COMPLETED",), created=TABLE):
+        self.points, self.states, self.created = list(points), list(states), created
         self.started = None
 
     def get_paginator(self, name):
@@ -117,7 +122,8 @@ class Backup:
 
     def describe_restore_job(self, RestoreJobId):
         state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-        return {"Status": state, "StatusMessage": "key is disabled", "CreatedResourceArn": TABLE}
+        return {"Status": state, "StatusMessage": "key is disabled",
+                "CreatedResourceArn": self.created}  # fmt: skip
 
 
 def point(arn: str, day: int, status: str = "COMPLETED") -> dict:
@@ -145,7 +151,8 @@ def test_a_vault_without_completed_recovery_points_stops_the_restore():
 
 def test_the_restore_names_the_table_the_vault_key_and_the_restore_service_role():
     vault = Backup(states=["RUNNING", "COMPLETED"])
-    restore(vault, N, KEY, NEW, wait=0)
+    assert start(vault, N, KEY, NEW) == "job-1"
+    await_job(vault, N, "job-1", wait=0)
     assert vault.started["RecoveryPointArn"] == NEW
     assert vault.started["IamRoleArn"].endswith(":role/pii-token/pii-token-restore-service")
     assert vault.started["ResourceType"] == "DynamoDB"
@@ -159,7 +166,7 @@ def test_the_restore_names_the_table_the_vault_key_and_the_restore_service_role(
 @pytest.mark.parametrize("state", ["FAILED", "ABORTED"])
 def test_a_restore_job_that_does_not_complete_stops_with_its_message(state):
     with pytest.raises(SystemExit, match=f"{state}: key is disabled"):
-        restore(Backup(states=[state]), N, KEY, NEW, wait=0)
+        await_job(Backup(states=[state]), N, "job-1", wait=0)
 
 
 def test_a_table_under_the_vault_key_is_tagged_for_the_import():
@@ -177,6 +184,21 @@ def test_the_restored_table_gets_its_protection_and_point_in_time_recovery():
     dynamo = Dynamo()
     protect(dynamo, N)
     assert dynamo.protected is True and dynamo.pitr is True
+
+
+def test_a_resumed_restore_protects_again_without_a_second_update():
+    dynamo = Dynamo()
+    protect(dynamo, N)
+    protect(dynamo, N)
+    assert dynamo.updates == 1 and dynamo.protected is True and dynamo.pitr is True
+
+
+def test_a_resumed_job_that_created_another_table_stops():
+    other = "arn:aws:dynamodb:us-east-2:111122223333:table/pii-token-prod-vault-copy"
+    with pytest.raises(SystemExit, match="not pii-token-prod-vault"):
+        await_job(Backup(created=other), N, "job-1", wait=0)
+    with pytest.raises(SystemExit, match="created no resource"):
+        await_job(Backup(created=""), N, "job-1", wait=0)
 
 
 @pytest.mark.parametrize(

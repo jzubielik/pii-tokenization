@@ -110,7 +110,8 @@ def function_environment(t: Template, handler: str) -> dict:
 
 def test_the_vault_expires_its_entries_and_the_tokenizer_writes_the_expiry():
     ts = templates(vaultRetentionDays="60", memoryExpiryDays="14", runtimeMaxLifetimeSeconds="3600")
-    (table,) = ts["Vault"].find_resources("AWS::DynamoDB::GlobalTable").values()
+    vault = {"Properties": {"TableName": "pii-token-test-vault"}}
+    (table,) = ts["Vault"].find_resources("AWS::DynamoDB::GlobalTable", vault).values()
     assert table["Properties"]["TimeToLiveSpecification"] == {
         "AttributeName": "expiresAt",
         "Enabled": True,

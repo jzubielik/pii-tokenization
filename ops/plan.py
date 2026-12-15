@@ -45,6 +45,7 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "import-plan",
     "users",
     "erase",
+    "erase-replay",
     "login",
     "refresh-login",
     "run",
@@ -396,6 +397,7 @@ def aws_docker(host: Host, s: Settings, request: Request) -> list[str]:
         ("BOOTSTRAP_RELEASE_STAGE", s["BOOTSTRAP_RELEASE_STAGE"]),
         ("DAYS", get("DAYS")),
         ("RECOVERY_POINT", get("RECOVERY_POINT")),
+        ("RESTORE_JOB", get("RESTORE_JOB")),
         ("INVOCATION_LOG_RETENTION_DAYS", s["INVOCATION_LOG_RETENTION_DAYS"]),
         ("KEY_ADMIN_PRINCIPALS", s["KEY_ADMIN_PRINCIPALS"]),
         ("PIPELINE_PRINCIPALS", s["PIPELINE_PRINCIPALS"]),
@@ -485,6 +487,7 @@ AWS = {
     # The passwords go to a file under state/ (scripts/users.py), never to the screen or a log.
     "users": Aws("env", tuple(_module("users")), writable=("state",)),
     "erase": Aws("env", tuple(_module("erase")), tty=True),
+    "erase-replay": Aws("env", tuple(_module("erase", "replay"))),
     "smoke-interceptor": Aws("env", tuple(_module("smoke_interceptor"))),
     "verify-regex-engines": Aws(
         "env", tuple(_module("verify_regex_engines")), writable=("results",)

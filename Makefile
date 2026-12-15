@@ -42,7 +42,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
 .PHONY: image lock check secrets lint types test test-evals audit outdated eval-detector eval-agent measure-latency measure-token-arguments flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase erase-replay login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
 
 image:
 	docker build -t $(IMAGE) .
@@ -240,6 +240,11 @@ users:
 # the value is typed without echo, or piped on standard input; never on the command line.
 erase:
 	$(call ops,erase)
+
+# Deletes again the vault entries of every erasure in the register (scripts/erase.py), after a
+# restore of the vault returned them.
+erase-replay:
+	$(call ops,erase-replay)
 
 # Browser login of USER with PKCE (scripts/auth.py), in a container whose listener is published
 # on 127.0.0.1:8976 only: the address to open is printed, the browser on this machine comes

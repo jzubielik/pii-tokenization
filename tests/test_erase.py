@@ -1,10 +1,23 @@
 import io
+import time
 
 import pytest
 
 from infra.naming import names
+from infra.retention import DAY
+from infra.stacks.backup import RETENTION_DAYS
 from piitoken.identifiers import Identifiers
-from scripts.erase import checked_kind, hmac_key_arn, read_value
+from piitoken.vault import ErasureInterrupted, MemoryStore, Vault, local_mac
+from scripts.erase import (
+    REGISTER_SECONDS,
+    DynamoRegister,
+    checked_kind,
+    erase_recorded,
+    hmac_key_arn,
+    main,
+    read_value,
+    replay,
+)
 
 
 def test_only_a_kind_a_token_can_have_is_accepted():
@@ -43,3 +56,106 @@ class FakeCfn:
 def test_the_hmac_key_comes_from_the_keys_stack():
     n = names("dev", "111122223333", "us-east-2", "abcdef12", "test")
     assert hmac_key_arn(FakeCfn(), n) == "arn:hmac"
+
+
+class MemoryRegister:
+    def __init__(self) -> None:
+        self.recorded: list[str] = []
+
+    def record(self, index: str, now: int) -> None:
+        self.recorded.append(index)
+
+    def indexes(self) -> list[str]:
+        return list(self.recorded)
+
+
+NOW = 1_800_000_000
+
+
+def restored_copy(store: MemoryStore) -> MemoryStore:
+    """The store as a restore from a recovery point taken now would return it."""
+    copy = MemoryStore()
+    copy.items, copy.previous = dict(store.items), {k: dict(v) for k, v in store.previous.items()}
+    return copy
+
+
+def test_a_replay_deletes_what_a_restore_returned_and_keeps_the_rest():
+    vault = Vault(local_mac(b"k" * 32), MemoryStore())
+    jane, john = vault.tokenize("NAME", "Jane Doe"), vault.tokenize("NAME", "John Roe")
+    backup = restored_copy(vault.store)
+    register, now = MemoryRegister(), int(time.time())
+    assert erase_recorded(register, vault.store, vault.index("NAME", "Jane Doe"), now) == 1
+    restored = Vault(local_mac(b"k" * 32), backup)
+    assert restored.detokenize(jane) == "Jane Doe"
+    assert replay(register, restored.store, now) == (1, 1, [])
+    assert restored.detokenize(f"{jane} {john}") == f"{jane} John Roe"
+    # Nothing left to delete: the key stays recorded, and a second replay finds no entry.
+    assert replay(register, restored.store, now) == (1, 0, [])
+
+
+def test_an_erasure_is_recorded_before_the_delete_also_when_the_vault_holds_no_entry():
+    calls: list[str] = []
+    register, store = MemoryRegister(), MemoryStore()
+    register.record = lambda index, now: calls.append(f"record {index}")
+    store.find = lambda index: calls.append(f"find {index}")
+    assert erase_recorded(register, store, "mac:ab", NOW) is None
+    assert calls == ["record mac:ab", "find mac:ab"]
+
+
+def test_a_replay_reports_the_keys_whose_entries_kept_changing():
+    register = MemoryRegister()
+    register.recorded = ["mac:ab", "mac:cd"]
+    store = MemoryStore()
+
+    def find(index):
+        if index == "mac:cd":
+            raise ErasureInterrupted
+        return None
+
+    store.find = find
+    assert replay(register, store, NOW) == (2, 0, ["mac:cd"])
+
+
+def test_a_register_entry_outlives_every_recovery_point_taken_before_the_erasure():
+    assert REGISTER_SECONDS > RETENTION_DAYS * DAY
+
+
+class FakeTable:
+    def __init__(self, pages):
+        self.pages, self.requests, self.items = pages, [], []
+
+    def scan(self, **request):
+        self.requests.append(dict(request))
+        return self.pages[len(self.requests) - 1]
+
+    def put_item(self, Item):
+        self.items.append(Item)
+
+
+class FakeResource:
+    def __init__(self, table):
+        self.table = table
+
+    def Table(self, name):
+        assert name == "pii-token-dev-erasures"
+        return self.table
+
+
+def test_the_register_reads_every_page_and_writes_no_value():
+    table = FakeTable([
+        {"Items": [{"index": "mac:ab"}], "LastEvaluatedKey": {"index": "mac:ab"}},
+        {"Items": [{"index": "mac:cd"}]},
+    ])  # fmt: skip
+    register = DynamoRegister(FakeResource(table), "pii-token-dev-erasures")
+    assert register.indexes() == ["mac:ab", "mac:cd"]
+    assert table.requests[1]["ExclusiveStartKey"] == {"index": "mac:ab"}
+    assert all(r["ConsistentRead"] for r in table.requests)
+    register.record("mac:ab", NOW)
+    assert table.items == [
+        {"index": "mac:ab", "erasedAt": NOW, "expiresAt": NOW + REGISTER_SECONDS}
+    ]
+
+
+def test_an_unknown_command_does_nothing():
+    with pytest.raises(SystemExit, match="unknown command"):
+        main(["drop"])

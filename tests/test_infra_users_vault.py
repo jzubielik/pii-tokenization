@@ -93,9 +93,20 @@ def test_secret_comes_from_the_client_attribute_without_a_helper_function(app):
         assert "ManagedPolicyArns" not in role["Properties"]
 
 
+def table_named(t: Template, name: str) -> dict:
+    (table,) = t.find_resources(
+        "AWS::DynamoDB::GlobalTable", {"Properties": {"TableName": name}}
+    ).values()
+    return table
+
+
+def vault_table(t: Template) -> dict:
+    return table_named(t, "pii-token-test-vault")
+
+
 def test_vault_table(app):
     t = template(app, "PiiToken-test-Vault")
-    [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
+    table = vault_table(t)
     props = table["Properties"]
     assert props["TableName"] == "pii-token-test-vault"
     assert props["BillingMode"] == "PAY_PER_REQUEST"
@@ -225,7 +236,10 @@ def test_the_tokenizer_reads_only_the_index_and_the_restorer_only_tokens(app):
 
 def test_the_eraser_finds_by_the_index_and_deletes_but_reads_no_value(app):
     t = template(app, "PiiToken-test-Vault")
-    eraser = vault_statements(statements(t, "pii-token-test-eraser"))
+    vault_arn = {"Fn::GetAtt": [next(iter(t.find_resources(
+        "AWS::DynamoDB::GlobalTable", {"Properties": {"TableName": "pii-token-test-vault"}}
+    ))), "Arn"]}  # fmt: skip
+    eraser = [s for s in statements(t, "pii-token-test-eraser") if s["Resource"] == vault_arn]
     (find,) = [s for s in eraser if "dynamodb:GetItem" in actions([s])]
     assert actions([find]) == {"dynamodb:GetItem"}
     assert find["Condition"] == {
@@ -241,7 +255,39 @@ def test_the_eraser_finds_by_the_index_and_deletes_but_reads_no_value(app):
     assert actions(statements(t, "pii-token-test-eraser")) == {
         "dynamodb:GetItem",
         "dynamodb:DeleteItem",
+        "dynamodb:PutItem",
+        "dynamodb:Scan",
     }
+
+
+def test_the_register_of_erasures_is_written_and_read_by_the_eraser_only(app):
+    t = template(app, "PiiToken-test-Vault")
+    (register_id,) = t.find_resources(
+        "AWS::DynamoDB::GlobalTable", {"Properties": {"TableName": "pii-token-test-erasures"}}
+    )
+    register_arn = {"Fn::GetAtt": [register_id, "Arn"]}
+    reaching = {
+        role: [s for s in statements(t, role) if s["Resource"] == register_arn]
+        for role in ("pii-token-test-eraser", "pii-token-test-tokenizer", "pii-token-test-restorer")
+    }
+    (eraser,) = reaching["pii-token-test-eraser"]
+    # PutItem records an erasure, Scan reads the register for make erase-replay; no DeleteItem:
+    # entries leave by TTL only.
+    assert actions([eraser]) == {"dynamodb:PutItem", "dynamodb:Scan"}
+    assert reaching["pii-token-test-tokenizer"] == reaching["pii-token-test-restorer"] == []
+
+
+def test_the_register_of_erasures_outlives_a_restore_of_the_vault(app):
+    t = template(app, "PiiToken-test-Vault")
+    register = table_named(t, "pii-token-test-erasures")
+    props = register["Properties"]
+    assert props["KeySchema"] == [{"AttributeName": "index", "KeyType": "HASH"}]
+    assert props["TimeToLiveSpecification"] == {"AttributeName": "expiresAt", "Enabled": True}
+    assert {k: register.get(k) for k in RETAIN} == RETAIN
+    replica = props["Replicas"][0]
+    assert replica["DeletionProtectionEnabled"] is True
+    assert replica["PointInTimeRecoverySpecification"]["PointInTimeRecoveryEnabled"] is True
+    assert imported_from_keys(replica["SSESpecification"]["KMSMasterKeyId"], "VaultKey")
 
 
 def imported_from_keys(value: dict, construct_id: str) -> bool:
@@ -276,7 +322,7 @@ def test_vault_stack_creates_no_key_and_not_the_interceptor_roles(app):
 
 def test_table_uses_the_vault_key_of_the_keys_stack(app):
     t = template(app, "PiiToken-test-Vault")
-    [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
+    table = vault_table(t)
     sse = table["Properties"]["SSESpecification"]
     assert sse["SSEType"] == "KMS"
     key = table["Properties"]["Replicas"][0]["SSESpecification"]["KMSMasterKeyId"]
@@ -297,7 +343,7 @@ RETAIN = {"DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain"}
 
 def test_table_is_retained_protected_and_recoverable(app):
     t = template(app, "PiiToken-test-Vault")
-    [table] = t.find_resources("AWS::DynamoDB::GlobalTable").values()
+    table = vault_table(t)
     assert {k: table.get(k) for k in RETAIN} == RETAIN
     assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is True
     pitr = table["Properties"]["Replicas"][0]["PointInTimeRecoverySpecification"]

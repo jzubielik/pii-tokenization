@@ -69,7 +69,8 @@ BACKUP_STACK_PART = "Backup"
 # (Names.owns). A name in a synthesized template that is not listed fails tests/test_naming.py.
 COMPONENTS = (
     "agent-log-findings", "alerts", "answer-unavailable", "arguments-refused", "auditor",
-    "backup", "codedeploy", "developer", "eraser", "exchange", "external", "functions",
+    "backup", "codedeploy", "developer", "eraser", "erasures", "exchange", "external",
+    "functions",
     "gateway-entry",
     "gateway-logs-entry", "gateway-logs-tools", "gateway-tools", "gw-operator",
     "internal", "key-changes", "links-removed", "login", "memory", "probe", "prompt-attack",

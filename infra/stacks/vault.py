@@ -169,6 +169,34 @@ class VaultStack(Stack):
             )
         )
 
+        # The register of erasures: the index key of every erased value, without the value, so
+        # that make erase-replay deletes the entries a restore of the vault brings back. It is
+        # a table of its own because a restore of the vault would return the vault's items to
+        # the restored time and lose the later erasures. Not in the backup plan, which names the
+        # vault table (BackupStack); its point-in-time recovery returns it after a deletion.
+        self.erasures = dynamodb.TableV2(
+            self,
+            "Erasures",
+            table_name=n.resource("erasures"),
+            partition_key=dynamodb.Attribute(name="index", type=dynamodb.AttributeType.STRING),
+            billing=dynamodb.Billing.on_demand(),
+            time_to_live_attribute=EXPIRES_AT,
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True
+            ),
+            deletion_protection=not n.ephemeral,
+            removal_policy=retention(n),
+            encryption=dynamodb.TableEncryptionV2.customer_managed_key(self.vault_key),
+        )
+        # The eraser records an erasure and reads the register back; no other role reaches it,
+        # and no one deletes from it: entries leave by TTL.
+        eraser.add_to_principal_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:PutItem", "dynamodb:Scan"],
+                resources=[self.erasures.table_arn],
+            )
+        )
+
         self.tools = self._function(
             "Tools",
             n.resource("tools"),

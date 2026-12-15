@@ -13,8 +13,11 @@ RESTORE_PROFILE in [account.<name>]), in the prod release stage only: make resto
    import-plan finds retained data;
 6. deletion protection and point-in-time recovery are turned on (protect).
 
-The table is then adopted like any retained data: make import-plan, make import, make deploy
-(scripts/adopt.py).
+A run that stops after step 4 started the job is resumed with RESTORE_JOB=<id>, the job it
+printed: the job is awaited, its recovery point and created table are checked, and steps 5
+and 6 run, each of which may run again. The table is then adopted like any retained data: make
+import-plan, make import, make deploy (scripts/adopt.py), and make erase-replay deletes the
+entries of the erasures recorded after the recovery point was taken (runbook, section 18.2).
 """
 
 from __future__ import annotations
@@ -77,11 +80,9 @@ def choose_point(backup: Any, n: Any, given: str) -> tuple[str, datetime]:
     return latest, completed[latest]
 
 
-def restore(
-    backup: Any, n: Any, key: str, point: str, wait: int = 10, partition: str = "aws"
-) -> None:
+def start(backup: Any, n: Any, key: str, point: str, partition: str = "aws") -> str:
     path = ROLE_PATH.strip("/")
-    job = backup.start_restore_job(
+    job: str = backup.start_restore_job(
         RecoveryPointArn=point,
         IamRoleArn=f"arn:{partition}:iam::{n.account}:role/{path}/{RESTORE_SERVICE_ROLE}",
         ResourceType="DynamoDB",
@@ -91,9 +92,19 @@ def restore(
             "kmsMasterKeyArn": key,
         },
     )["RestoreJobId"]
+    return job
+
+
+def await_job(backup: Any, n: Any, job: str, wait: int = 10) -> None:
+    """Returns when the job completed and created the vault table; stops on a failed job, on
+    a job that restored into another table, or after ATTEMPTS."""
     for _ in range(ATTEMPTS):
         found = backup.describe_restore_job(RestoreJobId=job)
         if found["Status"] == "COMPLETED":
+            created = found.get("CreatedResourceArn", "")
+            if not created.endswith(f":table/{n.resource('vault')}"):
+                raise SystemExit(f"restore job {job} created {created or 'no resource'}, not "
+                                 f"{n.resource('vault')}; nothing done")  # fmt: skip
             return
         if found["Status"] in NOT_COMPLETED:
             raise SystemExit(f"restore job {job}: {found['Status']}: "
@@ -125,8 +136,9 @@ def protect(dynamodb: Any, n: Any) -> None:
     restored table has neither, make import does not write them and the following deploy sees
     no change in the template, so without this the table would stay unprotected (measured)."""
     table = n.resource("vault")
-    dynamodb.update_table(TableName=table, DeletionProtectionEnabled=True)
-    dynamodb.get_waiter("table_exists").wait(TableName=table)
+    if not dynamodb.describe_table(TableName=table)["Table"].get("DeletionProtectionEnabled"):
+        dynamodb.update_table(TableName=table, DeletionProtectionEnabled=True)
+        dynamodb.get_waiter("table_exists").wait(TableName=table)
     dynamodb.update_continuous_backups(
         TableName=table,
         PointInTimeRecoverySpecification={"PointInTimeRecoveryEnabled": True},
@@ -140,17 +152,25 @@ def main() -> int:
     require_prod(n)
     cfn, dynamodb, backup = (session.client(c) for c in ("cloudformation", "dynamodb", "backup"))
     key = vault_key_arn(cfn, n)
-    require_table_absent(dynamodb, n)
-    point, created = choose_point(backup, n, os.environ.get("RECOVERY_POINT", ""))
     table = n.resource("vault")
-    print(f"restore: {point} ({created:%Y-%m-%d %H:%M} UTC) into {table}, vault key {key}")
-    restore(backup, n, key, point, partition=me["Arn"].split(":")[1])
+    job = os.environ.get("RESTORE_JOB", "")
+    if job:
+        print(f"restore: resuming restore job {job} into {table}")
+    else:
+        require_table_absent(dynamodb, n)
+        point, created = choose_point(backup, n, os.environ.get("RECOVERY_POINT", ""))
+        print(f"restore: {point} ({created:%Y-%m-%d %H:%M} UTC) into {table}, vault key {key}")
+        job = start(backup, n, key, point, partition=me["Arn"].split(":")[1])
+        print(f"restore: restore job {job}; if this command stops, run it again with "
+              f"RESTORE_JOB={job}")  # fmt: skip
+    await_job(backup, n, job)
     check_and_tag(dynamodb, n, key)
     protect(dynamodb, n)
     print(f"restore: {table} restored, encrypted with the vault key, tagged, protected against "
           "deletion, point-in-time recovery on")  # fmt: skip
     print(f"restore: adopt it with make import-plan ENV={n.env}, make import ENV={n.env}, "
-          f"make deploy ENV={n.env}")  # fmt: skip
+          f"make deploy ENV={n.env}, then make erase-replay ENV={n.env} as the eraser before "
+          "the environment is used")  # fmt: skip
     return 0
 
 
