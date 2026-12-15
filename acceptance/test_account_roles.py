@@ -22,7 +22,6 @@ def rows() -> list[dict]:
         lambda: measure(
             os.environ.get("ACCOUNT", ""),
             os.environ.get("ACCOUNT_NAME", ""),
-            os.environ.get("BOOTSTRAP_RELEASE_STAGE", ""),
             profiles,
         )
     )

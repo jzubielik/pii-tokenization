@@ -6,8 +6,8 @@
                caller's identity in the form of the *_PRINCIPALS settings
   bootstrap    stack pii-token-cdk-policies (execution policies), stack pii-token-account
                (boundary, pii-token-key-admin, pii-token-pipeline-sso, each trusting its own
-               principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS; in the prod release
-               stage also the backup roles, BACKUP_ADMIN_PRINCIPALS and RESTORE_PRINCIPALS,
+               principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS; the backup and
+               restore roles, BACKUP_ADMIN_PRINCIPALS and RESTORE_PRINCIPALS,
                and AWS Backup's service-linked role when preflight recorded none; a trail of
                management events and its bucket when preflight recorded no trail), then cdk
                bootstrap with the qualifier piitoken, stack PiiTokenToolkit, the narrowed
@@ -105,7 +105,7 @@ def preflight(session: Any, region: str) -> dict[str, Any]:
         "logGroups": groups,
         **{
             record: role_exists(session.client("iam"), role)
-            for record, (role, _, _) in LINKED_ROLES.items()
+            for record, (role, _) in LINKED_ROLES.items()
         },
         TRAIL_RECORD: management_trail(session.client("cloudtrail"), region),
     }
@@ -170,22 +170,18 @@ def run(cmd: list[str], cwd: str | None = None) -> None:
 ROLE_PRINCIPALS = {
     KEY_ADMIN_ROLE: ("KEY_ADMIN_PRINCIPALS", "KeyAdminPrincipals"),
     PIPELINE_ROLES[1]: ("PIPELINE_PRINCIPALS", "PipelinePrincipals"),
-}
-# The backup roles exist on an account in the prod release stage only.
-PROD_ROLE_PRINCIPALS = {
     BACKUP_ADMIN_ROLE: ("BACKUP_ADMIN_PRINCIPALS", "BackupAdminPrincipals"),
     RESTORE_ROLE: ("RESTORE_PRINCIPALS", "RestorePrincipals"),
 }
 
 
-def account_role_principals(account: str, stage: str) -> dict[str, tuple[str, list[str]]]:
+def account_role_principals(account: str) -> dict[str, tuple[str, list[str]]]:
     """Each account role's template parameter and the principals it trusts; stops on a missing
     or invalid setting before anything is deployed."""
-    roles = ROLE_PRINCIPALS | (PROD_ROLE_PRINCIPALS if stage == "prod" else {})
     try:
         return {
             role: (parameter, role_principals(setting, os.environ.get(setting, ""), account))
-            for role, (setting, parameter) in roles.items()
+            for role, (setting, parameter) in ROLE_PRINCIPALS.items()
         }
     except ValueError as e:
         account = os.environ["ACCOUNT_NAME"]
@@ -193,14 +189,14 @@ def account_role_principals(account: str, stage: str) -> dict[str, tuple[str, li
 
 
 # Service-linked roles of the account that the project needs: record in the preflight file ->
-# (role, parameter of account.yaml, needed in the prod release stage only).
+# (role, parameter of account.yaml).
 LINKED_ROLES = {
-    "agentCoreServiceLinkedRole": (AGENTCORE_LINKED_ROLE, "CreateAgentCoreLinkedRole", False),
-    "backupServiceLinkedRole": (BACKUP_LINKED_ROLE, "CreateBackupLinkedRole", True),
+    "agentCoreServiceLinkedRole": (AGENTCORE_LINKED_ROLE, "CreateAgentCoreLinkedRole"),
+    "backupServiceLinkedRole": (BACKUP_LINKED_ROLE, "CreateBackupLinkedRole"),
 }
 
 
-def linked_role_parameters(stage: str, preflight_file: Path = PREFLIGHT) -> dict[str, bool]:
+def linked_role_parameters(preflight_file: Path = PREFLIGHT) -> dict[str, bool]:
     """{parameter: whether pii-token-account creates the service-linked role}: true for a
     role the account needs and did not have before the project. The answer must not change
     once the stack has created the role, so it comes from the recorded state, not from the
@@ -210,10 +206,7 @@ def linked_role_parameters(stage: str, preflight_file: Path = PREFLIGHT) -> dict
         raise SystemExit(f"{name} is missing: run make preflight ACCOUNT=<name> first")
     recorded = json.loads(preflight_file.read_text())
     found = {}
-    for record, (role, parameter, prod_only) in LINKED_ROLES.items():
-        if prod_only and stage != "prod":
-            found[parameter] = False
-            continue
+    for record, (role, parameter) in LINKED_ROLES.items():
         if record not in recorded:
             raise SystemExit(
                 f"{name} does not record whether {role} existed. While the account holds "
@@ -249,14 +242,13 @@ def bootstrap(session: Any, me: dict[str, Any], region: str) -> None:
     print(f"    qualifier {BOOTSTRAP_QUALIFIER}, Region {region}, no AdministratorAccess")
     print(f"    CDK roles trust only: {', '.join(trusted_patterns(me['Arn']))}")
     stage = os.environ["BOOTSTRAP_RELEASE_STAGE"]
-    trusted = account_role_principals(me["Account"], stage)
+    trusted = account_role_principals(me["Account"])
     for role, (_, patterns) in trusted.items():
         print(f"    {role} trusts only: {', '.join(patterns)}")
-    linked_roles = linked_role_parameters(stage)
-    for role, parameter, prod_only in LINKED_ROLES.values():
-        if stage == "prod" or not prod_only:
-            origin = "created by this stack" if linked_roles[parameter] else "existed, kept"
-            print(f"    {role}: {origin}")
+    linked_roles = linked_role_parameters()
+    for role, parameter in LINKED_ROLES.values():
+        origin = "created by this stack" if linked_roles[parameter] else "existed, kept"
+        print(f"    {role}: {origin}")
     create_trail = trail_parameter()
     origin = f"{ACCOUNT_TRAIL}, created by this stack" if create_trail else "the account's, kept"
     print(f"    trail of management events: {origin}")

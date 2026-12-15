@@ -248,7 +248,7 @@ def test_the_model_is_called_without_a_guardrail(monkeypatch):
     monkeypatch.setenv("MODEL_ID", "x")
     make_model("model")
     assert not [name for name in seen if name.startswith("guardrail")]
-    # The evaluation compares answers pair by pair (docs/evaluation.md, section 4.2).
+    # The evaluation compares answers pair by pair (docs/evaluation-method.md, section 4.2).
     assert seen["temperature"] == 0
     assert seen == model_config("x")
 

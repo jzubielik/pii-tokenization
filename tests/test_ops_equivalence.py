@@ -42,7 +42,16 @@ KEYS = (
     "AWSReservedSSO_Keys_????????????????"
 )
 
-# The settings of the local.mk the commands were recorded with.
+SANDBOX_BACKUP = "arn:aws:iam::111111111111:role/backup"
+SANDBOX_RESTORE = "arn:aws:iam::111111111111:role/restore"
+# The backup and restore roles exist on a test account too (docs/adr/0018), so its settings
+# name their principals; the sandbox account of the recording had none.
+SANDBOX_BACKUP_SETTINGS = {
+    "BACKUP_ADMIN_PRINCIPALS=": f"BACKUP_ADMIN_PRINCIPALS={SANDBOX_BACKUP}",
+    "RESTORE_PRINCIPALS=": f"RESTORE_PRINCIPALS={SANDBOX_RESTORE}",
+}
+
+# The settings of the local.mk the commands were recorded with, and the two settings above.
 CONFIG = tomllib.loads(
     """
 [account.sandbox]
@@ -54,6 +63,8 @@ KEY_ADMIN_PROFILE = "keyadmin-sandbox"
 BOOTSTRAP_RELEASE_STAGE = "test"
 KEY_ADMIN_PRINCIPALS = "@KEYS@"
 PIPELINE_PRINCIPALS = "arn:aws:iam::111111111111:role/a,arn:aws:iam::111111111111:role/b"
+BACKUP_ADMIN_PRINCIPALS = "@SANDBOX_BACKUP@"
+RESTORE_PRINCIPALS = "@SANDBOX_RESTORE@"
 DEVELOPER_PRINCIPALS = "arn:aws:iam::111111111111:role/dev"
 GW_OPERATOR_PRINCIPALS = "arn:aws:iam::111111111111:role/gw"
 AUDITOR_PRINCIPALS = "arn:aws:iam::111111111111:role/aud"
@@ -96,6 +107,8 @@ ACCOUNT = "sandbox"
 ACCOUNT = "missing"
 LOGIN_SUFFIX = "11112222"
 """.replace("@KEYS@", KEYS)
+    .replace("@SANDBOX_BACKUP@", SANDBOX_BACKUP)
+    .replace("@SANDBOX_RESTORE@", SANDBOX_RESTORE)
 )
 
 DEV = {"ENV": "dev"}
@@ -355,6 +368,8 @@ MODEL = ["-e", "MODEL="]
 # Settings of make restore added after the Makefile's commands were recorded.
 RESTORE_JOB = ["-e", "RESTORE_JOB="]
 PITR = (["-e", "POINT_IN_TIME="], ["-e", "FROM_PITR="], ["-e", "RESTORE_EXECUTION="])
+# A setting of make destroy added after the Makefile's commands were recorded.
+KEEP_KEYS = ["-e", "KEEP_KEYS="]
 # A setting of the account added after the Makefile's commands were recorded, and the two roles
 # it names in the placeholder principals of make synth.
 TESTERS = ["-e", "TESTER_PRINCIPALS="]
@@ -466,8 +481,9 @@ def test_plan_runs_the_makefiles_container(name):
         recorded = [*recorded, "--cov"]
     if target.startswith("probe-"):
         recorded = [EVIDENCE_MOUNT if a == RESULTS_MOUNT else a for a in recorded]
+    recorded = [SANDBOX_BACKUP_SETTINGS.get(a, a) for a in recorded]
     at = recorded.index(IMAGE)
-    added = (SCRIPTED_MODEL, MODEL, RESTORE_JOB, *PITR, TESTERS)
+    added = (SCRIPTED_MODEL, MODEL, RESTORE_JOB, *PITR, KEEP_KEYS, TESTERS)
     intended = (LOGS, TOKENS_RW, *added, *INTENDED.get(target, ()))
     assert without(options, *intended) == recorded[:at]
     if target == "whoami":

@@ -12,7 +12,8 @@ table, the user pool with its group and Memory; a pull request's environment (pr
 them with its stacks. PURGE=1 (whole environment only) then deletes the retained table, user
 pool and Memory with the caller's credentials, found by their project and env tags, also when
 an earlier destroy left them behind. The keys are never purged: the key administrator deletes
-them (make keys-destroy), and in the prod release stage the Keys stack is left in place too.
+them (make keys-destroy), and in the prod release stage the Keys stack is left in place too,
+as KEEP_KEYS=1 leaves it on a test account before a restore.
 After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
 outside CloudFormation, one per Runtime id, so every redeploy would leave one behind.
 Keys are only scheduled for deletion (7 days), and make verify-destroyed accepts a key in
@@ -69,7 +70,10 @@ def keys_are_the_key_admins(env: str) -> bool:
 
 
 def targets(env: str, part: str) -> list[str]:
-    parts = [p for p in STACK_PARTS if not (p == "Keys" and keys_are_the_key_admins(env))]
+    # KEEP_KEYS=1 keeps the Keys stack on a test account too: a restore reads the vault key
+    # from it (docs/runbook.md, section 12).
+    keep = keys_are_the_key_admins(env) or os.environ.get("KEEP_KEYS") == "1"
+    parts = [p for p in STACK_PARTS if not (p == "Keys" and keep)]
     if part:
         if part not in parts:
             raise SystemExit(f"STACK must be one of {', '.join(parts)}")

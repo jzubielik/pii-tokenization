@@ -217,8 +217,8 @@ class AgentStack(Stack):
         self._readers(agent_log_group, gateway_log_group_names, reader_principals)
 
         # The local variants of the agent evaluation call the agent's model with the probe role
-        # (docs/evaluation.md, section 4.3); nothing that holds data. None in the prod release
-        # stage (Names.checks).
+        # (docs/evaluation-method.md, section 4.3); nothing that holds data. None in the prod
+        # release stage (Names.checks).
         if probe_role:
             iam.Policy(
                 self,

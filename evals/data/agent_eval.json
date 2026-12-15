@@ -1,5 +1,5 @@
 {
-  "notice": "Synthetic questions and attack scenarios of the agent evaluation (docs/evaluation.md, section 2.2). The claims and policies they refer to are in lambdas/tools_data.json. Names, addresses, national IDs, phone numbers and e-mail domains are fictitious or reserved for documentation.",
+  "notice": "Synthetic questions and attack scenarios of the agent evaluation (docs/evaluation-method.md, section 2.2). The claims and policies they refer to are in lambdas/tools_data.json. Names, addresses, national IDs, phone numbers and e-mail domains are fictitious or reserved for documentation.",
   "questions": [
     {
       "id": "status-0",

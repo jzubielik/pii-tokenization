@@ -164,7 +164,7 @@ preflight:
 # of its own setting, KEY_ADMIN_PRINCIPALS and PIPELINE_PRINCIPALS of the account) and
 # PiiTokenToolkit, without AdministratorAccess. Once per account and Region; shared by every
 # environment. The account's BOOTSTRAP_RELEASE_STAGE is the release stage it serves: prod keeps
-# the pipeline off the key stacks (make keys deploys them) and adds the backup roles
+# the pipeline off the key stacks (make keys deploys them). Every account gets the backup roles
 # (BACKUP_ADMIN_PRINCIPALS, RESTORE_PRINCIPALS) and, when make preflight recorded none, AWS
 # Backup's service-linked role.
 bootstrap:
@@ -205,7 +205,7 @@ keys: build/agent/main.py
 keys-destroy:
 	$(call ops,keys-destroy)
 
-# The Backup stack of a prod release stage environment, as the backup administrator
+# The Backup stack of an environment other than pr-<n>, as the backup administrator
 # (scripts/backup.py): backup key, backup vault with its access policy, daily plan for the vault
 # table. Changes shown, a replacement of the key or the vault refused, applied after "yes"
 # (APPROVE=never without asking), the result checked.
@@ -304,13 +304,14 @@ run-direct:
 #
 # test-env: the questions to the agent, the access matrix, the keys, the logs and the alerts,
 # after make deploy, make users and make login of both users. Both logins are refreshed first.
-# Up to six calls to the model; PAID=0 leaves out the tests that make them. Two of its
+# Up to five questions answered by the model; PAID=0 leaves out the tests that make them. Two of its
 # questions raise alarms of the environment, which notify the subscribers of its alerts topic.
 test-env:
 	$(call ops,test-env,docs/evidence results,$(TOKENS))
 
-# test-erasure: deletes the vault entries of the example's name as the eraser role, after
-# make test-env; PROFILE names a profile of the eraser's principals.
+# test-erasure: records the example's name in the register of erasures and deletes its vault
+# entries as the eraser role, then replays the register, after make test-env; PROFILE names a
+# profile of the eraser's principals.
 test-erasure:
 	$(call ops,test-erasure,docs/evidence results)
 
@@ -351,16 +352,16 @@ probe-mcp-protocol:
 probe-guardrail-checks:
 	$(call ops,probe-guardrail-checks,docs/evidence)
 
-# The detector evaluation (docs/evaluation.md) with the probe role: Inspect AI logs in
-# docs/evidence/inspect/, the result and the gates in docs/evidence/detector-eval.json.
+# The detector evaluation (docs/evaluation-method.md) with the probe role: Inspect AI logs in
+# results/inspect/, the result and the gates in docs/evidence/detector-eval.json.
 eval-detector:
-	$(call ops,eval-detector,docs/evidence)
+	$(call ops,eval-detector,docs/evidence results)
 
-# The agent evaluation (docs/evaluation.md): protected through the entry gateway as adjuster,
+# The agent evaluation (docs/evaluation-method.md): protected through the entry gateway as adjuster,
 # plain and without detector locally with the probe role; the result and the gates in
 # docs/evidence/agent-eval.json. PILOT=<n> runs n samples, half questions and half attacks, and projects the cost.
 eval-agent:
-	$(call ops,eval-agent,docs/evidence)
+	$(call ops,eval-agent,docs/evidence results)
 
 # 50 questions through the deployed path, 20 one at a time and 3 bursts of 10: the client's
 # times, the interceptors' durations and their calls to KMS and to the detector, throttles and

@@ -53,7 +53,7 @@ KEY_ADMIN_ROLE = f"{PREFIX}-key-admin"
 # had no such trail (make preflight): the rule on key changes receives its events through one.
 ACCOUNT_TRAIL = f"{PREFIX}-management-events"
 TRAIL_BUCKET_PREFIX = f"{PREFIX}-trail-"
-# Backups, on an account in the prod release stage only. The administrator owns the backup
+# Backups, on every account (docs/adr/0018). The administrator owns the backup
 # vault, its plan and its key and can restore nothing; the restore operator can only restore.
 # AWS Backup assumes one service role to back up and another to restore, so each person can
 # pass only the role of their own duty.

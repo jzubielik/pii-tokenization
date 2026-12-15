@@ -1,12 +1,13 @@
 """The vault table restored, as the restore operator (pii-token-restore, RESTORE_PROFILE in
-[account.<name>]), in the prod release stage only. From a recovery point of AWS Backup: make
-restore ENV=<env> [RECOVERY_POINT=<arn>]. To a point in time (docs/adr/0016): make restore
-ENV=<env> POINT_IN_TIME=<ISO 8601 time with its zone>, then, after the damaged table was
-deleted, make restore ENV=<env> FROM_PITR=1.
+[account.<name>]), in either release stage (docs/adr/0018). From a recovery point of AWS
+Backup: make restore ENV=<env> [RECOVERY_POINT=<arn>]. To a point in time (docs/adr/0016):
+make restore ENV=<env> POINT_IN_TIME=<ISO 8601 time with its zone>, then, after the damaged
+table was deleted, make restore ENV=<env> FROM_PITR=1.
 
 From a recovery point:
 
-1. the vault key comes from the Keys stack, which a destroy leaves in place on a prod account;
+1. the vault key comes from the Keys stack, which a destroy leaves in place on a prod account
+   and with KEEP_KEYS=1 on a test account;
 2. the table must not exist: DynamoDB restores into a new table only;
 3. the recovery point is the one named, or the latest completed one of the vault;
 4. AWS Backup restores it with the restore service role under the table's fixed name,
@@ -61,7 +62,7 @@ from infra.naming import (
     ROLE_PATH,
 )
 from piitoken.vault import EXPIRES_AT
-from scripts.backup import ATTEMPTS, outputs, require_prod
+from scripts.backup import ATTEMPTS, outputs, require_retained
 from scripts.deploy import environment, stack_exists
 from scripts.keys import require_role
 
@@ -78,7 +79,8 @@ def vault_key_arn(cfn: Any, n: Any) -> str:
     stack = n.stack("Keys")
     if not stack_exists(cfn, stack):
         raise SystemExit(f"{stack} is not deployed, so the vault key is unknown: "
-                         f"make keys ENV={n.env} first; nothing done")  # fmt: skip
+                         f"make keys ENV={n.env} first on a prod account, "
+                         f"make deploy ENV={n.env} on a test account; nothing done")  # fmt: skip
     return outputs(cfn, stack)["VaultKeyArn"]
 
 
@@ -343,7 +345,7 @@ def main() -> int:
     session = boto3.Session()
     me, n = environment(session)
     require_restore(me["Arn"])
-    require_prod(n)
+    require_retained(n)
     cfn, dynamodb, backup, ssm = (
         session.client(c) for c in ("cloudformation", "dynamodb", "backup", "ssm")
     )

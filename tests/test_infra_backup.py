@@ -45,9 +45,11 @@ def role(name: str) -> str:
     return f"role{ROLE_PATH}{name}"
 
 
-def test_the_backup_stack_exists_in_the_prod_release_stage_only(test_context):
+def test_the_backup_stack_exists_in_both_release_stages_but_not_for_a_pull_request(test_context):
     assert STACK in stacks(test_context, "prod")
-    assert STACK not in stacks(test_context, "test")
+    assert STACK in stacks(test_context, "test")
+    pull_request = build({**test_context, "env": "pr-1", "releaseStage": "test"}).synth().stacks
+    assert not [s for s in pull_request if s.stack_name.endswith("-Backup")]
 
 
 def test_the_stack_creates_no_iam_and_imports_nothing(template):

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -287,6 +288,58 @@ def test_account_boundary_names_no_environment():
     assert "${Env" not in text and "aws:ResourceTag/env" not in text
 
 
+def listed(value: str | list[str]) -> list[str]:
+    return value if isinstance(value, list) else [value]
+
+
+def boundary_allows(action: str, arn: str) -> bool:
+    """Whether an Allow of the boundary without a condition covers the action on the ARN; the
+    placeholders of !Sub match any value."""
+    for st in boundary_doc()["Statement"]:
+        if st["Effect"] != "Allow" or "Condition" in st:
+            continue
+        patterns = [re.sub(r"\$\{[^}]+\}", "*", r) for r in listed(st["Resource"])]
+        if any(fnmatchcase(action, a) for a in listed(st["Action"])) and any(
+            fnmatchcase(arn, p) for p in patterns
+        ):
+            return True
+    return False
+
+
+def policy_documents(resource: dict) -> list[dict]:
+    if resource["Type"] == "AWS::IAM::Policy":
+        return [resource["Properties"]["PolicyDocument"]]
+    if resource["Type"] == "AWS::IAM::Role":
+        return [p["PolicyDocument"] for p in resource["Properties"].get("Policies", [])]
+    return []
+
+
+def test_every_table_permission_of_a_role_is_within_the_account_boundary(test_context):
+    # The boundary caps every role of an environment: an action a stack grants outside it is
+    # denied on the account, which neither cdk synth nor the template assertions show.
+    checked = 0
+    for stack in build(test_context).synth().stacks:
+        resources = stack.template["Resources"]
+        tables = {
+            logical: r["Properties"]["TableName"]
+            for logical, r in resources.items()
+            if r["Type"] == "AWS::DynamoDB::GlobalTable"
+        }
+        documents = [doc for r in resources.values() for doc in policy_documents(r)]
+        for st in (st for doc in documents for st in doc["Statement"]):
+            actions = [a for a in listed(st["Action"]) if a.startswith("dynamodb:")]
+            if st["Effect"] != "Allow" or not actions:
+                continue
+            for resource in listed(st["Resource"]):
+                logical, attribute = resource["Fn::GetAtt"]
+                assert attribute == "Arn"
+                arn = f"arn:aws:dynamodb:us-east-2:123456789012:table/{tables[logical]}"
+                for action in actions:
+                    checked += 1
+                    assert boundary_allows(action, arn), f"{action} on {tables[logical]}"
+    assert checked
+
+
 @pytest.mark.parametrize("name", [BOUNDARY_POLICY, PIPELINE_POLICY])
 def test_account_policies_fit_the_iam_size_limit(name):
     text = json.dumps(policies_of(account_resources())[name])
@@ -391,8 +444,10 @@ def statements_of(role: str) -> dict[str, dict]:
 
 
 @pytest.mark.parametrize("name", BACKUP_ROLES)
-def test_backup_roles_exist_on_a_prod_account_only(name):
-    assert roles()[name]["Condition"] == "Prod"
+def test_backup_roles_exist_on_every_account(name):
+    """Backups and restores are exercised on a test account before they are needed on a prod
+    account (docs/adr/0018)."""
+    assert "Condition" not in roles()[name]
 
 
 @pytest.mark.parametrize("name", BACKUP_SERVICE_ROLES)
@@ -533,50 +588,40 @@ def test_backup_service_role_restores_nothing_and_restore_service_role_backs_up_
     assert not [a for a in restore if "CreateBackup" in a or "StartAwsBackupJob" in a]
 
 
-def test_backup_linked_role_is_created_only_on_a_prod_account_that_had_none():
+def test_backup_linked_role_is_created_only_on_an_account_that_had_none():
     template = load("account.yaml")
     assert template["Resources"]["BackupLinkedRole"]["Condition"] == "BackupLinkedRole"
-    assert template["Conditions"]["BackupLinkedRole"] == [
-        "Prod",
-        ["CreateBackupLinkedRole", "true"],
-    ]
+    assert template["Conditions"]["BackupLinkedRole"] == ["CreateBackupLinkedRole", "true"]
     assert template["Parameters"]["CreateBackupLinkedRole"]["Default"] == "false"
 
 
-def test_backup_principals_are_required_in_the_prod_release_stage_only(monkeypatch):
+def test_backup_principals_are_required_in_every_release_stage(monkeypatch):
     for setting in ("KEY_ADMIN_PRINCIPALS", "PIPELINE_PRINCIPALS"):
         monkeypatch.setenv(setting, SSO)
     monkeypatch.setenv("ACCOUNT_NAME", "sandbox")
     monkeypatch.delenv("BACKUP_ADMIN_PRINCIPALS", raising=False)
     monkeypatch.delenv("RESTORE_PRINCIPALS", raising=False)
-    assert set(account_role_principals("123456789012", "test")) == {
-        KEY_ADMIN_ROLE, PIPELINE_ROLES[1]
-    }  # fmt: skip
     with pytest.raises(SystemExit, match="BACKUP_ADMIN_PRINCIPALS"):
-        account_role_principals("123456789012", "prod")
+        account_role_principals("123456789012")
     monkeypatch.setenv("BACKUP_ADMIN_PRINCIPALS", SSO)
     monkeypatch.setenv("RESTORE_PRINCIPALS", SSO)
-    assert set(account_role_principals("123456789012", "prod")) == set(ROLE_PRINCIPALS)
+    assert set(account_role_principals("123456789012")) == set(ROLE_PRINCIPALS)
 
 
 def test_linked_role_decisions_come_from_the_recorded_state(tmp_path):
     record = tmp_path / "preflight.json"
     with pytest.raises(SystemExit, match="make preflight"):
-        linked_role_parameters("test", record)
+        linked_role_parameters(record)
     record.write_text(json.dumps({"region": "us-east-2"}))
     with pytest.raises(SystemExit, match="does not record"):
-        linked_role_parameters("test", record)
+        linked_role_parameters(record)
     record.write_text(json.dumps({"agentCoreServiceLinkedRole": False}))
-    assert linked_role_parameters("test", record) == {
-        "CreateAgentCoreLinkedRole": True,
-        "CreateBackupLinkedRole": False,
-    }
     with pytest.raises(SystemExit, match="AWSServiceRoleForBackup"):
-        linked_role_parameters("prod", record)
+        linked_role_parameters(record)
     record.write_text(
         json.dumps({"agentCoreServiceLinkedRole": True, "backupServiceLinkedRole": False})
     )
-    assert linked_role_parameters("prod", record) == {
+    assert linked_role_parameters(record) == {
         "CreateAgentCoreLinkedRole": False,
         "CreateBackupLinkedRole": True,
     }

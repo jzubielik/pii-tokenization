@@ -23,6 +23,8 @@ ACCOUNT = {
     "BOOTSTRAP_RELEASE_STAGE": "test",
     "KEY_ADMIN_PRINCIPALS": "arn:aws:iam::111111111111:role/k",
     "PIPELINE_PRINCIPALS": "arn:aws:iam::111111111111:role/p",
+    "BACKUP_ADMIN_PRINCIPALS": "arn:aws:iam::111111111111:role/b",
+    "RESTORE_PRINCIPALS": "arn:aws:iam::111111111111:role/r",
 }
 DATA = {
     "account": {"sandbox": ACCOUNT},

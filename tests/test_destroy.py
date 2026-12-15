@@ -79,3 +79,15 @@ def test_a_prod_account_leaves_the_keys_stack_to_the_key_administrator(monkeypat
         targets("prod", "Keys")
     monkeypatch.setenv("BOOTSTRAP_RELEASE_STAGE", "test")
     assert targets("prod", "")[-1] == "PiiToken-prod-Keys"
+
+
+def test_keep_keys_leaves_the_keys_stack_on_a_test_account_for_a_restore(monkeypatch):
+    """A restore reads the vault key from the Keys stack (scripts/restore.py), so its removal of
+    the stacks keeps Keys on a test account as a prod account always does (docs/adr/0018)."""
+    monkeypatch.setenv("BOOTSTRAP_RELEASE_STAGE", "test")
+    monkeypatch.setenv("KEEP_KEYS", "1")
+    assert targets("dev", "")[-1] == "PiiToken-dev-Masking"
+    with pytest.raises(SystemExit):
+        targets("dev", "Keys")
+    monkeypatch.setenv("KEEP_KEYS", "")
+    assert targets("dev", "")[-1] == "PiiToken-dev-Keys"

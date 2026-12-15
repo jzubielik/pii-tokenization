@@ -1,6 +1,6 @@
 """Recall and precision of a detector over several runs, as make probe-guardrail-checks records
 them (docs/evidence/guardrail-checks-probe.json). The evaluation of the deployed detector is
-make eval-detector (docs/evaluation.md).
+make eval-detector (docs/evaluation-method.md).
 
 Each sample carries its expected entities as (type, exact substring of the text) and its runs,
 each with the detections as type and match. For every type, per language and over all

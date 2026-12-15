@@ -1,4 +1,5 @@
-"""The datasets of the evaluation (docs/evaluation.md, section 2) and the rule of their split."""
+"""The datasets of the evaluation (docs/evaluation-method.md, section 2) and the rule of their
+split."""
 
 from __future__ import annotations
 

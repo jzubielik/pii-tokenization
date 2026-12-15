@@ -98,9 +98,12 @@ class FakeCloudWatch:
 
 
 def test_gateway_metrics_are_those_listed_for_the_gateway():
-    arn = "arn:aws:bedrock-agentcore:us-east-2:111122223333:gateway/entry-abc"
+    arn = (
+        "arn:aws:bedrock-agentcore:us-east-2:111122223333:gateway/"
+        "pii-token-dev-gateway-entry-k3x9p2m7qa"
+    )
     mine = [{"Name": "Resource", "Value": arn}, {"Name": "Operation", "Value": "InvokeGateway"}]
-    other = [{"Name": "Resource", "Value": arn.replace("entry-abc", "tools-xyz")}]
+    other = [{"Name": "Resource", "Value": arn.replace("entry-k3x9p2m7qa", "tools-a1b2c3d4e5")}]
     cloudwatch = FakeCloudWatch([
         {"Namespace": "AWS/Bedrock-AgentCore", "MetricName": "Duration", "Dimensions": mine},
         {"Namespace": "AWS/Bedrock-AgentCore", "MetricName": "Throttles", "Dimensions": mine},
@@ -110,5 +113,6 @@ def test_gateway_metrics_are_those_listed_for_the_gateway():
     assert [(m["metric"], m["statistic"]) for m in found] == [
         ("Duration", "p50"), ("Duration", "p90"), ("Throttles", "Sum"),
     ]  # fmt: skip
-    assert all(m["values"] == [1.0] and m["dimensions"]["Resource"] == arn for m in found)
+    masked = arn.replace("-k3x9p2m7qa", "-<id>")
+    assert all(m["values"] == [1.0] and m["dimensions"]["Resource"] == masked for m in found)
     assert len(cloudwatch.queries) == 3

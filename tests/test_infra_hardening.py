@@ -12,8 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module", params=["test", "prod"])
-def templates(request, test_context) -> dict[str, dict]:
-    context = {**test_context, "releaseStage": request.param}
+def stage(request) -> str:
+    return request.param
+
+
+@pytest.fixture(scope="module")
+def templates(stage, test_context) -> dict[str, dict]:
+    context = {**test_context, "releaseStage": stage}
     return {s.stack_name: s.template for s in build(context).synth().stacks}
 
 
@@ -93,15 +98,15 @@ def test_a_role_that_trusts_the_account_names_the_principals_it_admits(templates
                 assert patterns and all(":role/" in p or ":user/" in p for p in patterns), name
 
 
-def test_the_roles_of_the_checks_trust_the_testers_only(templates):
+def test_the_roles_of_the_checks_trust_the_testers_only(templates, stage):
     trusted = {
         role["Properties"]["RoleName"]: role["Properties"]["AssumeRolePolicyDocument"]["Statement"]
         for role in resources(templates, "AWS::IAM::Role").values()
         if role["Properties"].get("RoleName", "").endswith(("-tester", "-probe"))
     }
-    # The Backup stack marks the prod release stage, which has no roles of the checks.
-    prod = any(stack.endswith("-Backup") for stack in templates)
-    assert set(trusted) == (set() if prod else {"pii-token-test-tester", "pii-token-test-probe"})
+    # The prod release stage has no roles of the checks.
+    expected = set() if stage == "prod" else {"pii-token-test-tester", "pii-token-test-probe"}
+    assert set(trusted) == expected
     for [statement] in trusted.values():
         assert statement["Condition"] == {
             "ArnLike": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/team/testers"]}

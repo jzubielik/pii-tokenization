@@ -48,9 +48,9 @@ TESTER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWS
 # role, separated by spaces: one for each person who holds a role, and the account
 # administrator's. Each must be let in exactly where the settings above name it.
 # SEPARATION_PROFILES = "pii-keys pii-deploy pii-backup pii-restore <aws-cli-profile>"
-# Only for an account in the prod release stage: the backup administrator's profile (make
-# backup, backup-now, backup-destroy; role_arn .../role/pii-token/pii-token-backup-admin), and
-# who administers the backups and who restores.
+# The backup administrator's profile (make backup, backup-now, backup-destroy; role_arn
+# .../role/pii-token/pii-token-backup-admin), and who administers the backups and who restores.
+# Both principal lists are required by make bootstrap in either release stage.
 # BACKUP_ADMIN_PROFILE = "pii-token-backup-admin-sandbox"
 # The restore operator's profile (make restore; role_arn .../role/pii-token/pii-token-restore).
 # RESTORE_PROFILE = "pii-token-restore-sandbox"

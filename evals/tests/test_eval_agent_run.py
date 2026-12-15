@@ -163,11 +163,11 @@ def test_the_held_out_questions_run_apart_and_do_not_reach_the_gates(tmp_path):
     }  # fmt: skip
     assert all(len(s["correct"]) == 30 for s in held["variants"].values())
     assert re.fullmatch(r"[0-9a-f]{64}", held["dataset"]) and held["dataset"] != report["dataset"]
-    assert held["usage"]["runs"] == 30 and len(held["inspectLogs"]) == 3
+    assert held["usage"]["runs"] == 30
     assert report["passed"] and report["failures"] == []
     assert sum(report["variants"][PROTECTED]["correct"].values()) == 100
     assert not any("-h" in i for s in report["variants"].values() for i in s["correct"])
-    assert len(report["inspectLogs"]) == 3 + 4
+    assert len(list(tmp_path.glob("*.eval"))) == 3 + 4 + 3
 
 
 def test_the_pilot_leaves_the_held_out_questions_out(tmp_path):

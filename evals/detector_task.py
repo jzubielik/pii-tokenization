@@ -1,4 +1,4 @@
-"""The detector evaluation as an Inspect AI task (docs/evaluation.md, sections 2.1 and 7).
+"""The detector evaluation as an Inspect AI task (docs/evaluation-method.md, sections 2.1 and 7).
 
 The solver sends each text to InvokeGuardrailChecks as the tokenizer does (checks_request and
 assessed of lambdas/interceptor.py) and keeps the answer: the findings and the score of every

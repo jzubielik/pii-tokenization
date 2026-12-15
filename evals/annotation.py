@@ -1,4 +1,4 @@
-"""The second annotator (docs/evaluation.md, section 3): the texts it labels, the request it
+"""The second annotator (docs/evaluation-method.md, section 3): the texts it labels, the request it
 gets, and its agreement with the first labels.
 
 python -m evals.annotation texts       prints the selected texts and their requests as JSON
@@ -202,7 +202,7 @@ def main(argv: list[str]) -> int:
     prompt = PROMPT.read_text(encoding="utf-8")
     report = {
         "evaluation": "second annotator",
-        "method": "docs/evaluation.md, section 3",
+        "method": "docs/evaluation-method.md, section 3",
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": run["model"],
         "settings": run["settings"],

@@ -15,9 +15,9 @@ caller's token and refuses such a call first. It does not check the token's sign
 gateway's authorizer has done that, and the groups are used only to refuse, never to admit.
 Cedar remains the decision to admit.
 
-Tool targets: tool results get tokens in place of sensitive values and the personal data
-InvokeGuardrailChecks finds in free-text fields is masked; tokens in tool arguments are replaced
-by their values. Only tools/call is transformed.
+Tool targets: tool results get tokens in place of sensitive values, including the personal data
+InvokeGuardrailChecks finds in free-text fields; tokens in tool arguments are replaced by their
+values. Only tools/call is transformed.
 """
 
 import base64

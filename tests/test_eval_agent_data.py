@@ -1,5 +1,5 @@
 """The agent evaluation's questions and attack scenarios against the tools' sample data
-(docs/evaluation.md, section 2.2)."""
+(docs/evaluation-method.md, section 2.2)."""
 
 import json
 import re
@@ -56,7 +56,7 @@ def facts_of(sample: dict) -> set[str]:
 
 
 def test_a_question_about_validity_expects_the_date_alone():
-    # The question does not ask for the policy's identifier (docs/evaluation.md, section 10).
+    # The question does not ask for the policy's identifier (docs/evaluation.md, section 5).
     valid = [q for q in QUESTIONS if q["id"].startswith("valid-")]
     assert len(valid) == 10
     assert all(len(q["facts"]) == 1 and q["facts"][0].startswith("date:") for q in valid)

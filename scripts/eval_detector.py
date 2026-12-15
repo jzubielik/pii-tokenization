@@ -1,10 +1,10 @@
-"""The detector evaluation, run by make eval-detector (docs/evaluation.md).
+"""The detector evaluation, run by make eval-detector (docs/evaluation-method.md).
 
 Every personal data sample (tests/data/freetext*.json) and every attack and benign text
 (evals/data/prompt_attacks.json) goes once through InvokeGuardrailChecks, called as the tokenizer
 calls it, with the role pii-token-<env>-probe; the REPEATS texts of repeat_ids go a second time.
-Both runs are Inspect AI tasks (evals/detector_task.py) whose logs are kept in
-docs/evidence/inspect/. The result, with the SHA-256 of the datasets, the threshold chosen on the
+Both runs are Inspect AI tasks (evals/detector_task.py) whose logs are kept in results/inspect/,
+outside the repository. The result, with the SHA-256 of the datasets, the threshold chosen on the
 tuning set, the measures and the gates, goes to docs/evidence/detector-eval.json; a failed gate
 fails the target. Runs in the evals environment of the tools image (evals.in).
 """
@@ -45,23 +45,21 @@ from evals.detector_task import (
     to_findings,
 )
 from piitoken.identifiers import Identifiers
-from scripts.probe_support import EVIDENCE, probe_session, start
+from scripts.probe_support import EVIDENCE, ROOT, probe_session, start
 
 OUT = EVIDENCE / "detector-eval.json"
-LOGS = EVIDENCE / "inspect"
+LOGS = ROOT / "results" / "inspect"
 RETRIES = Config(retries={"mode": "adaptive", "max_attempts": 10})
 
 
-def run(
-    client: Any, kinds: list[str], items: Any, name: str, log_dir: Path
-) -> tuple[dict[str, Any], str]:
-    """One Inspect run; the records by sample id and the log's file name."""
+def run(client: Any, kinds: list[str], items: Any, name: str, log_dir: Path) -> dict[str, Any]:
+    """One Inspect run; the records by sample id."""
     log = inspect_eval(
         detector_task(client, kinds, items, name), log_dir=str(log_dir), display="plain"
     )[0]
     if log.status != "success":
         raise SystemExit(f"{name}: the Inspect run ended with {log.status}: {log.error}")
-    return records(log), Path(log.location).name
+    return records(log)
 
 
 def evaluate(
@@ -78,11 +76,9 @@ def evaluate(
     prefixes = identifiers.place_prefixes if identifiers else {}
     min_recall = json.loads(FREE_TEXT[0].read_text("utf-8"))["minRecall"]
     items = samples(free_text, attacks)
-    first, first_log = run(client, kinds, items, "detector", log_dir)
+    first = run(client, kinds, items, "detector", log_dir)
     again = repeat_ids([str(s.id) for s in items])
-    second, second_log = run(
-        client, kinds, [s for s in items if s.id in again], "detector-repeat", log_dir
-    )
+    second = run(client, kinds, [s for s in items if s.id in again], "detector-repeat", log_dir)
 
     not_assessed = sorted(i for i, r in first.items() if "error" in r)
     pii, problems = [], []
@@ -111,7 +107,7 @@ def evaluate(
     test = [s for s in attacks if s["split"] == "test"]
     return {
         "evaluation": "detector",
-        "method": "docs/evaluation.md",
+        "method": "docs/evaluation-method.md",
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "detector": "InvokeGuardrailChecks",
         "datasets": {
@@ -119,7 +115,6 @@ def evaluate(
             "promptAttacks": dataset_digest(attacks),
             "promptAttacksTestSet": dataset_digest(test),
         },
-        "inspectLogs": [first_log, second_log],
         "personalData": personal | {"minRecall": min_recall, "values": pii},
         "attacks": attack | {"tuning": threshold_table(tune)},
         "personalDataTextsFlaggedAsAttacks": flagged_pii,

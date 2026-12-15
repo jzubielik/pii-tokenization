@@ -1,5 +1,5 @@
 """PiiToken-<env>-Backup as the backup administrator (pii-token-backup-admin,
-BACKUP_ADMIN_PROFILE in [account.<name>]), in the prod release stage only:
+BACKUP_ADMIN_PROFILE in [account.<name>]), in either release stage (docs/adr/0018):
 
   deploy   make backup: the stack through a change set with the caller's credentials
            (scripts/keys.py apply_as_caller): changes printed, a replacement or removal of the
@@ -50,10 +50,10 @@ def require_backup_admin(caller_arn: str, target: str) -> None:
     require_role(caller_arn, BACKUP_ADMIN_ROLE, target, "BACKUP_ADMIN_PROFILE")
 
 
-def require_prod(n: Any) -> None:
-    if n.release_stage != "prod":
-        raise SystemExit(f"{n.env} is in the {n.release_stage} release stage: backups exist "
-                         "in the prod release stage only; nothing done")  # fmt: skip
+def require_retained(n: Any) -> None:
+    if n.ephemeral:
+        raise SystemExit(f"{n.env} is a pull request's environment: its data goes with its "
+                         "stacks, so it has no backups; nothing done")  # fmt: skip
 
 
 def retention_days(given: str) -> int:
@@ -222,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     session = boto3.Session()
     me, n = environment(session)
     require_backup_admin(me["Arn"], targets[command])
-    require_prod(n)
+    require_retained(n)
     partition = me["Arn"].split(":")[1]
     cfn, kms, backup = (session.client(c) for c in ("cloudformation", "kms", "backup"))
     if command == "destroy":

@@ -185,7 +185,8 @@ def build(context: dict[str, Any] | None = None) -> App:
         periods=periods,
         scripted_model=scripted,
     )
-    if n.release_stage == "prod":
+    if not n.ephemeral:
+        # A pull request's environment deletes its data with its stacks: nothing to back up.
         BackupStack(app, n.stack(BACKUP_STACK_PART), **common())
     boundary = f"arn:{Aws.PARTITION}:iam::{n.account}:policy/{BOUNDARY_POLICY}"
     Aspects.of(app).add(RoleRules(boundary))

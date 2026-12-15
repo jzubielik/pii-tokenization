@@ -13,7 +13,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 #   environments' stacks); no IAM, no key administration. -sso gives an operator exactly the
 #   pipeline's permissions. pii-token-pipeline-github (GitHub OIDC, same policy) is added when
 #   the repository is connected.
-# - On an account in the prod release stage, the backup roles: pii-token-backup-admin (vault,
+# - The backup roles, on every account (docs/adr/0018): pii-token-backup-admin (vault,
 #   plan and key of the backups; restores nothing), pii-token-restore (restores; manages
 #   nothing), the two roles AWS Backup assumes (pii-token-backup-service,
 #   pii-token-restore-service), and AWS Backup's service-linked role when the account had none.
@@ -41,11 +41,11 @@ Parameters:
   BackupAdminPrincipals:
     Type: CommaDelimitedList
     Default: ""
-    Description: ARN patterns of the principals that may assume pii-token-backup-admin (BACKUP_ADMIN_PRINCIPALS in [account.<name>]; prod only)
+    Description: ARN patterns of the principals that may assume pii-token-backup-admin (BACKUP_ADMIN_PRINCIPALS in [account.<name>])
   RestorePrincipals:
     Type: CommaDelimitedList
     Default: ""
-    Description: ARN patterns of the principals that may assume pii-token-restore (RESTORE_PRINCIPALS in [account.<name>]; prod only)
+    Description: ARN patterns of the principals that may assume pii-token-restore (RESTORE_PRINCIPALS in [account.<name>])
   CreateBackupLinkedRole:
     Type: String
     AllowedValues: ["true", "false"]
@@ -67,7 +67,7 @@ Conditions:
   Prod: !Equals [!Ref ReleaseStage, prod]
   ManagementEventsTrail: !Equals [!Ref CreateManagementEventsTrail, "true"]
   AgentCoreLinkedRole: !Equals [!Ref CreateAgentCoreLinkedRole, "true"]
-  BackupLinkedRole: !And [!Condition Prod, !Equals [!Ref CreateBackupLinkedRole, "true"]]
+  BackupLinkedRole: !Equals [!Ref CreateBackupLinkedRole, "true"]
 
 Resources:
   PermissionsBoundaryPolicy:
@@ -166,6 +166,12 @@ Resources:
             Effect: Allow
             Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:DeleteItem]
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-vault
+          - Sid: ErasureRegister
+            # make erase records an erasure, make erase-replay reads the register back
+            # (docs/adr/0015). Index keys only, no values.
+            Effect: Allow
+            Action: [dynamodb:PutItem, dynamodb:Scan]
+            Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-erasures
           - Sid: DataKeys
             # The keys of the environments (infra/stacks/encryption.py); each role's own policy
             # names its environment and narrows the service with kms:ViaService. Key ids are
@@ -444,11 +450,10 @@ Resources:
               ArnLike:
                 aws:PrincipalArn: !Ref PipelinePrincipals
 
-  # Backups exist only for production data: the four roles below and AWS Backup's
-  # service-linked role are created on an account in the prod release stage only.
+  # The backup and restore roles exist on every account, so a restore is exercised on a test
+  # account before a prod account needs it (docs/adr/0018).
   BackupAdminRole:
     Type: AWS::IAM::Role
-    Condition: Prod
     Properties:
       RoleName: pii-token-backup-admin
       Path: /pii-token/
@@ -577,7 +582,6 @@ Resources:
 
   RestoreRole:
     Type: AWS::IAM::Role
-    Condition: Prod
     Properties:
       RoleName: pii-token-restore
       Path: /pii-token/
@@ -674,7 +678,6 @@ Resources:
     # DynamoDBBackupResourcePermissions, DynamodbBackupPermissions, KMSDynamoDBPermissions),
     # on the vault tables and the project's keys only.
     Type: AWS::IAM::Role
-    Condition: Prod
     Properties:
       RoleName: pii-token-backup-service
       Path: /pii-token/
@@ -717,7 +720,6 @@ Resources:
     # writes table items, as that policy does: only AWS Backup assumes it, and only
     # pii-token-restore can pass it.
     Type: AWS::IAM::Role
-    Condition: Prod
     Properties:
       RoleName: pii-token-restore-service
       Path: /pii-token/
@@ -770,7 +772,6 @@ Resources:
     # read and write the restored table, so the restore operator passes this role and reads
     # nothing. The vault key admits it in the Keys stack (infra/stacks/keys.py).
     Type: AWS::IAM::Role
-    Condition: Prod
     Properties:
       RoleName: pii-token-pitr-automation
       Path: /pii-token/

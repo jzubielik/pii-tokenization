@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import acceptance.conftest as fixtures
 import piitoken.vault as vault
+import scripts.erase as erasure
 import scripts.mcp_call as mcp_call
 import scripts.run as run
 import scripts.verify_alerts as alerts
@@ -161,9 +162,24 @@ def _span_measure(session, account, env, group, ask, clock=None) -> dict:
     }
 
 
-def _erase(mac, store, kind: str, value: str, now: int) -> int | None:
-    erased.append(value)
-    return 1 if erased.count(value) == 1 else None
+def _erase_index(store, index: str, now: int) -> int | None:
+    erased.append(index)
+    return 1 if erased.count(index) == 1 else None
+
+
+class _Register:
+    """The register of erasures of the environment, in memory."""
+
+    recorded: list[str] = []
+
+    def __init__(self, resource: object, table: str) -> None:
+        assert table == f"pii-token-{ENV}-erasures"
+
+    def record(self, index: str, now: int) -> None:
+        self.recorded.append(index)
+
+    def indexes(self) -> list[str]:
+        return list(self.recorded)
 
 
 @contextmanager
@@ -182,7 +198,7 @@ def _repeat_key_policy(key_session, key_arn: str) -> None:
     notifications.append({"detail": detail})
 
 
-def _rows(account: str, name: str, stage: str, profiles: list[str]) -> list[dict]:
+def _rows(account: str, name: str, profiles: list[str]) -> list[dict]:
     if not profiles:
         raise SystemExit("SEPARATION_PROFILES is missing in [account.sandbox] of local.toml")
     roles = ("pii-token-key-admin", "pii-token-pipeline-sso")
@@ -236,7 +252,9 @@ def pytest_configure(config) -> None:
     gateway_logs.settled_entries = lambda logs, groups, start_ms: [{"body": {"log": "sent"}}]
     model_log.places_of_run = _places
     span_values.measure = _span_measure
-    vault.erase = _erase
     vault.kms_mac = lambda client, key_id: None
+    vault.index_of = lambda mac, kind, value: f"mac:{kind}:{value}"
+    vault.erase_index = erasure.erase_index = _erase_index
+    erasure.DynamoRegister = _Register
     vault.DynamoStore = lambda resource, table: None
     role_separation.measure = _rows

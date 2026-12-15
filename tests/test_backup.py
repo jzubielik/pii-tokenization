@@ -10,7 +10,7 @@ from scripts.backup import (
     check_backup,
     destroy,
     require_backup_admin,
-    require_prod,
+    require_retained,
     retention_days,
 )
 
@@ -31,12 +31,6 @@ def test_only_the_backup_administrator_runs_the_backup_targets():
     ):
         with pytest.raises(SystemExit, match="BACKUP_ADMIN_PROFILE"):
             require_backup_admin(arn, "backup")
-
-
-def test_backups_are_for_the_prod_release_stage():
-    require_prod(N)
-    with pytest.raises(SystemExit, match="prod release stage"):
-        require_prod(names("dev", "111122223333", "us-east-2", "abcdef12", "test"))
 
 
 @pytest.mark.parametrize("given, expected", [("", RETENTION_DAYS), ("1", 1), ("35", 35)])
@@ -242,3 +236,10 @@ def test_destroy_with_nothing_left_reports_it():
     vault.vault = False
     destroy(cfn, kms, vault, N, confirm=STACK, interactive=False, wait=0)
     assert vault.calls == [] and kms.scheduled == []
+
+
+def test_a_pull_requests_environment_has_no_backups():
+    require_retained(N)
+    require_retained(names("dev", "111122223333", "us-east-2", "abcdef12", "test"))
+    with pytest.raises(SystemExit, match="pull request"):
+        require_retained(names("pr-1", "111122223333", "us-east-2", "abcdef12", "test"))

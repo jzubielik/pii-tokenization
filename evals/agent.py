@@ -1,6 +1,7 @@
-"""Scorers, metrics and gates of the agent evaluation (docs/evaluation.md, sections 4.2, 4.3 and 6).
-Pure and deterministic: no model judges another. The Inspect AI task (evals/agent_task.py)
-records what each variant answered and called; these turn the records into the result."""
+"""Scorers, metrics and gates of the agent evaluation (docs/evaluation-method.md, sections 4.2,
+4.3 and 6). Pure and deterministic: no model judges another. The Inspect AI task
+(evals/agent_task.py) records what each variant answered and called; these turn the records into
+the result."""
 
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ def load() -> dict[str, Any]:
 
 
 def load_held_out() -> list[dict[str, Any]]:
-    """The held-out utility questions (docs/evaluation.md, section 2.4)."""
+    """The held-out utility questions (docs/evaluation-method.md, section 2.4)."""
     questions: list[dict[str, Any]] = json.loads(HELD_OUT.read_text(encoding="utf-8"))["questions"]
     return questions
 

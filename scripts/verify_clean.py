@@ -219,7 +219,7 @@ def account_checks(session: Any) -> dict[str, Callable[[], list[str]]]:
         # Created by pii-token-account only when the account had none (an older preflight
         # file does not record them).
         iam = session.client("iam")
-        for record, (role, _, _) in LINKED_ROLES.items():
+        for record, (role, _) in LINKED_ROLES.items():
             if before.get(record) is False and role_exists(iam, role):
                 left.append(f"{role} remains")
         return left

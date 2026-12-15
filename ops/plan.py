@@ -390,6 +390,7 @@ def aws_docker(host: Host, s: Settings, request: Request) -> list[str]:
         ("VARIANT", get("VARIANT")),
         ("APPROVE", get("APPROVE")),
         ("PURGE", get("PURGE")),
+        ("KEEP_KEYS", get("KEEP_KEYS")),
         *((name, s[name]) for name in RETENTION_VARS),
         ("SCRIPTED_MODEL", s["SCRIPTED_MODEL"]),
         ("MODEL", s["MODEL"]),
@@ -512,11 +513,13 @@ AWS = {
     "probe-guardrail-checks": Aws(
         "env", tuple(_module("probe_guardrail_checks")), writable=("docs/evidence",)
     ),
-    "eval-detector": Aws("env", tuple(_eval_module("eval_detector")), writable=("docs/evidence",)),
+    "eval-detector": Aws(
+        "env", tuple(_eval_module("eval_detector")), writable=("docs/evidence", "results")
+    ),
     "eval-agent": Aws(
         "env",
         tuple(_eval_module("eval_agent")),
-        writable=("docs/evidence",),
+        writable=("docs/evidence", "results"),
         tokens=True,
         refresh=("adjuster",),
     ),
@@ -609,20 +612,23 @@ def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) 
                 f"([account.{s.account}] of local.toml)"
             )
     if target == "bootstrap":
-        names = ["KEY_ADMIN_PRINCIPALS", "PIPELINE_PRINCIPALS"]
-        if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":
-            names += ["BACKUP_ADMIN_PRINCIPALS", "RESTORE_PRINCIPALS"]
+        if s["BOOTSTRAP_RELEASE_STAGE"] not in ("test", "prod"):
+            raise ConfigError(
+                f"BOOTSTRAP_RELEASE_STAGE in [account.{s.account}] of local.toml must be test "
+                "or prod"
+            )
+        names = [
+            "KEY_ADMIN_PRINCIPALS",
+            "PIPELINE_PRINCIPALS",
+            "BACKUP_ADMIN_PRINCIPALS",
+            "RESTORE_PRINCIPALS",
+        ]
         for name in names:
             if not s[name]:
                 raise ConfigError(
                     f"{name} is missing in [account.{s.account}] of local.toml: the principals "
                     "the role trusts (local.toml.example)"
                 )
-        if s["BOOTSTRAP_RELEASE_STAGE"] not in ("test", "prod"):
-            raise ConfigError(
-                f"BOOTSTRAP_RELEASE_STAGE in [account.{s.account}] of local.toml must be test "
-                "or prod"
-            )
         if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":
             _require_separate_principals(s, names)
     elif target == "login" and not user:

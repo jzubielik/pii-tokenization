@@ -1,4 +1,4 @@
-"""Backups of the vault table, in the prod release stage only.
+"""Backups of the vault table, in either release stage (docs/adr/0018).
 
 make backup deploys this stack as pii-token-backup-admin with its own credentials; the pipeline
 has no part in it (infra/bootstrap). The table and the roles are named, not imported, so the

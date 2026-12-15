@@ -1,4 +1,4 @@
-"""The three variants of the agent evaluation (docs/evaluation.md, section 4.3). Each is a
+"""The three variants of the agent evaluation (docs/evaluation-method.md, section 4.3). Each is a
 function from a question to a record: the HTTP status, the answer, the tools called, whether a
 tool result was withheld, the barrier violations seen, and the model's token usage where known.
 

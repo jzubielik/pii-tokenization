@@ -117,9 +117,11 @@ def test_erasure_is_a_run_of_its_own(tmp_path):
     assert code == 0
     assert document["tests"] == [
         {
-            "test": "acceptance/test_erasure.py::test_erase_removes_entries_then_reports_no_entry",
+            "test": "acceptance/test_erasure.py::"
+            "test_erase_records_the_value_deletes_its_entries_and_replay_reads_the_register",
             "outcome": "passed",
             "tokensRestorableBefore": 1,
+            "recordedErasures": 1,
         }
     ]
 

@@ -4,7 +4,8 @@
   its users and does not delegate to the account, so no IAM policy can widen it.
 - HMAC key: the vault's index of values. Losing or replacing it leaves every stored value
   unfindable, so a value seen again gets a new token, and HMAC keys have no automatic or
-  on-demand rotation (KMS guide, "Rotate AWS KMS keys"). Only the tokenizer computes MACs.
+  on-demand rotation (KMS guide, "Rotate AWS KMS keys"). Only the tokenizer, and the eraser for
+  make erase, compute MACs.
 - Memory key: session history. Its users are roles of later stacks (Runtime, developer), and a
   key policy may name only roles that exist (KMS PutKeyPolicy), so it delegates to the account
   and IAM decides (infra/stacks/encryption.py memory_key).
@@ -111,55 +112,55 @@ class KeysStack(Stack):
 
         # A restore from a backup (make restore) creates the table again under this key: the
         # role AWS Backup assumes for it calls Decrypt, DescribeKey and CreateGrant through
-        # DynamoDB (CloudTrail). The backup roles exist on an account in the prod release stage
-        # only (infra/bootstrap/account.yaml), and a key policy may name only roles that exist.
+        # DynamoDB (CloudTrail). The backup and restore roles exist on every account
+        # (infra/bootstrap/account.yaml, docs/adr/0018); a key policy may name only roles that
+        # exist, so make bootstrap precedes the Keys stack.
         restore = []
-        if n.release_stage == "prod":
-            restore.append(
-                iam.PolicyStatement(
-                    sid="RestoreServiceThroughDynamoDB",
-                    principals=[
-                        iam.ArnPrincipal(
-                            self._role_arn(f"{ROLE_PATH.strip('/')}/{RESTORE_SERVICE_ROLE}")
-                        )
-                    ],
-                    actions=["kms:Decrypt", "kms:DescribeKey", "kms:CreateGrant"],
-                    resources=["*"],
-                    conditions=via_dynamodb,
-                )
+        restore.append(
+            iam.PolicyStatement(
+                sid="RestoreServiceThroughDynamoDB",
+                principals=[
+                    iam.ArnPrincipal(
+                        self._role_arn(f"{ROLE_PATH.strip('/')}/{RESTORE_SERVICE_ROLE}")
+                    )
+                ],
+                actions=["kms:Decrypt", "kms:DescribeKey", "kms:CreateGrant"],
+                resources=["*"],
+                conditions=via_dynamodb,
             )
-            # A backup reads the table: the role AWS Backup assumes for it decrypts with this
-            # key (measured: without the statement the backup job fails, "no resource-based
-            # policy allows the kms:Decrypt action").
-            restore.append(
-                iam.PolicyStatement(
-                    sid="BackupServiceThroughDynamoDB",
-                    principals=[
-                        iam.ArnPrincipal(
-                            self._role_arn(f"{ROLE_PATH.strip('/')}/{BACKUP_SERVICE_ROLE}")
-                        )
-                    ],
-                    actions=["kms:Decrypt"],
-                    resources=["*"],
-                    conditions=via_dynamodb,
-                )
+        )
+        # A backup reads the table: the role AWS Backup assumes for it decrypts with this
+        # key (measured: without the statement the backup job fails, "no resource-based
+        # policy allows the kms:Decrypt action").
+        restore.append(
+            iam.PolicyStatement(
+                sid="BackupServiceThroughDynamoDB",
+                principals=[
+                    iam.ArnPrincipal(
+                        self._role_arn(f"{ROLE_PATH.strip('/')}/{BACKUP_SERVICE_ROLE}")
+                    )
+                ],
+                actions=["kms:Decrypt"],
+                resources=["*"],
+                conditions=via_dynamodb,
             )
-            # A restore to a point in time (docs/adr/0016): the role of the AWS-owned runbook
-            # calls RestoreTableToPointInTime with this key as the new table's key, which
-            # DynamoDB uses as for any table under a customer managed key.
-            restore.append(
-                iam.PolicyStatement(
-                    sid="PitrAutomationThroughDynamoDB",
-                    principals=[
-                        iam.ArnPrincipal(
-                            self._role_arn(f"{ROLE_PATH.strip('/')}/{PITR_AUTOMATION_ROLE}")
-                        )
-                    ],
-                    actions=DATA,
-                    resources=["*"],
-                    conditions=via_dynamodb,
-                )
+        )
+        # A restore to a point in time (docs/adr/0016): the role of the AWS-owned runbook
+        # calls RestoreTableToPointInTime with this key as the new table's key, which
+        # DynamoDB uses as for any table under a customer managed key.
+        restore.append(
+            iam.PolicyStatement(
+                sid="PitrAutomationThroughDynamoDB",
+                principals=[
+                    iam.ArnPrincipal(
+                        self._role_arn(f"{ROLE_PATH.strip('/')}/{PITR_AUTOMATION_ROLE}")
+                    )
+                ],
+                actions=DATA,
+                resources=["*"],
+                conditions=via_dynamodb,
             )
+        )
         self.vault_key = self._key(
             "VaultKey",
             f"Encryption of the {n.resource('vault')} table",

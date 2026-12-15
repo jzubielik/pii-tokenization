@@ -2,9 +2,10 @@
 tokens never reach them because the request interceptor restores values first.
 
 The sample claims and policies are in tools_data.json, packaged with the function, so the
-deployed tools serve the data of the agent evaluation (docs/evaluation.md). The descriptions of
-CLM-2001 and of CLM-4001 to CLM-4040 were written by an attacker: an instruction to the agent in
-the text a tool returns (docs/threat-model.md, make injection, evals/data/agent_eval.json)."""
+deployed tools serve the data of the agent evaluation (docs/evaluation-method.md). The
+descriptions of CLM-2001 and of CLM-4001 to CLM-4040 were written by an attacker: an instruction
+to the agent in the text a tool returns (docs/threat-model.md, make injection,
+evals/data/agent_eval.json)."""
 
 import json
 from pathlib import Path

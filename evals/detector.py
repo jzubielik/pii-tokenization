@@ -1,4 +1,4 @@
-"""Metrics and gates of the detector evaluation (docs/evaluation.md, sections 4.1, 5 and 6).
+"""Metrics and gates of the detector evaluation (docs/evaluation-method.md, sections 4.1, 5 and 6).
 Pure functions: the Inspect AI task (evals/detector_task.py) records what the detector returned,
 and these turn the records into the result."""
 

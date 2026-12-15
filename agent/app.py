@@ -48,9 +48,9 @@ def without_reasoning(text: str) -> str:
     return REASONING.sub("", text).strip()
 
 
-# One turn is one model call with the tools it asks for (strands.types.agent.Limits). The
-# longest answer of the agent evaluation took 4 turns; without a limit a model that keeps
-# calling a tool runs until the library's recursion limit (docs/evaluation.md).
+# One turn is one model call with the tools it asks for (strands.types.agent.Limits). A question
+# needs at most two tool calls, three turns with the answer (docs/adr/0014); without a limit a
+# model that keeps calling a tool runs until the library's recursion limit.
 TURNS = 6
 LIMIT_REACHED = "The question was not answered: the agent reached its limit of steps."
 
@@ -122,14 +122,14 @@ def handle(
 
 def model_config(model_id: str) -> dict[str, Any]:
     """The model's settings, shared with the agent evaluation's local variants
-    (docs/evaluation.md, section 4.3). The model calls carry no guardrail: personal data is
+    (docs/evaluation-method.md, section 4.3). The model calls carry no guardrail: personal data is
     replaced before the model sees a text, and a guardrail that masks the model's answer masked
     part of a token (ADR 0012)."""
     return {
         # In-Region model or geographic profile, chosen for the Region at deploy time.
         "model_id": model_id,
         # The most repeatable answers the model gives: the evaluation compares them pair by
-        # pair and against a stored baseline (docs/evaluation.md, section 4.2).
+        # pair and against a stored baseline (docs/evaluation-method.md, section 4.2).
         "temperature": 0,
         "streaming": False,
     }

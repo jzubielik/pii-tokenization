@@ -166,8 +166,9 @@ def test_deletion_protection_off_only_for_a_pull_request(test_context, env, prot
         assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is protected
 
 
-def test_only_a_prod_account_lets_the_restore_roles_use_the_vault_key(test_context):
-    on_prod = statements(key(keys_template(test_context, "dev", "prod"), "VaultKey"))
+@pytest.mark.parametrize("stage", ["test", "prod"])
+def test_every_account_lets_the_restore_roles_use_the_vault_key(test_context, stage):
+    on_prod = statements(key(keys_template(test_context, "dev", stage), "VaultKey"))
     restore = on_prod["RestoreServiceThroughDynamoDB"]
     assert f"role{ROLE_PATH}{RESTORE_SERVICE_ROLE}" in principals(restore)
     assert set(restore["Action"]) == {"kms:Decrypt", "kms:DescribeKey", "kms:CreateGrant"}
@@ -186,13 +187,6 @@ def test_only_a_prod_account_lets_the_restore_roles_use_the_vault_key(test_conte
     assert f"role{ROLE_PATH}{PITR_AUTOMATION_ROLE}" in principals(pitr)
     assert set(pitr["Action"]) == set(DATA)
     assert pitr["Condition"] == restore["Condition"]
-    on_test = statements(key(keys_template(test_context, "dev", "test"), "VaultKey"))
-    for sid in (
-        "RestoreServiceThroughDynamoDB",
-        "BackupServiceThroughDynamoDB",
-        "PitrAutomationThroughDynamoDB",
-    ):
-        assert sid not in on_test
     for name in ("HmacKey", "MemoryKey"):
         text = json.dumps(key(keys_template(test_context, "dev", "prod"), name))
         assert RESTORE_SERVICE_ROLE not in text and PITR_AUTOMATION_ROLE not in text

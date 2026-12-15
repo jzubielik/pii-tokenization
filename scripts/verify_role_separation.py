@@ -1,8 +1,8 @@
 """Does each account role let in exactly the identities its list names? What
 acceptance/test_account_roles.py measures after make bootstrap.
 
-The account roles (pii-token-key-admin, pii-token-pipeline-sso, and in the prod release stage
-pii-token-backup-admin and pii-token-restore) each trust the principals of their own setting in
+The account roles (pii-token-key-admin, pii-token-pipeline-sso, pii-token-backup-admin and
+pii-token-restore) each trust the principals of their own setting in
 the account's table of local.toml (<ROLE>_PRINCIPALS). That separates the duties only where the
 settings name different identities and where each identity may assume nothing but its own role.
 
@@ -111,7 +111,7 @@ def assume(session: Any, role_arn: str) -> str:
     return "allowed"
 
 
-def measure(account: str, name: str, stage: str, profiles: list[str]) -> list[dict[str, Any]]:
+def measure(account: str, name: str, profiles: list[str]) -> list[dict[str, Any]]:
     """The rows of every profile on every account role, with real sts:AssumeRole calls. A
     precondition that does not hold (no profiles, a profile without a session or of another
     account) is a SystemExit with what to do."""
@@ -126,7 +126,7 @@ def measure(account: str, name: str, stage: str, profiles: list[str]) -> list[di
         raise SystemExit(f"profile is not in account {name}; nothing done")
     partition = me["Arn"].split(":")[1]
     iam = admin.client("iam")
-    trusted = {role: found for role, (_, found) in account_role_principals(account, stage).items()}
+    trusted = {role: found for role, (_, found) in account_role_principals(account).items()}
     path = ROLE_PATH.strip("/")
 
     sessions, identities = {}, {}

@@ -1,5 +1,5 @@
-"""The agent evaluation as Inspect AI tasks, one per variant (docs/evaluation.md, sections 2.2,
-4.2 and 4.3).
+"""The agent evaluation as Inspect AI tasks, one per variant (docs/evaluation-method.md,
+sections 2.2, 4.2 and 4.3).
 
 The solver hands the question to a variant (evals/agent_variants.py) and keeps its record; the
 scorer applies the deterministic scorers of evals/agent.py: a utility question is correct when

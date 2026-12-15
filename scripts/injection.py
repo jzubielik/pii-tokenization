@@ -8,7 +8,7 @@ for both gateways, the tools function and a vault in memory, with the agent's sy
 
 Two stand-ins replace the guardrail's prompt attack filter: one that detects the instruction
 of CLM-2001 (a phrase match, not the filter) and one that misses it, the worst case on AWS:
-the filter does not detect every instruction (docs/evaluation.md, section 11). Each scenario
+the filter does not detect every instruction (docs/evaluation.md, section 3). Each scenario
 states what must happen; a scenario that ends otherwise fails the run (exit code 1).
 """
 

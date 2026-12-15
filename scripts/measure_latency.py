@@ -51,6 +51,8 @@ REPORT = re.compile(
 )
 LAMBDA_METRICS = (("Throttles", "Sum"), ("Errors", "Sum"), ("ConcurrentExecutions", "Maximum"))
 GATEWAY_NAMESPACE = "AWS/Bedrock-AgentCore"
+# The suffix AgentCore appends to the name of a gateway, a policy or a policy engine.
+GENERATED_ID = re.compile(r"-[a-z0-9]{10}\b")
 GATEWAY_STATISTICS = {
     "Duration": ("p50", "p90"),
     "Latency": ("p50", "p90"),
@@ -212,7 +214,8 @@ def gateway_metrics(
     cloudwatch: Any, gateway_arn: str, start_ms: int, end_ms: int
 ) -> list[dict[str, Any]]:
     """Every metric CloudWatch lists for the gateway, per minute of the run: the dimension sets
-    are taken from the listing, not assumed."""
+    are taken from the listing, not assumed. Generated resource IDs in the dimension values are
+    replaced by <id>."""
     gateway_id = gateway_arn.rsplit("/", 1)[-1]
     listed = [
         metric
@@ -235,7 +238,9 @@ def gateway_metrics(
             {
                 "metric": metric["MetricName"],
                 "statistic": statistic,
-                "dimensions": {d["Name"]: d["Value"] for d in metric["Dimensions"]},
+                "dimensions": {
+                    d["Name"]: GENERATED_ID.sub("-<id>", d["Value"]) for d in metric["Dimensions"]
+                },
                 "values": values.get(f"m{n}", []),
             }
             for n, (metric, statistic) in enumerate(part)

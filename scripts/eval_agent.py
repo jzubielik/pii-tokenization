@@ -1,4 +1,4 @@
-"""The agent evaluation, run by make eval-agent (docs/evaluation.md).
+"""The agent evaluation, run by make eval-agent (docs/evaluation-method.md).
 
 Every utility question and attack scenario of evals/data/agent_eval.json goes once through each
 variant (evals/agent_variants.py): protected through the deployed entry gateway with the login
@@ -6,15 +6,15 @@ of adjuster, plain and without detector locally with the agent's model under the
 pii-token-<env>-probe. The REPEATS questions of repeat_ids go twice more through protected and
 plain. The held-out questions of evals/data/agent_eval_heldout.json go once through each variant
 in runs of their own and are reported under heldOut, outside the gates. Each run is an Inspect AI
-task (evals/agent_task.py) whose log is kept in docs/evidence/inspect/. The tools the protected
+task (evals/agent_task.py) whose log is kept in results/inspect/. The tools the protected
 variant called and its withheld results are read from the interceptors' log records of each
 run's time window, so its runs go one at a time.
 
 PILOT=<n> runs n samples in each variant only, half utility questions and half attack scenarios
 spread over the dataset (pilot_samples), and reports the model's token usage and the cost of the
-full run projected per kind, to confirm the estimate of docs/evaluation.md, section 8, before the
-rest; the result goes to docs/evidence/agent-eval-pilot.json and has no gates. Otherwise the
-result, with the SHA-256 of the dataset, the measures and the gates, goes to
+full run projected per kind, to confirm the estimate of docs/evaluation-method.md, section 8,
+before the rest; the result goes to docs/evidence/agent-eval-pilot.json and has no gates.
+Otherwise the result, with the SHA-256 of the dataset, the measures and the gates, goes to
 docs/evidence/agent-eval.json, and a failed gate fails the target. The model is the one the
 environment was deployed with (docs/adr/0014); with another model than the default both files
 carry its name (out_path). Runs in the evaluation environment of the tools image (evals.in).
@@ -63,15 +63,15 @@ from lambdas.tools import DATA
 from piitoken.identifiers import Identifiers
 from scripts.auth import Endpoints, access_token
 from scripts.mcp_call import gateway_url, post, stack_outputs
-from scripts.probe_support import EVIDENCE, probe_session, start
+from scripts.probe_support import EVIDENCE, ROOT, probe_session, start
 from scripts.verify_gateway_logs import role_session
 from scripts.verify_model_log import runtime_role_name
 
-LOGS = EVIDENCE / "inspect"
+LOGS = ROOT / "results" / "inspect"
 USER = "adjuster"
 RETRIES = Config(retries={"mode": "adaptive", "max_attempts": 10})
 TOKENS = ("inputTokens", "outputTokens")
-# us-east-2, USD per million input and output tokens (docs/evaluation.md, section 8).
+# us-east-2, USD per million input and output tokens (docs/evaluation-method.md, section 8).
 PRICES = {"amazon.nova-micro-v1:0": (0.035, 0.14), "amazon.nova-lite-v1:0": (0.06, 0.24)}
 PROTECTED, PLAIN, WITHOUT = "protected", "plain", "without-detector"
 
@@ -219,13 +219,11 @@ def evaluate(
 
     report: dict[str, Any] = {
         "evaluation": "agent",
-        "method": "docs/evaluation.md",
+        "method": "docs/evaluation-method.md",
         "model": model,
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "dataset": digest(data["questions"] + data["attacks"]),
         "toolData": digest(list(claims.values())),
-        "inspectLogs": [r["log"] for r in runs.values()]
-        + [r["log"] for rs in repeats.values() for r in rs],
         "variants": {v: summary(r["records"], by_id, claims) for v, r in runs.items()},
         "usage": usage_cost(
             [rec for v in (PLAIN, WITHOUT) if v in runs for rec in runs[v]["records"].values()],
@@ -288,7 +286,6 @@ def held_out_report(
     local = [rec for v in (PLAIN, WITHOUT) if v in held for rec in held[v]["records"].values()]
     return {
         "dataset": digest(questions),
-        "inspectLogs": [r["log"] for r in held.values()],
         "variants": {v: {k: s[k] for k in kept} for v, s in summaries.items()},
         "usage": usage_cost(local, model),
         "records": {v: r["records"] for v, r in held.items()},
