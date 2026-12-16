@@ -291,6 +291,17 @@ def test_a_question_without_a_mode_is_answered_by_the_model(handler):
     assert decode(out["http"]["transformedGatewayRequest"]["body"])["mode"] == "model"
 
 
+@pytest.mark.parametrize("mode", [[], {}, ["model"], 1, None])
+def test_a_mode_that_is_not_a_string_is_refused(handler, caplog, mode):
+    """A failure of the tokenizer raises an alarm that rolls a deployment back: a request any
+    signed-in user can send must be refused, not fail."""
+    with caplog.at_level(logging.INFO):
+        status, error = reply(handler(request_event(encode({"prompt": QUESTION, "mode": mode})),
+                                      CONTEXT))  # fmt: skip
+    assert (status, error) == (400, {"error": "mode must be one of ['model']"})
+    assert "interceptor-failed" not in caplog.text
+
+
 def test_the_scripted_model_is_refused_unless_the_environment_is_deployed_with_it(vault):
     request = request_event(encode({"prompt": QUESTION, "mode": "scripted"}))
     tokenizer = Tokenizer(Identifiers.load(), vault)

@@ -249,7 +249,9 @@ def _agent_request(
         return _agent_reply(request_id, 400, {"error": "body must be JSON"})
     if not isinstance(request, dict) or not isinstance(request.get("prompt"), str):
         return _agent_reply(request_id, 400, {"error": "field prompt (string) required"})
-    if request.setdefault("mode", MODEL_MODE) not in modes:
+    mode = request.setdefault("mode", MODEL_MODE)
+    # A list or an object is not hashable: tested against the set, it would fail the tokenizer.
+    if not isinstance(mode, str) or mode not in modes:
         return _agent_reply(request_id, 400, {"error": _mode_refusal(modes)})
     if len(request["prompt"]) > MAX_QUESTION:
         return _agent_reply(request_id, 413, {"error": "question too long"}, "QuestionTooLong")
