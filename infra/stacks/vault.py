@@ -107,9 +107,11 @@ class VaultStack(Stack):
             time_to_live_attribute=EXPIRES_AT,
             # Data: retained on stack deletion or replacement (make destroy PURGE=1 deletes it),
             # protected against deletion and recoverable to any second of the last 35 days. A
-            # pull request's environment (n.ephemeral) deletes it with the stack.
+            # pull request's environment (n.ephemeral) deletes it with the stack, and has no
+            # point-in-time recovery: DynamoDB keeps a system backup of a deleted table that
+            # had it for 35 days.
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
-                point_in_time_recovery_enabled=True
+                point_in_time_recovery_enabled=not n.ephemeral
             ),
             deletion_protection=not n.ephemeral,
             removal_policy=retention(n),
@@ -188,7 +190,7 @@ class VaultStack(Stack):
             billing=dynamodb.Billing.on_demand(),
             time_to_live_attribute=EXPIRES_AT,
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
-                point_in_time_recovery_enabled=True
+                point_in_time_recovery_enabled=not n.ephemeral
             ),
             deletion_protection=not n.ephemeral,
             removal_policy=retention(n),
