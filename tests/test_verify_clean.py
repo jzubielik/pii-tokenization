@@ -91,11 +91,13 @@ def test_a_key_whose_state_cannot_be_read_is_a_warning_and_not_left():
 
 
 class AccountSession:
-    def __init__(self, tagged: list[str], kms) -> None:
+    def __init__(self, tagged: list[str], kms, tags: dict[str, list[dict]] | None = None) -> None:
+        tags = tags or {}
         self.clients = {
             "cloudformation": Client("list_stacks", [{"StackSummaries": []}]),
             "resourcegroupstaggingapi": Client("get_resources", [
-                {"ResourceTagMappingList": [{"ResourceARN": arn} for arn in tagged]}]),
+                {"ResourceTagMappingList": [{"ResourceARN": arn, "Tags": tags.get(arn, [])}
+                                            for arn in tagged]}]),
             "kms": kms,
         }  # fmt: skip
 
@@ -119,6 +121,13 @@ def test_unbootstrap_refuses_while_a_key_of_the_project_is_not_scheduled_for_del
 
 def test_keys_scheduled_for_deletion_leave_unbootstrap_free():
     assert keys_left(AccountSession([TABLE, KEY], Kms("PendingDeletion"))) == []
+
+
+def test_the_key_of_the_account_layer_does_not_hold_unbootstrap_back():
+    """make unbootstrap deletes the stack of the account layer itself, and its key with it."""
+    layer = [{"Key": "project", "Value": "pii-tokenization"},
+             {"Key": "layer", "Value": "account"}]  # fmt: skip
+    assert keys_left(AccountSession([KEY], Kms("Enabled"), tags={KEY: layer})) == []
 
 
 def test_a_key_whose_state_cannot_be_read_counts_as_left_for_unbootstrap():

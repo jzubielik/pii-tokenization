@@ -354,8 +354,12 @@ def keys_left(session: Any) -> list[str]:
     tagged = paged(tagging, "get_resources", "ResourceTagMappingList",
                    TagFilters=[{"Key": "project", "Values": [PROJECT]}])  # fmt: skip
     kms, left = session.client("kms"), []
-    for arn in (str(r["ResourceARN"]) for r in tagged):
+    for resource in tagged:
+        arn = str(resource["ResourceARN"])
         if ":kms:" not in arn or ":key/" not in arn:
+            continue
+        # The key of the account layer is deleted with its stack, by make unbootstrap itself.
+        if {"Key": "layer", "Value": "account"} in resource.get("Tags", []):
             continue
         try:
             if kms.describe_key(KeyId=arn)["KeyMetadata"]["KeyState"] in KEY_GONE:
