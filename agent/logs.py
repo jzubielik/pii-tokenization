@@ -4,7 +4,8 @@ The agent's own lines (logger ``agent``) are JSON with error types only. Librari
 of an error into the line (bedrock-agentcore 1.27.0, session_manager.py: ``"Failed to create
 message in AgentCore Memory: %s", e``), and such a text can quote the failed request, a stored
 message among them. A library's line is therefore written as its wording only: bedrock-agentcore
-and strands pass values as logging arguments, never inside the message.
+and strands pass values as logging arguments, never inside the message. mcp formats them into
+the message, and at INFO and above none is a tool argument or result (docs/adr/0013).
 """
 
 import json

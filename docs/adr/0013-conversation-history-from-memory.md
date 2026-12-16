@@ -42,7 +42,11 @@ Properties of Memory relevant to a history:
    the session manager for a conversation, and `kms:Decrypt` on the Memory key through AgentCore.
 6. **Log lines of libraries are written without their values** ([`agent/logs.py`](../../agent/logs.py)). The session
    manager logs the text of a failed call, which can quote a stored message; the log handler of
-   the agent keeps the wording of a library's line and the types of its errors only.
+   the agent keeps the wording of a library's line and the types of its errors only. The handler
+   that `bedrock-agentcore` adds to its own logger, which would write each line with its values,
+   is removed when the application is created. The `mcp` library formats its values into the
+   wording; at INFO and above these are the MCP session ID, tool names, event names, status
+   codes and the text of a failed session termination, none of them a tool argument or result.
 
 ## Consequences
 

@@ -182,6 +182,11 @@ def create_app() -> Any:
     from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
     app = BedrockAgentCoreApp()
+    # The library gives its logger a handler of its own, which writes each record with its
+    # arguments; without it, the records reach the filtered handler of the root (agent/logs.py).
+    library = logging.getLogger("bedrock_agentcore.app")
+    for handler in list(library.handlers):
+        library.removeHandler(handler)
 
     @app.entrypoint
     def invoke(payload: dict[str, Any], context: Any) -> dict[str, Any]:

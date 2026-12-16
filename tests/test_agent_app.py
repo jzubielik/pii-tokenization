@@ -236,6 +236,19 @@ def test_runtime_app_builds():
     assert app is not None
 
 
+def test_the_runtime_library_logs_only_through_the_filtered_handler(monkeypatch, capfd):
+    """BedrockAgentCoreApp gives its logger a handler of its own, which writes each record with
+    its arguments beside the line agent/logs.py writes without them."""
+    import logging
+
+    library = logging.getLogger("bedrock_agentcore.app")
+    monkeypatch.setattr(library, "handlers", [])  # as in a new process
+    create_app()
+    assert library.handlers == [] and library.propagate
+    library.info("session of %s", "12345678903")
+    assert "12345678903" not in capfd.readouterr().err
+
+
 def test_the_model_is_called_without_a_guardrail(monkeypatch):
     # A guardrail on the model calls masked part of a token in an answer (ADR 0012).
     import sys
