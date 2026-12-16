@@ -166,6 +166,18 @@ def test_deletion_protection_off_only_for_a_pull_request(test_context, env, prot
         assert table["Properties"]["Replicas"][0]["DeletionProtectionEnabled"] is protected
 
 
+@pytest.mark.parametrize(("env", "recoverable"), [("pr-1", False), ("dev", True)])
+def test_point_in_time_recovery_off_only_for_a_pull_request(test_context, env, recoverable):
+    # DynamoDB keeps a system backup of a deleted table with point-in-time recovery for 35 days.
+    app = build({**test_context, "env": env})
+    vault = app.synth().get_stack_by_name(f"PiiToken-{env}-Vault").template
+    tables = resources(vault, "AWS::DynamoDB::GlobalTable").values()
+    assert len(tables) == 2
+    for table in tables:
+        spec = table["Properties"]["Replicas"][0]["PointInTimeRecoverySpecification"]
+        assert spec["PointInTimeRecoveryEnabled"] is recoverable
+
+
 @pytest.mark.parametrize("stage", ["test", "prod"])
 def test_every_account_lets_the_restore_roles_use_the_vault_key(test_context, stage):
     on_prod = statements(key(keys_template(test_context, "dev", stage), "VaultKey"))
@@ -187,6 +199,12 @@ def test_every_account_lets_the_restore_roles_use_the_vault_key(test_context, st
     assert f"role{ROLE_PATH}{PITR_AUTOMATION_ROLE}" in principals(pitr)
     assert set(pitr["Action"]) == set(DATA)
     assert pitr["Condition"] == restore["Condition"]
+    # The operator turns time to live on after a restore: DynamoDB decrypts for that caller.
+    operator = on_prod["RestoreOperatorThroughDynamoDB"]
+    assert f"role{ROLE_PATH}pii-token-restore" in principals(operator)
+    assert RESTORE_SERVICE_ROLE not in json.dumps(operator)
+    assert operator["Action"] == "kms:Decrypt"
+    assert operator["Condition"] == restore["Condition"]
     for name in ("HmacKey", "MemoryKey"):
         text = json.dumps(key(keys_template(test_context, "dev", "prod"), name))
         assert RESTORE_SERVICE_ROLE not in text and PITR_AUTOMATION_ROLE not in text

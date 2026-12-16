@@ -529,11 +529,13 @@ def test_restore_role_only_restores():
         statements["VaultTableMetadata"]["Resource"] + "-pitr",
     ]
     start = statements["StartPitrRestore"]
-    assert [r.rsplit(":", 1)[-1] for r in start["Resource"][:1]] == [
-        f"document/{PITR_DOCUMENT}"
-    ]  # fmt: skip
-    assert start["Resource"][1].endswith(":automation-execution/*")
+    assert start["Resource"].rsplit(":", 1)[-1] == f"document/{PITR_DOCUMENT}"
     assert start["Condition"] == {"StringEquals": {"ssm:DocumentVersion": PITR_DOCUMENT_VERSION}}
+    # The execution the call creates: with the version condition on it the call is refused.
+    execution = statements["StartPitrExecution"]
+    assert execution["Action"] == "ssm:StartAutomationExecution"
+    assert execution["Resource"].endswith(":automation-execution/*")
+    assert "Condition" not in execution
     # No item of a table is read, and no other document is run.
     assert not [a for a in actions if a.startswith("dynamodb:") and
                 a.split(":")[1] in ("GetItem", "Query", "Scan", "BatchGetItem")]  # fmt: skip

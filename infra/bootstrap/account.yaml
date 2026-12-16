@@ -648,12 +648,17 @@ Resources:
                 # AWS-owned document's ARN has no account.
                 Effect: Allow
                 Action: ssm:StartAutomationExecution
-                Resource:
-                  - !Sub arn:${AWS::Partition}:ssm:*:*:document/AWS-RestoreDynamoDbTable
-                  - !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:*:document/AWS-RestoreDynamoDbTable
                 Condition:
                   StringEquals:
                     ssm:DocumentVersion: "1"
+              - Sid: StartPitrExecution
+                # The execution the call creates. The call needs both resources, so only the
+                # document above can be started; with the version condition on this resource
+                # the call is refused (AccessDenied 2026-12-16).
+                Effect: Allow
+                Action: ssm:StartAutomationExecution
+                Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*
               - Sid: PitrRestoreStatus
                 Effect: Allow
                 Action: ssm:GetAutomationExecution

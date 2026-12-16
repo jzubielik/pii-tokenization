@@ -40,6 +40,7 @@ from infra.naming import (
     BOOTSTRAP_QUALIFIER,
     KEY_ADMIN_ROLE,
     PITR_AUTOMATION_ROLE,
+    RESTORE_ROLE,
     RESTORE_SERVICE_ROLE,
     ROLE_PATH,
     Names,
@@ -157,6 +158,21 @@ class KeysStack(Stack):
                     )
                 ],
                 actions=DATA,
+                resources=["*"],
+                conditions=via_dynamodb,
+            )
+        )
+        # After a restore the operator turns time to live on for the table (scripts/restore.py,
+        # protect), and DynamoDB decrypts with this key for the caller of UpdateTimeToLive
+        # (measured: "no resource-based policy allows the kms:Decrypt action"). The operator's
+        # role has no permission to read an item (infra/bootstrap/account.yaml).
+        restore.append(
+            iam.PolicyStatement(
+                sid="RestoreOperatorThroughDynamoDB",
+                principals=[
+                    iam.ArnPrincipal(self._role_arn(f"{ROLE_PATH.strip('/')}/{RESTORE_ROLE}"))
+                ],
+                actions=["kms:Decrypt"],
                 resources=["*"],
                 conditions=via_dynamodb,
             )
