@@ -293,7 +293,10 @@ def _agent_response(
         return _agent_reply(request_id, 403, {"error": "forbidden"}, "CallerUnknown")
     try:
         shown, removed = without_links(answer["answer"])
-        answer["answer"], tokens = tokenizer.vault.restored(shown)
+        restored, tokens = tokenizer.vault.restored(shown)
+        # A restored value, from a tool result, can complete the syntax of a link.
+        answer["answer"], completed = without_links(restored)
+        removed += completed
     except Exception as exc:
         return _agent_reply(request_id, 502, {"error": "answer unavailable"}, type(exc).__name__)
     # The agent has no task that needs a link: one in an answer is a model that followed an

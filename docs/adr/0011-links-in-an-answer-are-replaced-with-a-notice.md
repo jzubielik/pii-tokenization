@@ -43,13 +43,14 @@ Published guidance states that detection and prompts do not close this path:
 ## Decision
 
 1. **The restorer replaces every link of an answer with a notice of fixed text** before it
-   restores the remaining tokens (`without_links` in [`piitoken/vault.py`](../../piitoken/vault.py)):
+   restores the remaining tokens, and again after it, because a restored value from a tool
+   result can complete the syntax of a link (`without_links` in [`piitoken/vault.py`](../../piitoken/vault.py)):
 
    | Form | Replacement |
    | --- | --- |
-   | Markdown image | `[image removed]` |
+   | Markdown image: every `![`, with its destination or reference where present | `[image removed]` |
    | Markdown link | Its label, followed by `[link removed]` |
-   | Reference definition, URL with a scheme, `www.` or `mailto:` address | `[link removed]` |
+   | Reference definition: from `]:` to the end of the line, in a quote, a list item or at the top level; URL with a scheme, `www.` or `mailto:` address | `[link removed]` |
    | HTML tag | `[markup removed]` |
 
    The notice carries no part of what it replaces. The agent has no task that requires a link;
@@ -75,7 +76,8 @@ Published guidance states that detection and prompts do not close this path:
 - The compliance of the model is not reduced: the control removes the effect, not the cause.
   Memory records the answer as written by the model, with the link and with tokens only.
 - Text in the form of a link is replaced as well, such as a URL written by a claimant and quoted
-  by the model. The record of the claim remains its source.
+  by the model, or a label followed by a colon in a sentence (`[POL-77]: active`). The record of
+  the claim remains its source.
 - Forms that a client can fetch and the pattern does not cover (CSS `url()`, a host name without
   a scheme) are covered by the client requirements of [threat model, section 8](../threat-model.md#8-requirements-for-a-client-that-renders-the-answer).
 

@@ -142,10 +142,11 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
   in its address. Without a control, the restorer would restore the tokens and a rendering client
   would fetch the URL.
 - **Control (deterministic):**
-  - Before restoring the remaining tokens, the restorer replaces each of the following with a
-    notice of fixed text (`[link removed]`, `[image removed]`, `[markup removed]`): Markdown link
-    or image, reference definition, HTML tag, URL with a scheme, `www.` address, `mailto:`
-    address.
+  - Before restoring the remaining tokens, and again after, the restorer replaces each of the
+    following with a notice of fixed text (`[link removed]`, `[image removed]`,
+    `[markup removed]`): Markdown link, every `![`, reference definition wherever `]:` stands,
+    HTML tag, URL with a scheme, `www.` address, `mailto:` address. The second pass covers a
+    restored value that completes the syntax of a link.
   - The outcome `links_removed` is logged and raises the alarm `links-removed`.
   - The agent has no task that requires a link; no list of permitted addresses exists.
 - **Residual risk:**
@@ -763,9 +764,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
      the tools are read-only; the restorer replaces every link of the answer with a notice ([T5](#t5-values-sent-out-through-the-answer)); the log groups carry the data protection policy. For an agent with external users, a
      filter on the answer that leaves tokens intact is required.
 7. **A link in an answer is always replaced with a notice.**
-   - Consequence: an answer that legitimately holds a link, an image or an HTML tag shows
-     `[link removed]`, `[image removed]` or `[markup removed]`; each raises the alarm
-     `links-removed`.
+   - Consequence: an answer that legitimately holds a link, an image, an HTML tag or a label
+     followed by a colon shows `[link removed]`, `[image removed]` or `[markup removed]`; each
+     raises the alarm `links-removed`.
    - Mitigation: the agent has no task that requires a link; the client builds links from its own
      fields ([section 8](#8-requirements-for-a-client-that-renders-the-answer); [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md)).
 8. **A session keeps an instruction that reached the model.**

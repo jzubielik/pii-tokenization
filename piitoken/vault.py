@@ -48,16 +48,19 @@ PHONE_SEPARATORS = re.compile(r"[\s().\-/]")
 # notice of fixed text (docs/threat-model.md): an instruction in a tool result could otherwise
 # send data to another host through it.
 LINK = re.compile(
-    r"(?P<image>!\[[^\]\n]*\]\(\S*)"
+    # Every image: "![" starts one whatever follows, a destination or a reference.
+    r"(?P<image>!\[(?:[^\]\n]*\](?:\(\S*|\[[^\]\n]*\])?)?)"
     r"|\[(?P<label>[^\[\]\n]*)\]\(\S*"
     # A destination whose label is not a plain bracket pair.
     r"|(?P<destination>\]\(\S*)"
     r"|(?P<markup><[A-Za-z/!][^>]*>)"
-    r"|^[ \t]*\[[^\]\n]+\]:[^\n]*"
+    # A reference definition wherever "]:" stands: in a quote or a list item, after a label
+    # that spans lines or holds an escape, after a line ending of any kind. A destination
+    # need not name its scheme literally (\: and &#58; are a colon, // takes the page's).
+    r"|(?:\[[^\[\]\n]*)?\][ \t]*:[^\r\n]*"
     r"|[A-Za-z][A-Za-z0-9+.-]*://\S*"
     r"|\bwww\.\S*"
-    r"|\bmailto:\S*",
-    re.MULTILINE,
+    r"|\bmailto:\S*"
 )
 IMAGE_REMOVED = "[image removed]"
 LINK_REMOVED = "[link removed]"
