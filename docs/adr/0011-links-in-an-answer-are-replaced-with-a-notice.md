@@ -50,8 +50,13 @@ Published guidance states that detection and prompts do not close this path:
    | --- | --- |
    | Markdown image: every `![`, with its destination or reference where present | `[image removed]` |
    | Markdown link | Its label, followed by `[link removed]` |
-   | Reference definition: from `]:` to the end of the line, in a quote, a list item or at the top level; URL with a scheme, `www.` or `mailto:` address | `[link removed]` |
+   | Reference definition whose destination can name a host: from `]:` to the end of the line of the destination, in a quote, a list item or at the top level; URL with a scheme, `www.` or `mailto:` address | `[link removed]` |
    | HTML tag | `[markup removed]` |
+
+   A destination can name a host when it starts with a scheme (a letter, then letters, digits,
+   `+`, `.` or `-`, a colon and a further character), or holds `/` or `\`, or holds a character
+   reference (`&#47;`, `&colon;`), which can stand for a colon or a slash. The destination is on
+   the line of `]:` or on the next line.
 
    The notice carries no part of what it replaces. The agent has no task that requires a link;
    no list of permitted addresses exists.
@@ -76,8 +81,12 @@ Published guidance states that detection and prompts do not close this path:
 - The compliance of the model is not reduced: the control removes the effect, not the cause.
   Memory records the answer as written by the model, with the link and with tokens only.
 - Text in the form of a link is replaced as well, such as a URL written by a claimant and quoted
-  by the model, or a label followed by a colon in a sentence (`[POL-77]: active`). The record of
-  the claim remains its source.
+  by the model, or a label and a colon before a word that holds a slash
+  (`[CLM-1001]: and/or POL-77`). The record of the claim remains its source. A label and a colon
+  before other text (`[POL-77]: active`, `[CLM-1001]: 12:30`) are not replaced.
+- A reference definition with a relative destination that holds none of these characters
+  (`[r]: 12345678903`) is not replaced. A link that refers to it leads to a path of the client's
+  own origin, not to another host.
 - Forms that a client can fetch and the pattern does not cover (CSS `url()`, a host name without
   a scheme) are covered by the client requirements of [threat model, section 8](../threat-model.md#8-requirements-for-a-client-that-renders-the-answer).
 

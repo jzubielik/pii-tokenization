@@ -54,10 +54,13 @@ LINK = re.compile(
     # A destination whose label is not a plain bracket pair.
     r"|(?P<destination>\]\(\S*)"
     r"|(?P<markup><[A-Za-z/!][^>]*>)"
-    # A reference definition wherever "]:" stands: in a quote or a list item, after a label
-    # that spans lines or holds an escape, after a line ending of any kind. A destination
-    # need not name its scheme literally (\: and &#58; are a colon, // takes the page's).
-    r"|(?:\[[^\[\]\n]*)?\][ \t]*:[^\r\n]*"
+    # A reference definition wherever "]:" stands (in a quote or a list item, after a label
+    # that spans lines or holds an escape), when its destination, on the same line or the
+    # next, can name a host: it starts with a scheme, or holds "/" or "\" (a browser reads
+    # "\" as "/"), or a character reference, which can stand for ":" or "/". "]:" before
+    # any other text stays.
+    r"|(?:\[[^\[\]\n]*)?\][ \t]*:[ \t]*(?:(?:\r\n?|\n)[ \t>*+\-0-9.)]*)?"
+    r"(?=\S*[/\\]|\S*&[#A-Za-z0-9]+;|<?[A-Za-z][A-Za-z0-9+.-]*:\S)[^\r\n]*"
     r"|[A-Za-z][A-Za-z0-9+.-]*://\S*"
     r"|\bwww\.\S*"
     r"|\bmailto:\S*"
