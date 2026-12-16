@@ -518,7 +518,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Consequence: `Zoe` and `Zoë`, `jane.doe@` and `janedoe@`, `202 555 0143` and
      `+1 202 555 0143`, `St.` and `Street` receive separate tokens; the model does not relate
      them. A token restores the spelling seen first, which can differ in letter case or spacing
-     from the spelling of the user.
+     from the spelling of the user. A national ID written in groups in free text is stored and
+     restored as its digits (`440514 01359` as `44051401359`); `make erase` deletes that entry
+     as well when the grouped spelling is entered.
    - Mitigation: none, by design. Each further normalization can merge two different values into
      one token, which would restore the data of another person
      ([ADR 0001](adr/0001-random-tokens-with-a-mac-index.md)).

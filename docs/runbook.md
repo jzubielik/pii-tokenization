@@ -1442,7 +1442,10 @@ Step details:
    again.
 2. Normalization joins letter case, spacing, Unicode composition, and the separators of phone
    numbers and of runs that fail the check digit only.
-   `Zoe` and `Zoë`, or `St.` and `Street`, are separate values with separate entries. A value
+   `Zoe` and `Zoë`, or `St.` and `Street`, are separate values with separate entries. An
+   identifier with a check digit written in groups, such as `440514 01359`, is stored from free
+   text as its digits; the command also deletes the entries of the digits of each identifier of
+   `KIND` it finds in the value, so the spelling of the person's data is entered as it is. A value
    found inside a longer one is stored with it under one token: a name inside an address is
    part of the `ADDRESS` value ([threat model, section 10.4](threat-model.md#104-vault-and-tokens), "Overlapping findings become
    one token of one kind"), and is erased with `KIND=ADDRESS` and the whole address as the

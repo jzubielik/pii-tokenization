@@ -16,9 +16,10 @@ point that can hold the entries has expired. make erase-replay (replay) deletes 
 entries of every index key in the register: after a restore of the vault, which returns the
 entries erased after the restored time (runbook, section 18.2).
 
-The role reads no token entry, so the value is never read back. Only the number of entries
-deleted is printed. Spellings the normalization does not join (piitoken/vault.py normalize)
-are other values: each needs its own run.
+The role reads no token entry, so the value is never read back. Only the number of tokens
+still restorable is printed. Spellings the normalization does not join (piitoken/vault.py
+normalize) are other values: each needs its own run, except the digits of an identifier
+written in groups, which the free-text search stores and erase_spellings deletes as well.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from piitoken.vault import (
     EXPIRES_AT,
     DynamoStore,
     ErasureInterrupted,
+    Mac,
     Store,
     erase_index,
     index_of,
@@ -84,6 +86,20 @@ def erase_recorded(register: Register, store: Store, index: str, now: int) -> in
     a delete without a record would return with the next restore."""
     register.record(index, now)
     return erase_index(store, index, now)
+
+
+def erase_spellings(
+    register: Register, store: Store, mac: Mac, ids: Identifiers, kind: str, value: str, now: int
+) -> int | None:
+    """erase_recorded for the value as entered and for each identifier of the kind that the
+    free-text search finds in it, under the spelling that search stores: the digits of an
+    identifier written in groups (piitoken/identifiers.py). None when no spelling had entries,
+    else the tokens still restorable."""
+    found = [m.value for m in ids.find(value) if m.kind == kind]
+    indexes = dict.fromkeys(index_of(mac, kind, v) for v in (value, *found))
+    counts = [erase_recorded(register, store, index, now) for index in indexes]
+    erased = [n for n in counts if n is not None]
+    return sum(erased) if erased else None
 
 
 def replay(register: Register, store: Store, now: int) -> tuple[int, int, list[str]]:
@@ -133,15 +149,19 @@ def main(argv: list[str] | None = None) -> int:
     n = Names(env, account, session.region_name, "")
     if command == "replay":
         return run_replay(session, account, env, n)
-    kind = checked_kind(os.environ.get("KIND", ""), Identifiers.load().kinds())
+    ids = Identifiers.load()
+    kind = checked_kind(os.environ.get("KIND", ""), ids.kinds())
     key_arn = hmac_key_arn(session.client("cloudformation"), n)
     eraser = role_session(session, account, env, "eraser", "make-erase")
     value = read_value(sys.stdin, sys.stdin.isatty())
     try:
-        restorable = erase_recorded(
+        restorable = erase_spellings(
             DynamoRegister(eraser.resource("dynamodb"), n.resource("erasures")),
             DynamoStore(eraser.resource("dynamodb"), n.resource("vault")),
-            index_of(kms_mac(eraser.client("kms"), key_arn), kind, value),
+            kms_mac(eraser.client("kms"), key_arn),
+            ids,
+            kind,
+            value,
             int(time.time()),
         )
     except ErasureInterrupted:
