@@ -888,11 +888,12 @@ Notes:
 
 ### 9.4 Account
 
-**Prerequisites:** no environment remains in the account.
+**Prerequisites:** no environment remains in the account, and every key of the project is
+scheduled for deletion ([sections 9.2](#92-environment-with-retained-data-every-environment-except-pr-n) and [9.3](#93-backups-of-an-environment)).
 
 | Step | Command | Executed by | Expected result |
 | --- | --- | --- | --- |
-| 1 | `make unbootstrap ACCOUNT=<name>` | account administrator | Prompts for `PiiTokenToolkit` as confirmation; all account-level stacks deleted. |
+| 1 | `make unbootstrap ACCOUNT=<name>` | account administrator | Prompts for `PiiTokenToolkit` as confirmation; all account-level stacks deleted. Refused, with the ARNs, while a key of the project is not scheduled for deletion: the key administrators, the backup administrator and the CloudFormation execution role are deleted with the bootstrap, and the account may only describe such a key. |
 | 2 | `make verify-unbootstrapped ACCOUNT=<name>` | account administrator | `verify-unbootstrapped: left: 0` |
 
 Step details:

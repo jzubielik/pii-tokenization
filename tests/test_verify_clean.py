@@ -1,7 +1,8 @@
+import pytest
 from botocore.exceptions import ClientError
 
 from infra.naming import Names
-from scripts.bootstrap import project_stacks
+from scripts.bootstrap import keys_left, project_stacks, unbootstrap
 from scripts.verify_clean import deployments_left, run_checks, tagged_left
 
 
@@ -87,6 +88,46 @@ def test_a_key_whose_state_cannot_be_read_is_a_warning_and_not_left():
     warnings: set[str] = set()
     assert not tagged_left(KEY, None, Unreadable(), warnings)
     assert warnings == {f"{KEY}: key state unreadable (AccessDeniedException), not counted"}
+
+
+class AccountSession:
+    def __init__(self, tagged: list[str], kms) -> None:
+        self.clients = {
+            "cloudformation": Client("list_stacks", [{"StackSummaries": []}]),
+            "resourcegroupstaggingapi": Client("get_resources", [
+                {"ResourceTagMappingList": [{"ResourceARN": arn} for arn in tagged]}]),
+            "kms": kms,
+        }  # fmt: skip
+
+    def client(self, name: str):
+        return self.clients[name]
+
+
+TABLE = "arn:aws:dynamodb:us-east-2:123456789012:table/pii-token-test-vault"
+
+
+def test_unbootstrap_refuses_while_a_key_of_the_project_is_not_scheduled_for_deletion(
+    monkeypatch,
+):
+    """The administrators of the keys are deleted with the bootstrap; the account itself may
+    only describe a key, so a key left enabled could no longer be managed."""
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("asked to confirm"))
+    with pytest.raises(SystemExit, match="make keys-destroy") as refused:
+        unbootstrap(AccountSession([TABLE, KEY], Kms("Enabled")))
+    assert KEY in str(refused.value)
+
+
+def test_keys_scheduled_for_deletion_leave_unbootstrap_free():
+    assert keys_left(AccountSession([TABLE, KEY], Kms("PendingDeletion"))) == []
+
+
+def test_a_key_whose_state_cannot_be_read_counts_as_left_for_unbootstrap():
+    class Unreadable:
+        def describe_key(self, KeyId: str) -> dict:
+            raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": "m"}},
+                              "DescribeKey")  # fmt: skip
+
+    assert keys_left(AccountSession([KEY], Unreadable())) == [KEY]
 
 
 def test_a_stack_adopted_by_an_import_counts_as_deployed():

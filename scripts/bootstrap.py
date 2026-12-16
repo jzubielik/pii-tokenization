@@ -343,11 +343,40 @@ def delete_stack(session: Any, stack: str) -> None:
     cfn.get_waiter("stack_delete_complete").wait(StackName=stack)
 
 
+def keys_left(session: Any) -> list[str]:
+    """The project's keys that are not scheduled for deletion. Their administrators,
+    pii-token-key-admin, pii-token-backup-admin and the CloudFormation execution role, are
+    deleted with the bootstrap, and the account itself may only describe such a key. A key
+    whose state cannot be read counts as left."""
+    from scripts.verify_clean import KEY_GONE, paged
+
+    tagging = session.client("resourcegroupstaggingapi")
+    tagged = paged(tagging, "get_resources", "ResourceTagMappingList",
+                   TagFilters=[{"Key": "project", "Values": [PROJECT]}])  # fmt: skip
+    kms, left = session.client("kms"), []
+    for arn in (str(r["ResourceARN"]) for r in tagged):
+        if ":kms:" not in arn or ":key/" not in arn:
+            continue
+        try:
+            if kms.describe_key(KeyId=arn)["KeyMetadata"]["KeyState"] in KEY_GONE:
+                continue
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "NotFoundException":
+                continue
+        left.append(arn)
+    return left
+
+
 def unbootstrap(session: Any) -> None:
     left = project_stacks(session)
     if left:
         raise SystemExit(f"environments are still deployed ({', '.join(left)}): "
                          "make destroy ENV=<env> for each first")  # fmt: skip
+    keys = keys_left(session)
+    if keys:
+        raise SystemExit(f"keys of the project are not scheduled for deletion ({', '.join(keys)}): "
+                         "their administrators go with the bootstrap; make keys-destroy ENV=<env> "
+                         "and make backup-destroy ENV=<env> for each first")  # fmt: skip
     answer = input(f"Type the toolkit stack name ({TOOLKIT_STACK}) to delete the bootstrap: ")
     if answer.strip() != TOOLKIT_STACK:
         raise SystemExit("the name did not match; nothing deleted")
