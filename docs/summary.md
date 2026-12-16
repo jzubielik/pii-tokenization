@@ -18,7 +18,8 @@ The system answers questions of claims adjusters about insurance claims through 
 The following replacements do not depend on a model:
 
 - values of data fields classified as personal;
-- national IDs with a valid check digit.
+- national IDs with a valid check digit, written without separators or in groups joined by one
+  separator; another spelling is not recognised ([threat model, section 10.4](threat-model.md#104-vault-and-tokens)).
 
 ## Exclusions
 
@@ -32,8 +33,8 @@ The following replacements do not depend on a model:
 
 ## Residual personal data
 
-A token is a pseudonym. Logs and memory do not identify a person; equal tokens show that two
-conversations concern the same person.
+A token is a pseudonym. Equal tokens show that two conversations concern the same person. A
+value the detector misses is held in plain form ([Exclusions](#exclusions)).
 
 ## Audit and erasure
 

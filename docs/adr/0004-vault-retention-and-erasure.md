@@ -46,9 +46,11 @@ defaults:
    can be written into an event until the Runtime instance answering the question ends, at most the
    maximum lifetime later. Reissue window: the sum of the two. The tokenizer returns an existing
    token only while more than the reissue window remains before its expiry; otherwise it issues a
-   new token for the value and replaces the index entry. Every Memory event therefore holds a token
-   that outlives it. The vault retention must exceed the reissue window; `make deploy` refuses
-   other values.
+   new token for the value and replaces the index entry. A token the tokenizer issues for a
+   question or a tool result therefore outlives every Memory event written with it. A token the
+   model repeats from older history of a continued session ([ADR 0013](0013-conversation-history-from-memory.md)) can expire before the
+   new event; the answer then shows the token in place of the value. The vault retention must
+   exceed the reissue window; `make deploy` refuses other values.
 3. **Concurrent reissue.** The index entry is replaced on condition that it still names the token
    the tokenizer read (`attribute_not_exists(token) OR ref = :old`). Of two concurrent reissues one
    succeeds; the other reads the index again.

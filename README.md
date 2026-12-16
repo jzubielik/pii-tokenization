@@ -358,7 +358,9 @@ invocation log, per account (`[account.<account>]`). The defaults are demonstrat
 | Model invocation log (account) | 1 day | `INVOCATION_LOG_RETENTION_DAYS` |
 
 A token is reissued when its remaining lifetime is shorter than the Memory expiry plus the
-Runtime maximum lifetime; every token held by a Memory event is therefore restorable. `make deploy`
+Runtime maximum lifetime; every token issued into a Memory event is therefore restorable while the
+event is kept. A token the model repeats from older history of a continued session can expire
+first and is then shown as a token ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). `make deploy`
 refuses a vault retention not greater than that sum, and any period outside the service limits.
 
 Erasure of a person's data, after the data controller grants the request
