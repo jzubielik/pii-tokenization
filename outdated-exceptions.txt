@@ -22,6 +22,10 @@ tools cachetools
 # cfn-lint from 1.62.0 needs pyyaml>=6.0.4, which the pin above excludes.
 tools cfn-lint
 
+# awscli 1.46.3, the newest, needs docutils 0.19 at most and rsa below 4.8.
+tools docutils
+tools rsa
+
 # aws-cdk-lib 2.279.0 and jsii, the newest, need the schema below 56 and typeguard 2.13.
 tools aws-cdk-cloud-assembly-schema
 tools typeguard

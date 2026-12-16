@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -36,7 +37,13 @@ from infra.naming import (
     RESTORE_SERVICE_ROLE,
     ROLE_PATH,
 )
-from scripts.bootstrap import account_role_principals, linked_role_parameters
+from scripts.bootstrap import (
+    ACCOUNT_TEMPLATE,
+    POLICIES_TEMPLATE,
+    account_role_principals,
+    linked_role_parameters,
+    without_comment_lines,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "infra/bootstrap"
@@ -820,3 +827,18 @@ def test_prod_account_pipeline_deletes_no_stack_and_changes_no_key_stack():
     assert "cloudformation:ExecuteChangeSet" in keys["Action"]
     assert "PiiToken-*-Keys" in json.dumps(keys["Resource"])
     assert "PiiToken-*-Backup" in json.dumps(keys["Resource"])
+
+
+@pytest.mark.parametrize("template", [POLICIES_TEMPLATE, ACCOUNT_TEMPLATE])
+def test_a_template_is_sent_without_its_comment_lines_within_the_request_limit(template, tmp_path):
+    sent = Path(without_comment_lines(template, str(tmp_path)))
+    kept = [s for s in template.read_text().splitlines() if not s.lstrip().startswith("#")]
+    assert sent.read_text().splitlines() == kept
+    # CloudFormation quotas, "Template body size in a request".
+    assert len(sent.read_bytes()) <= 51_200
+
+
+def test_the_tools_image_holds_every_program_the_bootstrap_runs():
+    # make check runs in the tools image, the image make bootstrap and
+    # make account-observability run in.
+    assert shutil.which("aws") and shutil.which("cdk")

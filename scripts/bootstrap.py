@@ -175,6 +175,16 @@ ROLE_PRINCIPALS = {
 }
 
 
+def without_comment_lines(template: Path, directory: str) -> str:
+    """A copy of the template without its comment lines, in directory. A template body in a
+    request is at most 51,200 bytes (CloudFormation quotas), and account.yaml exceeds it with
+    its comments; without a bucket before the bootstrap, the body is the only way to send it."""
+    copy = Path(directory) / template.name
+    lines = template.read_text().splitlines(keepends=True)
+    copy.write_text("".join(s for s in lines if not s.lstrip().startswith("#")))
+    return str(copy)
+
+
 def account_role_principals(account: str) -> dict[str, tuple[str, list[str]]]:
     """Each account role's template parameter and the principals it trusts; stops on a missing
     or invalid setting before anything is deployed."""
@@ -259,11 +269,13 @@ def bootstrap(session: Any, me: dict[str, Any], region: str) -> None:
         args = ["--caller-arn", me["Arn"], "--release-stage", stage, str(template)]
         if write_template(args) != 0:
             raise SystemExit("could not write the bootstrap template (see above)")
+        policies = without_comment_lines(POLICIES_TEMPLATE, tmp)
+        account = without_comment_lines(ACCOUNT_TEMPLATE, tmp)
         run(["aws", "cloudformation", "deploy", "--stack-name", POLICIES_STACK,
-             "--template-file", str(POLICIES_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
+             "--template-file", policies, "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}"])  # fmt: skip
         run(["aws", "cloudformation", "deploy", "--stack-name", ACCOUNT_ROLES_STACK,
-             "--template-file", str(ACCOUNT_TEMPLATE), "--capabilities", "CAPABILITY_NAMED_IAM",
+             "--template-file", account, "--capabilities", "CAPABILITY_NAMED_IAM",
              "--no-fail-on-empty-changeset", "--tags", f"project={PROJECT}",
              "--parameter-overrides", f"ReleaseStage={stage}",
              f"{TRAIL_PARAMETER}={str(create_trail).lower()}",
