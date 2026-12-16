@@ -5,7 +5,7 @@
 # evals.txt.
 inspect-ai==0.3.297
 boto3==1.43.117
-strands-agents==1.69.0
+strands-agents==1.70.0
 pytest==9.2.0
 # The venv module installs the pip bundled with Python; this replaces it with the newest.
 pip==26.3.1

@@ -4,7 +4,8 @@ import logging
 from contextlib import contextmanager
 
 import pytest
-from strands.session.file_session_manager import FileSessionManager
+from strands.session import SnapshotSessionManager
+from strands.storage import LocalFileStorage
 
 from agent.app import (
     LIMIT_REACHED,
@@ -74,7 +75,9 @@ def sessions(tmp_path):
     @contextmanager
     def open_session(actor_id: str, session_id: str):
         open_session.opened.append((actor_id, session_id))
-        yield FileSessionManager(f"{actor_id}.{session_id}", storage_dir=str(tmp_path))
+        yield SnapshotSessionManager(
+            f"{actor_id}.{session_id}", storage=LocalFileStorage(str(tmp_path))
+        )
 
     open_session.opened = []
     return open_session

@@ -22,20 +22,19 @@ tools cachetools
 # cfn-lint from 1.62.0 needs pyyaml>=6.0.4, which the pin above excludes.
 tools cfn-lint
 
-# awscli 1.46.3, the newest, needs docutils 0.19 at most and rsa below 4.8.
+# awscli 1.46.3, the newest, needs docutils 0.19 at most, rsa below 4.8 and python-dateutil
+# below 3.
 tools docutils
 tools rsa
+tools python-dateutil
 
 # aws-cdk-lib 2.279.0 and jsii, the newest, need the schema below 56 and typeguard 2.13.
 tools aws-cdk-cloud-assembly-schema
 tools typeguard
 
-# sympy (a dependency of cfn-lint) needs mpmath below 1.4; strands-agents 1.69.0 needs watchdog
-# below 7; botocore needs python-dateutil below 3.
+# sympy (a dependency of cfn-lint) needs mpmath below 1.4; in the evals environment botocore
+# 1.43 needs python-dateutil below 3.
 tools mpmath
-tools watchdog
-tools python-dateutil
-evals watchdog
 evals python-dateutil
 
 # aiobotocore 3.10.0, the newest and a dependency of inspect-ai, accepts botocore 1.43 only

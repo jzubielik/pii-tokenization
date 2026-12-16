@@ -4,13 +4,13 @@ ruff==0.17.7
 mypy==2.4.1
 pytest==9.2.0
 pytest-cov==7.1.0
-hypothesis==6.173.3
+hypothesis==6.177.0
 pip-audit==2.10.1
 # cfn-lint from 1.62.0 needs pyyaml>=6.0.4, while aws-opentelemetry-distro (agent/requirements.in)
 # pins pyyaml==6.0.3 up to its newest release 0.24.0: 1.61.0 is the newest that installs with it.
 cfn-lint==1.61.0
 cdk-nag==3.1.0
-boto3==1.44.23
+boto3==1.45.1
 # make bootstrap and make account-observability deploy their stacks with aws cloudformation deploy.
 awscli==1.46.3
 -r agent/requirements.in

@@ -15,7 +15,7 @@
   Runtime target must have none, and both are built alike. The tools gateway therefore accepts only
   the handshake versions; the CloudFormation schema of `AWS::BedrockAgentCore::Gateway` gives
   `2025-03-26` as the default of `SupportedVersions`.
-- **Client.** The MCP client of the agent (`mcp` 2.3.0, required by `strands-agents` 1.69.0)
+- **Client.** The MCP client of the agent (`mcp` 2.3.0, required by `strands-agents` 1.70.0)
   negotiates with `server/discover` at 2026-07-28 first and falls back to `initialize` on any error
   (`mcp/client/_probe.py`).
 - **Measured on the account, 2026-12-11.** Every connection of the agent to the tools gateway
