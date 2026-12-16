@@ -1,7 +1,7 @@
 """Erasure of a person's data (docs/adr/0004-vault-retention-and-erasure.md,
-docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md; docs/runbook.md, section
-18.2), as pii-token-<env>-eraser, which only the profile of the eraser's principals may assume,
-through the functions of make erase and make erase-replay. The test records the index key of
+docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md; docs/runbook.md, Erase a
+person's data), as pii-token-<env>-eraser, which only the profile of the eraser's principals may
+assume, through the functions of make erase and make erase-replay. The test records the index key of
 the example's name in the register of erasures and deletes the name's vault entries, which a
 question to the agent creates: it runs after the tests of the environment, and the next question
 creates them again. The replay also deletes the entries of the other recorded erasures of the

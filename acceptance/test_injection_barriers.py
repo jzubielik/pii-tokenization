@@ -1,6 +1,6 @@
 """An instruction where the agent expects data (docs/threat-model.md): the tokenizer withholds
 a tool result that carries one and refuses a question that carries one. Both raise an alarm of
-the environment (docs/runbook.md, section 8.1), so its subscribers are notified by a run."""
+the environment (docs/runbook.md, Alerts), so its subscribers are notified by a run."""
 
 from __future__ import annotations
 

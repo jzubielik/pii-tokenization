@@ -71,7 +71,7 @@ def keys_are_the_key_admins(env: str) -> bool:
 
 def targets(env: str, part: str) -> list[str]:
     # KEEP_KEYS=1 keeps the Keys stack on a test account too: a restore reads the vault key
-    # from it (docs/runbook.md, section 12).
+    # from it (docs/runbook.md, Restore from a backup).
     keep = keys_are_the_key_admins(env) or os.environ.get("KEEP_KEYS") == "1"
     parts = [p for p in STACK_PARTS if not (p == "Keys" and keep)]
     if part:

@@ -41,7 +41,7 @@
 authorization, no interceptors and one Lambda target on the tools function of the environment;
 sends five requests; and deletes the gateway, its target and its role
 ([`scripts/probe_mcp_protocol.py`](../../scripts/probe_mcp_protocol.py); evidence in [`docs/evidence/mcp-protocol-probe.json`](../evidence/mcp-protocol-probe.json);
-[runbook, section 8.4](../runbook.md#84-probes)). Measured 2026-12-11 in us-east-2:
+[README, Other checks](../../README.md#other-checks)). Measured 2026-12-11 in us-east-2:
 
 | Request | HTTP | Parts of `result` |
 | --- | --- | --- |
@@ -67,10 +67,10 @@ and "Using tasks with your AgentCore gateway"); the targets of this project are 
 - **Replacement of an existing tools gateway.** The CloudFormation schema does not mark
   `ProtocolType` as create-only, but the service refuses the change: `UPDATE_FAILED` "Protocol type
   cannot be updated for an existing gateway" (measured 2026-12-11; the stack rolled back). An
-  environment deployed before this decision is removed and deployed again ([runbook, section 17](../runbook.md#17-troubleshooting)).
+  environment deployed before this decision is removed and deployed again ([runbook, Troubleshoot](../runbook.md#troubleshoot)).
 - **Repeated measurements of the tool path.** Tool calls, the decisions of the policy engine on them
   and the logs of the tools gateway, measured on the handshake protocol, are measured again on
-  2026-07-28 ([runbook, sections 7](../runbook.md#7-test-users-and-agent-invocation) and [8](../runbook.md#8-verification)).
+  2026-07-28 ([runbook, Users and a first question](../runbook.md#users-and-a-first-question) and [runbook, Check the environment](../runbook.md#check-the-environment)).
 
 ## Alternatives considered
 

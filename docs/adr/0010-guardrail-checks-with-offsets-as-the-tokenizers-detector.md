@@ -26,7 +26,7 @@ and every free-text field of a tool result.
 - for prompt attacks: a `severityScore` per category;
 - in `usage`: the text units billed per check.
 
-Measurement: `make probe-guardrail-checks` ([runbook, section 8.4](../runbook.md#84-probes)) sent the 67 samples of the
+Measurement: `make probe-guardrail-checks` ([README, Other checks](../../README.md#other-checks)) sent the 67 samples of the
 free-text dataset, in English and Polish, three times to both paths
 ([`docs/evidence/guardrail-checks-probe.json`](../evidence/guardrail-checks-probe.json), us-east-2, 2026-12-11).
 
@@ -137,7 +137,7 @@ Polish name in the genitive.
   `invoke_guardrail_checks` on 2026-12-11: every question ended with HTTP 503 and
   `AttributeError` in the tokenizer's log. The package of the functions holds boto3 and botocore
   pinned in [`lambdas/requirements.txt`](../../lambdas/requirements.txt), the same version as the agent's package and the tests; its
-  build fails when that SDK lacks the operation ([runbook, section 6](../runbook.md#6-deployment)).
+  build fails when that SDK lacks the operation ([runbook, Deploy](../runbook.md#deploy)).
 - **Not covered.**
   - The answer of the agent is not assessed by a content filter
     ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)).

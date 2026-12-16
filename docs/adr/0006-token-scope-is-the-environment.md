@@ -27,7 +27,7 @@ properties with opposite requirements:
 - **Linkability for readers.** A reader of logs, traces or Memory determines that conversations
   concern one person. Bounded by the retention of each store and by the reissue cycle: a value seen
   regularly receives a new token every vault retention minus the reissue window
-  ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment); [runbook, section 18.1](../runbook.md#181-retention)).
+  ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment); [runbook, Retention](../runbook.md#retention)).
 - **Restoration not bound to a session.** Every member of the adjusters' group can have any token of
   the environment restored ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment) and [T6](../threat-model.md#t6-token-of-another-person-restored-for-an-adjuster)).
 

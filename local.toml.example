@@ -9,11 +9,13 @@ REGION = "<aws-region, e.g. us-east-2>"
 # The person's profile for the account targets (bootstrap, account settings).
 ADMIN_PROFILE = "<aws-cli-profile>"
 # Profiles of the account's roles: the role names are the same in every account, so each
-# profile name ends with the account name. In ~/.aws/config, with source_profile = the admin
-# profile:
+# profile name ends with the account name. In ~/.aws/config, source_profile of each is the
+# profile of the person who holds the role (docs/runbook.md, Before you start):
 #   [profile pii-token-pipeline-sso-sandbox]
+#   source_profile = pii-deploy
 #   role_arn = arn:aws:iam::<id>:role/pii-token/pii-token-pipeline-sso
 #   [profile pii-token-key-admin-sandbox]
+#   source_profile = pii-keys
 #   role_arn = arn:aws:iam::<id>:role/pii-token/pii-token-key-admin
 # The pipeline's permissions for a person (environment targets).
 PIPELINE_PROFILE = "pii-token-pipeline-sso-sandbox"
@@ -35,7 +37,7 @@ GW_OPERATOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/
 AUDITOR_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<AuditorPermissionSet>_????????????????"
 # Who may assume pii-token-<env>-eraser and delete a person's vault entries (make erase, run with
 # PROFILE= of one of them). Read by make deploy, and by make keys in the prod release stage.
-# The permission set of such a principal: docs/runbook.md section 18.2.
+# The permission set of such a principal: docs/runbook.md, Erase a person's data.
 ERASER_PRINCIPALS = "arn:aws:iam::<id>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PrivacyPermissionSet>_????????????????"
 # Who may assume pii-token-<env>-tester and pii-token-<env>-probe, the roles of the checks and
 # the evaluations (make test-env, make eval-detector, make eval-agent, make run, make mcp):

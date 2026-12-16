@@ -479,7 +479,8 @@ class AgentStack(Stack):
         invocations = group_arn(self.n.invocation_log_group)
         # The regex probe log group exists in the test release stage only (Names.checks).
         probe = [group_arn(self.n.probe_group)] if self.n.checks else []
-        # The audit record (runbook, section 18.3): the entries of the two interceptor functions.
+        # The audit record (runbook, Find who received a record): the entries of the two
+        # interceptor functions.
         functions = [
             group_arn(f"/aws/lambda/{self.n.resource(function)}") for function in AUDITED_FUNCTIONS
         ]

@@ -1,4 +1,4 @@
-"""The alerts of an environment (docs/runbook.md, section 8.1): every alarm and the rule on
+"""The alerts of an environment (docs/runbook.md, Alerts): every alarm and the rule on
 changes of the data keys notify the alerts topic, and an outcome the tokenizer logs reaches its
 metric. A notification of an alarm and one of the rule reach a queue subscribed to the topic
 for the run (scripts/verify_alerts.py); the second waits for CloudTrail, up to 15 minutes."""

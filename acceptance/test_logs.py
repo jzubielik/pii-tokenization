@@ -46,8 +46,8 @@ def test_restorer_records_who_received_the_values_of_which_tokens(
     adjuster_subject: str,
     record_property: Callable[[str, object], None],
 ) -> None:
-    """The record of section 18.3 of the runbook: the restored answer names the user it was
-    restored for, and a tool call with a restored argument names its caller."""
+    """The record of docs/runbook.md, Find who received a record: the restored answer names the
+    user it was restored for, and a tool call with a restored argument names its caller."""
     start = scripted_run.start_ms
     answers = restorer_records(start, direction="agent-response", caller=adjuster_subject)
     calls = [r for r in restorer_records(start, direction="tool-request") if r.get("tokens")]
@@ -64,9 +64,9 @@ def test_tokenizer_records_who_received_which_record_under_which_tokens(
     adjuster_subject: str,
     record_property: Callable[[str, object], None],
 ) -> None:
-    """The access record of section 18.3 of the runbook: the result of the claim the scripted
-    question names is logged with the user it was fetched for, the number of the claim and
-    the tokens issued for its values."""
+    """The access record of docs/runbook.md, Find who received a record: the result of the claim
+    the scripted question names is logged with the user it was fetched for, the number of the
+    claim and the tokens issued for its values."""
     results = tool_result_records(
         scripted_run.start_ms, direction="tool-response", caller=adjuster_subject
     )

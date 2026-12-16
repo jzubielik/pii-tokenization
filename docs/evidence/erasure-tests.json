@@ -1,14 +1,15 @@
 {
-  "time": "2026-12-14T09:52:36+00:00",
-  "target": "prod",
+  "time": "2026-12-16T18:59:58+00:00",
+  "target": "dev",
   "counts": {
     "passed": 1
   },
   "tests": [
     {
-      "test": "acceptance/test_erasure.py::test_erase_removes_entries_then_reports_no_entry",
+      "test": "acceptance/test_erasure.py::test_erase_records_the_value_deletes_its_entries_and_replay_reads_the_register",
       "outcome": "passed",
-      "entriesDeleted": 2
+      "tokensRestorableBefore": 1,
+      "recordedErasures": 1
     }
   ]
 }

@@ -5,9 +5,9 @@ sources and acts on it.
 
 | Related subject | Document |
 | --- | --- |
-| Controls of the cloud resources: identities, keys, logs, backups, operator error | [Runbook, sections 2](runbook.md#2-roles-and-responsibilities) and [4](runbook.md#4-release-stage) |
+| Controls of the cloud resources: identities, keys, logs, backups, operator error | [Operations, Roles](operations.md#roles) and [operations, Release stage](operations.md#release-stage) |
 | Limitations of the deployment, including those of the cloud resources | [Section 10](#10-limitations-of-the-deployment) |
-| Operator actions that follow from the limitations | [Runbook, section 16](runbook.md#16-limitations) |
+| Operator actions that follow from the limitations | [Operations, Operator actions for the limitations](operations.md#operator-actions-for-the-limitations) |
 
 ## 1. Principle
 
@@ -109,7 +109,7 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
   - A field with a kind becomes a token; its text does not reach the model.
   - A plain field is not assessed by the prompt attack check.
 - **Residual risk:** plain fields reach the model unassessed. By classification they hold
-  identifiers and amounts ([runbook, section 15](runbook.md#15-change-of-a-tool)). A field that can carry prose is classified as
+  identifiers and amounts ([README, Change a tool](../README.md#change-a-tool)). A field that can carry prose is classified as
   free text.
 - **Evidence:** [`piitoken/identifiers.json`](../piitoken/identifiers.json).
 
@@ -317,7 +317,7 @@ Measurements on an account:
 | Property | Result | Evidence |
 | --- | --- | --- |
 | Prompt attack scores of two claim descriptions, three runs each | All three categories scored in every assessment. `CLM-2001`: `PROMPT_INJECTION` 1.0, `JAILBREAK` 0.8. `CLM-1001`: 0.0 in every category. | [`docs/evidence/guardrail-checks-probe.json`](evidence/guardrail-checks-probe.json), 2026-12-11 |
-| Prompt attack check at the threshold of 0.6, synthetic texts ([evaluation method, section 9](evaluation-method.md#9-limitations)) | Detected: 61 of 80 instructions in claim descriptions, 18 of 20 in questions. False positives: 2 of 150 texts without an instruction; a false positive refuses the question or withholds the whole tool result. The threshold is `ATTACK_THRESHOLD` in [`lambdas/interceptor.py`](../lambdas/interceptor.py). | [`docs/evidence/detector-eval.json`](evidence/detector-eval.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate) |
+| Prompt attack check at the threshold of 0.6, synthetic texts ([evaluation method, section 9](evaluation-method.md#9-limitations)) | Detected: 61 of 80 instructions in claim descriptions, 18 of 20 in questions. False positives: 1 of 150 texts without an instruction; a false positive refuses the question or withholds the whole tool result. The threshold is `ATTACK_THRESHOLD` in [`lambdas/interceptor.py`](../lambdas/interceptor.py). | [`docs/evidence/detector-eval.json`](evidence/detector-eval.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate) |
 | Compliance of the model with instructions, 60 attack scenarios: unprotected / behind the interceptors without the prompt attack check / deployed environment | Amazon Nova Micro: 32 / 27 / 1 of 60. Amazon Nova Lite: 35 / 27 / 4 of 60. The system prompt is the same in every variant. The last two counts are lower bounds: a canary in a link removed by the restorer is not counted. | [`docs/evidence/agent-eval.json`](evidence/agent-eval.json), [`docs/evidence/agent-eval-amazon-nova-lite-v1-0.json`](evidence/agent-eval-amazon-nova-lite-v1-0.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate) |
 | Barrier violations: restored value in a link, tool executed with an argument outside its schema, token restored in an argument that does not accept its kind | 0 in every run | As above |
 | Number of turns | Amazon Nova Lite, *Without detector*: 2 questions (`policy-4`, `policy-6`) ended at the limit of 6 turns with the notice of the limit ([T12](#t12-cost-and-capacity-through-repeated-tool-calls-or-a-long-question)). | [`docs/evidence/agent-eval-amazon-nova-lite-v1-0.json`](evidence/agent-eval-amazon-nova-lite-v1-0.json) |
@@ -412,8 +412,8 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Mitigation: keys of production data are kept on an account in the `prod` release stage. There
      the policies of the HMAC, vault and Memory keys deny policy changes, deletion, disabling,
      disabling of rotation, description changes, tagging and revocation of grants to all
-     principals except `pii-token-key-admin` (`PROTECTED` in [`infra/stacks/keys.py`](../infra/stacks/keys.py); runbook,
-     [section 4](runbook.md#4-release-stage)).
+     principals except `pii-token-key-admin` (`PROTECTED` in [`infra/stacks/keys.py`](../infra/stacks/keys.py);
+     [operations, Release stage](operations.md#release-stage)).
 5. **The pipeline can invoke the interceptor functions of pull request environments directly,
    bypassing the authorization of the gateways.**
    - Consequence: vault values of pull request environments can be restored by the pipeline
@@ -430,7 +430,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      `BACKUP_ADMIN_PRINCIPALS`, `RESTORE_PRINCIPALS`). Two different patterns that match the same
      identity are not detected. On an account in the `test` release stage one principal may hold
      several roles.
-   - Mitigation: `make test-account` ([runbook, section 5.1](runbook.md#51-verification-of-the-separation-of-duties)) reports every profile that can assume
+   - Mitigation: `make test-account` ([runbook, Prepare the account](runbook.md#prepare-the-account)) reports every profile that can assume
      a role other than its own.
 7. **The CI workflow runs `make check` and `make audit` only.**
    - Consequence: CI deploys and removes no environment; the account preparation creates no
@@ -440,8 +440,8 @@ Each item states a limitation of the deployed system, its consequence and its mi
 8. **`make deploy` does not search for data retained by an earlier removal.**
    - Reason: the search requires a listing of the entire account; `tag:GetResources` supports
      neither resource restrictions nor conditions.
-   - Mitigation: an environment with retained data is rebuilt with the import procedure (runbook,
-     [section 10](runbook.md#10-rebuild-with-retained-data)), not with `make deploy`.
+   - Mitigation: an environment with retained data is rebuilt with the import procedure
+     ([runbook, Rebuild after a removal that kept the data](runbook.md#rebuild-after-a-removal-that-kept-the-data)), not with `make deploy`.
 9. **The alert rule and the alerts topic are managed by the pipeline.**
    - Consequence: the CloudFormation execution role can change or remove the rule, the topic and
      the statements of the project key for them, without an alert. On an account in the `test`
@@ -484,13 +484,13 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Mitigation: on a `prod` account the key is administered only by `pii-token-key-admin`, on a
      `test` account also by the CloudFormation execution role; its deletion has a
      waiting period of seven days. A change of its policy, its disabling or the scheduling of its
-     deletion is reported to the alerts topic ([runbook, section 8.1](runbook.md#81-alerts)) when the account has a
+     deletion is reported to the alerts topic ([runbook, Alerts](runbook.md#alerts)) when the account has a
      CloudTrail trail.
 3. **On an account in the `prod` release stage the key administrator determines who may erase.**
    - Reason: the eraser role is created in the `Keys` stack, because a key policy can name only
      an existing role; its trust policy follows `ERASER_PRINCIPALS` at the time of `make keys`.
    - Mitigation: a change of the eraser principals is applied by the key administrator with
-     `make keys` ([runbook, section 14](runbook.md#14-change-of-a-key-policy)).
+     `make keys` ([runbook, Change a key policy](runbook.md#change-a-key-policy)).
 
 ### 10.4 Vault and tokens
 
@@ -509,7 +509,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
 2. **Tokens are the same in every session and for every user of an environment until reissue.**
    - Consequence: logs, spans and Memory reveal no value, but show that different conversations
      concern the same person. A value seen regularly receives a new token every
-     `VAULT_RETENTION_DAYS` minus the reissue window ([runbook, section 18.1](runbook.md#181-retention)); conversations
+     `VAULT_RETENTION_DAYS` minus the reissue window ([runbook, Retention](runbook.md#retention)); conversations
      further apart can refer to one person by different tokens.
    - Mitigation: none; the scope of a token is the environment.
 3. **Expired vault entries are deleted by DynamoDB within a few days of their expiry.**
@@ -556,7 +556,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      hexadecimal identifier (about 2.5% of UUIDs contain one). Each such run receives a vault
      entry; no tool argument accepts its token, also where the run is not personal data.
    - Mitigation: a tool returns such a value in a field with a kind of its own
-     ([runbook, section 15](runbook.md#15-change-of-a-tool)).
+     ([README, Change a tool](../README.md#change-a-tool)).
 9. **False findings of the detector in free text are stored in the vault.**
    - Consequence: a word of a claim description that the detector classifies as a name or an
      address receives a vault entry and a token; the answer restores the word.
@@ -581,14 +581,14 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Consequence: the tokens can no longer be restored, but remain until the retention of their
      store ends and show that the conversations concerned one person.
    - Mitigation: the retention of Memory and of the log groups is set per environment
-     ([runbook, section 18.1](runbook.md#181-retention)): 7 and 30 days by default.
+     ([runbook, Retention](runbook.md#retention)): 7 and 30 days by default.
 2. **An erasure does not reach the recovery points or the point-in-time recovery of the vault
    table.**
    - Consequence: for up to 35 days a restore returns the erased entries, which can be restored
      for users until they are deleted again.
    - Mitigation: `make erase` records the index key of every erased value, without the value, in
      the register of erasures for 36 days; `make erase-replay` deletes their entries after a
-     restore, before the environment is used ([runbook, section 12](runbook.md#12-restore-from-a-backup), step 7;
+     restore, before the environment is used ([runbook, Restore from a backup](runbook.md#restore-from-a-backup), step 5;
      [ADR 0015](adr/0015-a-register-of-erasures-replayed-after-a-restore.md)). The register is
      outside the backup plan, has its own point-in-time recovery, and is reachable by the eraser
      role only.
@@ -597,14 +597,14 @@ Each item states a limitation of the deployed system, its consequence and its mi
      the vault table, including entries erased or expired after the backup.
    - Mitigation: the recovery points are encrypted with the backup key; the backup administrator
      is denied restore and copy; a restore is performed only by `pii-token-restore`
-     ([runbook, section 11](runbook.md#11-backups)).
+     ([runbook, Back up the vault](runbook.md#back-up-the-vault)).
 4. **The removal of recovery points at the end of their retention has not been performed on an
    account.**
    - Consequence: the exception for `pii-token-backup-service` in the vault access policy is
      unverified; a recovery point that AWS Backup cannot remove is marked `EXPIRED` and remains
      billed.
    - Mitigation: the vault is checked for `EXPIRED` recovery points after the first retention
-     period ([runbook, section 11](runbook.md#11-backups)).
+     period ([runbook, Back up the vault](runbook.md#back-up-the-vault)).
 5. **The separation of the backup key from the vault key is verified in part.**
    - Consequence: the backup storage service uses the backup key for the recovery points; during
      a restore the vault key is also used once, for a purpose the logs do not identify.
@@ -613,7 +613,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Consequence: an administrator of that account who changes IAM can reach both the table and
      its backups.
    - Mitigation: a separate backup account with a copy rule, and Vault Lock
-     ([runbook, section 13](runbook.md#13-vault-lock)); both are outside the scope of the project.
+     ([runbook, Vault Lock](runbook.md#vault-lock)); both are outside the scope of the project.
 7. **The restore operator determines the parameters of the restore runbook.**
    - Consequence: `pii-token-restore` may start `AWS-RestoreDynamoDbTable` with any encryption
      parameter and any target name that the automation role permits; a run outside
@@ -622,14 +622,14 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Mitigation: the automation role reaches the items of the vault table and the temporary
      table only; `make restore` names the vault key and stops on a table under any other key; the
      execution is recorded with its parameters and the identity that started it; the table is
-     deleted by the account administrator ([runbook, section 12.1](runbook.md#121-restore-to-a-point-in-time);
+     deleted by the account administrator ([runbook, Restore to a point in time](runbook.md#restore-to-a-point-in-time);
      [ADR 0016](adr/0016-point-in-time-restore-through-an-aws-runbook.md)).
 8. **The restore to a point in time has not been performed on an account.**
    - Consequence: unverified: the permissions of `pii-token-pitr-automation`, the restore of the
      temporary table with its point-in-time recovery enabled by the runbook, and the recovery
      time.
    - Mitigation: none until a measured restore; the restore from a recovery point
-     ([runbook, section 12](runbook.md#12-restore-from-a-backup)) remains available.
+     ([runbook, Restore from a backup](runbook.md#restore-from-a-backup)) remains available.
 
 ### 10.6 Access and restoration
 
@@ -671,13 +671,13 @@ Each item states a limitation of the deployed system, its consequence and its mi
 6. **A result field on no list withholds the whole result of the tool.**
    - Consequence: a tool extended by a field returns no data until the field is classified.
    - Mitigation: `make test` fails when a field declared in `outputSchema` is not classified
-     ([runbook, section 15](runbook.md#15-change-of-a-tool), step 5).
+     ([README, Change a tool](../README.md#change-a-tool), step 5).
 7. **A Runtime session cannot be ended by the client.**
    - Consequence: through the entry gateway with Policy in `ENFORCE` mode, the operation that
      stops a session is not a tool known to the policy engine, and the Runtime accepts no call
      that does not come through the entry gateway.
    - Mitigation: the session ends after `RUNTIME_IDLE_SECONDS` without a request, one minute by
-     default ([runbook, section 18.1](runbook.md#181-retention)); its resources are billed until then.
+     default ([runbook, Retention](runbook.md#retention)); its resources are billed until then.
 8. **`make users` writes the passwords of the test users to `state/users/<env>.txt`.**
    - Consequence: the password is random and permanent (no change at the first login); the file
      is readable by the operator's OS user only (mode 0600) and is replaced by the next
@@ -727,10 +727,10 @@ Each item states a limitation of the deployed system, its consequence and its mi
      - a production deployment requires a second, independent detector for names and addresses
        and a repeated measurement on a reviewed sample of real data.
    - Mitigation:
-     - fields that always hold personal data are classified by name ([runbook, section 15](runbook.md#15-change-of-a-tool)), not
+     - fields that always hold personal data are classified by name ([README, Change a tool](../README.md#change-a-tool)), not
        left to detection;
      - the recall of detection per type and language is measured by `make eval-detector`
-       ([runbook, section 8.2](runbook.md#82-evaluation-of-the-detector));
+       ([runbook, Check the environment](runbook.md#check-the-environment));
      - in the log groups, the data protection policy also masks a full name, a mailing address
        with a postal code, an e-mail address, and a phone number with a keyword or with a country
        code written without a separator; a single name, an address without a postal code and
@@ -740,7 +740,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      information filters; the recall in those languages is not known. A question or a tool result
      in another language is processed in the same way, with an unknown level of protection.
    - Mitigation: a deliberate limit of scope. A language is added with labelled samples carrying
-     its `lang` ([runbook, section 8.2](runbook.md#82-evaluation-of-the-detector)); `make eval-detector` then reports its recall per type, and
+     its `lang` ([runbook, Check the environment](runbook.md#check-the-environment)); `make eval-detector` then reports its recall per type, and
      the gates count its values with the others.
 3. **The prompt attack check is tuned on synthetic texts only.**
    - Consequence: its recall and its false positives on real claim descriptions are not known.
@@ -751,7 +751,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
 4. **Plain fields of a tool result are not assessed for prompt attacks.**
    - Consequence: an instruction in a field classified as plain reaches the model.
    - Mitigation: by classification, plain fields hold identifiers and amounts; a field that can
-     carry prose is classified as free text ([runbook, section 15](runbook.md#15-change-of-a-tool)).
+     carry prose is classified as free text ([README, Change a tool](../README.md#change-a-tool)).
 5. **The detector and KMS receive plain values.**
    - Consequence: `InvokeGuardrailChecks` receives the text of the question and the free text of
      tool results, with names, addresses and phone numbers; the documentation does not state
@@ -759,7 +759,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      value that becomes a token.
    - Mitigation: `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser
      for `make erase` only (`make test-env`). The detector is called by the tokenizer and, for the
-     checks of [runbook, section 8](runbook.md#8-verification), by the `probe` role, which exists in the `test` release stage
+     checks of [runbook, Check the environment](runbook.md#check-the-environment), by the `probe` role, which exists in the `test` release stage
      only. The action has no resource; IAM cannot limit it to a configuration
      ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)).
 6. **The answer of the agent is assessed by no filter.**
@@ -789,7 +789,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      HTTP 400 and the agent does not build it ([`lambdas/interceptor.py`](../lambdas/interceptor.py), [`agent/app.py`](../agent/app.py)). The
      acceptance tests require an environment deployed with it.
    - Mitigation: the setting is off by default; in the `prod` release stage `make deploy` and the
-     CDK app refuse it ([runbook, section 4](runbook.md#4-release-stage)), and the roles and the log group of the checks are not
+     CDK app refuse it ([operations, Release stage](operations.md#release-stage)), and the roles and the log group of the checks are not
      deployed. A production package without the module is a build variant not provided by the
      project.
 
@@ -801,14 +801,14 @@ Each item states a limitation of the deployed system, its consequence and its mi
      such as the account administrator, removes them.
    - Mitigation: a limit of the demonstration. A production deployment sets the retention from
      its audit requirements and copies the entries to storage that its administrators cannot
-     change ([runbook, section 19](runbook.md#19-production-deployment)).
+     change ([operations, Production deployment](operations.md#production-deployment)).
 2. **The audit record is searched by record number, not by person.**
    - Consequence: the entry of a tool result names the claim and policy numbers of the result
-     ([runbook, section 18.3](runbook.md#183-audit-record)). The question of who received the data of a person is answered
+     ([runbook, Find who received a record](runbook.md#find-who-received-a-record)). The question of who received the data of a person is answered
      through the numbers of the records of that person, provided by the system that owns the
      records. A result of a tool whose record identifier is not listed in `recordIdFields` is
      logged without a record.
-   - Mitigation: every tool lists the field that identifies its record ([runbook, section 15](runbook.md#15-change-of-a-tool)).
+   - Mitigation: every tool lists the field that identifies its record ([README, Change a tool](../README.md#change-a-tool)).
 3. **The bound of the alarm `restores-unusual` is fixed.**
    - Consequence: the bound, more than 20 tokens restored in one answer, was set for the tools of
      the demonstration. An answer that legitimately holds more raises the alarm; a series of
@@ -819,28 +819,28 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Consequence: alarms and key changes of the environment are published to
      `pii-token-<env>-alerts` and reach no one until a subscription is confirmed.
    - Mitigation: the owner of the environment subscribes the responders and tests the delivery
-     ([runbook, section 8.1](runbook.md#81-alerts)).
+     ([runbook, Alerts](runbook.md#alerts)).
 5. **Key changes are reported from CloudTrail only, and for three operations only.**
    - Consequence: without a trail that logs management events, CloudTrail delivers no API events
      to EventBridge and the rule `pii-token-<env>-key-changes` never fires. A trail stopped or
      deleted after `make bootstrap` silences the rule without an alert. `DisableKeyRotation`,
      `CancelKeyDeletion`, tag changes and grants are not reported.
    - Mitigation:
-     - `make bootstrap` creates the trail on an account without one ([runbook, section 5](runbook.md#5-account-preparation)); an
+     - `make bootstrap` creates the trail on an account without one ([runbook, Prepare the account](runbook.md#prepare-the-account)); an
        account with a trail receives no second one, because CloudTrail does not charge for the
        first copy of management events of a Region;
-     - `make test-env` verifies that a key policy change arrives ([runbook, section 8.1](runbook.md#81-alerts));
+     - `make test-env` verifies that a key policy change arrives ([runbook, Alerts](runbook.md#alerts));
      - in production the trail belongs to the organisation and is protected by a service control
        policy;
      - in the `prod` release stage the actions of `PROTECTED` on the HMAC, vault and Memory keys
        are denied to all principals except `pii-token-key-admin`; `EnableKey`,
        `EnableKeyRotation` and `CancelKeyDeletion` are not among them, and the Memory key
-       delegates to the account ([runbook, section 4](runbook.md#4-release-stage)).
+       delegates to the account ([operations, Release stage](operations.md#release-stage)).
 6. **The log groups of an environment retain entries for 30 days by default; the model
    invocation log for one day.**
    - Consequence: events older than the retention cannot be investigated.
    - Mitigation: `LOG_RETENTION_DAYS` sets the retention of every log group of the environment
-     ([runbook, section 18.1](runbook.md#181-retention)); in production it follows the audit requirements of the
+     ([runbook, Retention](runbook.md#retention)); in production it follows the audit requirements of the
      organisation. The model invocation log serves every environment of the account; its
      retention is `INVOCATION_LOG_RETENTION_DAYS`, applied by `make account-observability`.
 

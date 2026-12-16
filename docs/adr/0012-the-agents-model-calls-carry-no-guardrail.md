@@ -89,8 +89,8 @@ findings are not read provides no protection and is still billed.
 
 The agent could call `InvokeGuardrailChecks` on its answer and mask the places outside tokens
 with the rules of the tokenizer. It is the same detector a second time: it misses what the
-tokenizer missed, apart from calls whose result differs between runs (2 of 50 repeated texts in
-[`docs/evidence/detector-eval.json`](../evidence/detector-eval.json)). A second layer worth its cost requires a detector of another
+tokenizer missed: each of 50 texts checked twice gave the same result both times
+([`docs/evidence/detector-eval.json`](../evidence/detector-eval.json)). A second layer worth its cost requires a detector of another
 kind; [ADR 0007](0007-guardrail-as-the-detector-of-personal-data-in-free-text.md) records why none is used.
 
 ### A different token format

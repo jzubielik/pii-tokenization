@@ -89,4 +89,4 @@ recorded after that time would be lost when they are required.
 ### The replay as part of `make restore`
 
 The restore operator would need to read index entries and delete vault entries. It is denied both,
-so that restoring and reading data are separate duties ([runbook, section 2](../runbook.md#2-roles-and-responsibilities)).
+so that restoring and reading data are separate duties ([operations, Roles](../operations.md#roles)).

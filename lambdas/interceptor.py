@@ -424,7 +424,8 @@ def _tool_event(
         if is_call:
             name = body.get("params", {}).get("name")
             # The caller, the tool, the records of the result and the tokens issued in it: who
-            # received which record, and which tokens stand for its values (runbook, 18.3).
+            # received which record, and which tokens stand for its values (runbook, Find who
+            # received a record).
             caller, tool = caller_id(mcp["gatewayRequest"]), logged_tool(name)
             try:
                 new_body, count, records = tokenizer.tokenize_tool_result(
@@ -549,8 +550,8 @@ def _log(
 ) -> None:
     """One record per event. The record of a tool result names the caller, the records of
     the result and the tokens issued in it; the record of a restore names the caller and the
-    tokens restored (runbook, section 18.3). A token is no value; the values stay in the
-    vault."""
+    tokens restored (runbook, Find who received a record). A token is no value; the values stay
+    in the vault."""
     record: dict[str, Any] = {
         "requestId": request_id,
         "direction": direction,

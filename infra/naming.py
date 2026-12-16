@@ -92,7 +92,7 @@ COMPONENTS = (
     "tokenizer", "tokenizer-errors", "tokenizer-failed", "tools", "tools-errors", "users",
     "vault", "vault-pitr",
 )  # fmt: skip
-# The functions whose log entries are the audit record (runbook, section 18.3).
+# The functions whose log entries are the audit record (runbook, Find who received a record).
 AUDITED_FUNCTIONS = ("tokenizer", "restorer")
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
 # The temporary resources of the probes (scripts/probe_support.py) and of the acceptance tests

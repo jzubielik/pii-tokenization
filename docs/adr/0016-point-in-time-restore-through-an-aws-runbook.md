@@ -11,7 +11,7 @@ Sources of a restore of the vault table:
 
 | Source | Restore point | Procedure before this decision |
 | --- | --- | --- |
-| Daily recovery points of AWS Backup ([ADR 0004](0004-vault-retention-and-erasure.md), [runbook, section 11](../runbook.md#11-backups)) | Up to 24 hours old; a restore loses every token issued since the last backup | `make restore` ([runbook, section 12](../runbook.md#12-restore-from-a-backup)) |
+| Daily recovery points of AWS Backup ([ADR 0004](0004-vault-retention-and-erasure.md), [runbook, Back up the vault](../runbook.md#back-up-the-vault)) | Up to 24 hours old; a restore loses every token issued since the last backup | `make restore` ([runbook, Restore from a backup](../runbook.md#restore-from-a-backup)) |
 | Point-in-time recovery of the table | Any second of the last 35 days, up to about five minutes before the present (DynamoDB developer guide, "Enable point-in-time recovery in DynamoDB") | None |
 
 Properties of DynamoDB that determine the procedure:
@@ -29,7 +29,7 @@ Properties of DynamoDB that determine the procedure:
    deletion protection and no tags ("Restore a table in DynamoDB").
 
 Separation of duties: the restore operator, `pii-token-restore`, reads no item of the vault
-([runbook, section 2](../runbook.md#2-roles-and-responsibilities)). The actions of point 3 would allow it to read and change every entry.
+([operations, Roles](../operations.md#roles)). The actions of point 3 would allow it to read and change every entry.
 
 ## Decision
 
@@ -49,8 +49,15 @@ Separation of duties: the restore operator, `pii-token-restore`, reads no item o
 2. **The runbook is AWS-owned, `AWS-RestoreDynamoDbTable`, pinned to the reviewed version.** The
    `ssm:StartAutomationExecution` permission of the operator names that document and requires
    `ssm:DocumentVersion` = `1` (`PITR_DOCUMENT_VERSION` in [`infra/naming.py`](../../infra/naming.py)). A new version
-   published by AWS is used only after a review and a change of the constant. The project contains
-   no code that restores the table.
+   published by AWS is used only after a review and a change of the constant. The condition is on
+   the statement for the document only: with the same condition on the
+   `automation-execution/*` resource, which the action also requires, the call was refused on an
+   account (`AccessDenied`, 2026-12-16), so a second statement allows that resource without a
+   condition. The project contains
+   no code that restores the table. The document name is case-sensitive. The spelling used here
+   was confirmed with `aws ssm describe-document` on an account in `us-east-2` (owner Amazon,
+   version 1, active, 2026-12-16); the spelling `AWS-RestoreDynamoDBTable` of the Systems Manager
+   Automation runbook reference is answered with `InvalidDocument`.
 3. **The restore has two phases around the deletion of the damaged table:**
    1. copy (`make restore POINT_IN_TIME=<time>`): the time must lie in the recovery window of the
       vault; the runbook restores the vault at that time into `pii-token-<env>-vault-pitr`,
@@ -63,9 +70,13 @@ Separation of duties: the restore operator, `pii-token-restore`, reads no item o
       protection, point-in-time recovery and time to live (`protect` in [`scripts/restore.py`](../../scripts/restore.py)).
 
    The adoption, the replay of erasures and the deletion of the temporary table follow
-   ([runbook, section 12.1](../runbook.md#121-restore-to-a-point-in-time)).
+   ([runbook, Restore to a point in time](../runbook.md#restore-to-a-point-in-time)).
 4. **`make restore` enables time to live on every restored table**, including a restore from a
    recovery point. Without it, expired entries are never deleted ([ADR 0004](0004-vault-retention-and-erasure.md)).
+   `UpdateTimeToLive` on a table under a customer managed key requires `kms:Decrypt` of the
+   caller (refused on an account without it, 2026-12-16): the policy of the vault key allows the
+   restore operator `kms:Decrypt` through DynamoDB only (`kms:ViaService`). The operator still
+   holds no DynamoDB action that reads an item.
 5. **`make restore` resumes an execution it started** with `RESTORE_EXECUTION=<id>`, and stops if
    that execution is of another document or into another table, as [ADR 0015](0015-a-register-of-erasures-replayed-after-a-restore.md), decision 7, does for
    restore jobs.
@@ -94,7 +105,7 @@ Separation of duties: the restore operator, `pii-token-restore`, reads no item o
 
 ### The data permissions on the restore operator
 
-The operator would read and change every entry of the vault, which [runbook, section 2](../runbook.md#2-roles-and-responsibilities) denies
+The operator would read and change every entry of the vault, which [operations, Roles](../operations.md#roles) denies
 it, so that restoring and reading data remain separate duties.
 
 ### A state machine or a function of the project

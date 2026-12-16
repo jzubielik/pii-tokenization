@@ -46,7 +46,7 @@ published 2026-12-11, Standard tier, USD per million input / output tokens):
    deployment of the Agent stack with `MODEL` set to it.
 4. **Procedure of a change of model:** set `MODEL`; run `make deploy`; run `make eval-agent`. The
    exit code of the evaluation is the gate. The report names the model; the result of a model
-   other than the default is written to a file named after it ([runbook, section 8.3](../runbook.md#83-evaluation-of-the-agent)).
+   other than the default is written to a file named after it ([runbook, Check the environment](../runbook.md#check-the-environment)).
 5. **The agent calls the model through an application inference profile of the environment**,
    `pii-token-<env>-model` ([`infra/stacks/agent.py`](../../infra/stacks/agent.py)), copied from the route: the geographic
    profile, or the foundation model in the Region.

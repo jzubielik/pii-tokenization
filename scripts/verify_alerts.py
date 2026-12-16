@@ -1,5 +1,5 @@
-"""Whether a notification of the alerts topic reaches a subscriber (docs/runbook.md, section
-8.1): a queue of the test's own is subscribed to the topic for the time of the measurement, and
+"""Whether a notification of the alerts topic reaches a subscriber (docs/runbook.md, Alerts):
+a queue of the test's own is subscribed to the topic for the time of the measurement, and
 the messages it receives are read. A message that arrives was published through the topic's
 policy and its encryption key, by the alarm or by the rule on changes of the data keys.
 

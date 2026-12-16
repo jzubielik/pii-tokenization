@@ -111,8 +111,8 @@ def require_span_delivery(logs: Any, group: str) -> None:
     if not delivers_spans(documents, arn):
         raise SystemExit(
             f"{group}: no resource policy lets X-Ray put log events into it, so the agent's "
-            "spans go to aws/spans; the Runtime must be created again (docs/runbook.md "
-            "section 17)"
+            "spans go to aws/spans; the Runtime must be created again (docs/runbook.md, "
+            "Troubleshoot)"
         )
     print(f"{group}: X-Ray may put log events into it; spans are delivered into this group")
 

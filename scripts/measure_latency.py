@@ -1,5 +1,5 @@
 """Latency and call counts of the deployed path, run by make measure-latency (runbook,
-section 8.6).
+Check the environment).
 
 SEQUENTIAL questions of the agent evaluation's dataset go one at a time through the entry
 gateway with the login of adjuster, then BURSTS bursts of CONCURRENT questions at once, the

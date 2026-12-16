@@ -22,7 +22,8 @@ A run that stops after step 4 started the job is resumed with RESTORE_JOB=<id>, 
 printed: the job is awaited, its recovery point and created table are checked, and steps 5
 and 6 run, each of which may run again. The table is then adopted like any retained data: make
 import-plan, make import, make deploy (scripts/adopt.py), and make erase-replay deletes the
-entries of the erasures recorded after the recovery point was taken (runbook, section 18.2).
+entries of the erasures recorded after the recovery point was taken (runbook, Erase a person's
+data).
 
 To a point in time, with the AWS-owned runbook AWS-RestoreDynamoDbTable at the version
 reviewed, run by Systems Manager Automation with pii-token-pitr-automation, the role DynamoDB
@@ -33,7 +34,7 @@ a new table only, and a deleted table keeps no earlier point, so:
    runbook restores it at that point into pii-token-<env>-vault-pitr under the vault key, whose
    key is then checked;
 2. the account administrator removes the stacks and deletes the damaged table (runbook,
-   section 12);
+   Restore from a backup);
 3. finish (FROM_PITR=1): the runbook restores the temporary table under the vault's name, at
    its latest time, after turning its point-in-time recovery on; steps 5 and 6 above follow,
    and the account administrator deletes the temporary table.
@@ -319,7 +320,8 @@ def restore_copy(dynamodb: Any, ssm: Any, n: Any, key: str, partition: str) -> N
     require_key(dynamodb, copy, key)
     print(f"restore: {copy} holds the vault at {when:%Y-%m-%d %H:%M:%S} UTC under the vault key")
     print(f"restore: the account administrator now runs make destroy ENV={n.env} and deletes "
-          f"{vault} (runbook, section 12), then make restore ENV={n.env} FROM_PITR=1")  # fmt: skip
+          f"{vault} (runbook, Restore from a backup), then make restore ENV={n.env} "
+          "FROM_PITR=1")  # fmt: skip
 
 
 def restore_finish(dynamodb: Any, ssm: Any, n: Any, key: str, partition: str) -> None:

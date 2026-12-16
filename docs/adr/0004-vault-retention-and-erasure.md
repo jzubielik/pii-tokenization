@@ -55,7 +55,7 @@ defaults:
    the tokenizer read (`attribute_not_exists(token) OR ref = :old`). Of two concurrent reissues one
    succeeds; the other reads the index again.
 4. **Replaced token.** The replaced token is restored until its own expiry. The new index entry
-   lists it with its expiry under `previous` until 30 days after that expiry (`KEPT_AFTER_EXPIRY`):
+   lists it with its expiry under `previous` for up to 30 days after that expiry (`KEPT_AFTER_EXPIRY`):
    an expired entry holds its value until Time to Live deletes it, and an erasure deletes it as
    well. `make deploy` refuses periods with which one value would receive more tokens than one
    transaction deletes (`MAX_PREVIOUS`).
@@ -102,7 +102,7 @@ defaults:
   conversations concerned one person.
 - **Backups.** An erasure does not reach the recovery points of the vault (35 days in AWS Backup)
   or its point-in-time recovery (35 days). A restore from either returns the erased entries; every
-  erasure is therefore repeated after a restore ([runbook, section 18.2](../runbook.md#182-erasing-a-persons-data); [ADR 0015](0015-a-register-of-erasures-replayed-after-a-restore.md): from the
+  erasure is therefore repeated after a restore ([runbook, Erase a person's data](../runbook.md#erase-a-persons-data); [ADR 0015](0015-a-register-of-erasures-replayed-after-a-restore.md): from the
   register of erasures).
 - **Spellings.** Spellings not joined by normalization (`Zoe` and `Zoë`) are separate values, each
   with its own erasure.

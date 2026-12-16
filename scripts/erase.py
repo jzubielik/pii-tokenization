@@ -1,7 +1,7 @@
 """make erase ENV=<env> KIND=<kind>: deletes every vault entry that holds one value (ADR 0004).
 
 The decision to erase belongs to the data controller; this command carries it out (runbook,
-section 18.2). It runs as pii-token-<env>-eraser, which the caller's
+Erase a person's data). It runs as pii-token-<env>-eraser, which the caller's
 profile must be permitted to assume (ERASER_PRINCIPALS in [account.<name>]):
 
 1. the value is read from standard input, never from the command line, so that it stays out of
@@ -14,7 +14,7 @@ Before the delete, the index key is recorded in the register of erasures,
 pii-token-<env>-erasures (infra/stacks/vault.py), without the value, until the last recovery
 point that can hold the entries has expired. make erase-replay (replay) deletes again the
 entries of every index key in the register: after a restore of the vault, which returns the
-entries erased after the restored time (runbook, section 18.2).
+entries erased after the restored time (runbook, Erase a person's data).
 
 The role reads no token entry, so the value is never read back. Only the number of tokens
 still restorable is printed. Spellings the normalization does not join (piitoken/vault.py

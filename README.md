@@ -8,7 +8,7 @@ model, the session memory, the traces and the logs receive tokens in place of pe
 > [`lambdas/tools_data.json`](lambdas/tools_data.json)). The system has not been reviewed, load-tested or operated in production. Known limitations:
 > [threat model, section 10](docs/threat-model.md#10-limitations-of-the-deployment). A deployment
 > creates billable AWS resources; removal procedure:
-> [runbook, section 9](docs/runbook.md#9-removal).
+> [runbook, Remove](docs/runbook.md#remove).
 
 ## Contents
 
@@ -111,7 +111,7 @@ Deployment terms:
 | Term | Definition |
 | --- | --- |
 | Environment | The stacks of one `[env.<env>]` section of `local.toml`, deployed in one AWS account; resource names `pii-token-<env>-…`. |
-| Release stage | Setting of the account (`BOOTSTRAP_RELEASE_STAGE`, `test` or `prod`) that determines the controls applied to its environments ([runbook, section 4](docs/runbook.md#4-release-stage)). |
+| Release stage | Setting of the account (`BOOTSTRAP_RELEASE_STAGE`, `test` or `prod`) that determines the controls applied to its environments ([operations, Release stage](docs/operations.md#release-stage)). |
 | Pull request environment | An environment named `pr-<n>`, created for a pull request and removed with it. Its data is deleted together with its stacks; it has no backups. CI does not create it. |
 
 ## Request flow
@@ -296,7 +296,7 @@ only existing roles.
 The HMAC, vault and backup key policies grant the account `kms:DescribeKey` only: an IAM policy
 such as `AdministratorAccess` grants no cryptographic operation with these keys.
 
-The release stage of the account (`BOOTSTRAP_RELEASE_STAGE`, [runbook, section 4](docs/runbook.md#4-release-stage)) determines key
+The release stage of the account (`BOOTSTRAP_RELEASE_STAGE`, [operations, Release stage](docs/operations.md#release-stage)) determines key
 administration:
 
 | Release stage | Administration of the HMAC, vault and Memory keys |
@@ -331,8 +331,8 @@ Restore paths of the token table:
 
 | Path | Restore point | Maximum data loss | Executed by | Procedure |
 | --- | --- | --- | --- | --- |
-| AWS Backup | Daily recovery point | 24 hours of tokens | AWS Backup restore service role | [Runbook 12](docs/runbook.md#12-restore-from-a-backup) |
-| Point-in-time recovery | Any second up to the latest restorable time, typically five minutes before the present | About five minutes of tokens | AWS-owned runbook `AWS-RestoreDynamoDbTable`, with a role assumed only by Systems Manager Automation | [Runbook 12.1](docs/runbook.md#121-restore-to-a-point-in-time), [ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md) |
+| AWS Backup | Daily recovery point | 24 hours of tokens | AWS Backup restore service role | [Runbook, Restore from a backup](docs/runbook.md#restore-from-a-backup) |
+| Point-in-time recovery | Any second up to the latest restorable time, typically five minutes before the present | About five minutes of tokens | AWS-owned runbook `AWS-RestoreDynamoDbTable`, with a role assumed only by Systems Manager Automation | [Runbook, Restore to a point in time](docs/runbook.md#restore-to-a-point-in-time), [ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md) |
 
 The restore operator reads no item on either path. Recovery time is not measured.
 
@@ -347,7 +347,7 @@ role.
 
 Retention periods are set in `local.toml`: per environment (`[env.<env>]`) or, for the model
 invocation log, per account (`[account.<account>]`). The defaults are demonstration values
-([runbook, section 18.1](docs/runbook.md#181-retention)).
+([runbook, Retention](docs/runbook.md#retention)).
 
 | Store | Default | Setting |
 | --- | --- | --- |
@@ -364,7 +364,7 @@ first and is then shown as a token ([ADR 0004](docs/adr/0004-vault-retention-and
 refuses a vault retention not greater than that sum, and any period outside the service limits.
 
 Erasure of a person's data, after the data controller grants the request
-([runbook, section 18.2](docs/runbook.md#182-erasing-a-persons-data);
+([runbook, Erase a person's data](docs/runbook.md#erase-a-persons-data);
 [ADR 0004](docs/adr/0004-vault-retention-and-erasure.md),
 [ADR 0015](docs/adr/0015-a-register-of-erasures-replayed-after-a-restore.md)):
 
@@ -452,22 +452,60 @@ Procedure on an AWS account (identities and expected results per step in the
 
 | Step | Runbook section |
 | --- | --- |
-| Configuration (`local.toml` from [`local.toml.example`](local.toml.example)) and role profiles | [3. Prerequisites](docs/runbook.md#3-prerequisites) |
-| Release stage of the account | [4. Release stage](docs/runbook.md#4-release-stage) |
-| Account preparation | [5. Account preparation](docs/runbook.md#5-account-preparation) |
-| Deployment | [6. Deployment](docs/runbook.md#6-deployment) |
-| Test users and a question to the agent | [7. Test users and agent invocation](docs/runbook.md#7-test-users-and-agent-invocation) |
-| Verification | [8. Verification](docs/runbook.md#8-verification) |
-| Removal | [9. Removal](docs/runbook.md#9-removal) |
-| Backup and restore | [11. Backups](docs/runbook.md#11-backups), [12. Restore from a backup](docs/runbook.md#12-restore-from-a-backup), [12.1 Restore to a point in time](docs/runbook.md#121-restore-to-a-point-in-time) |
-| Retention and erasure of a person's data | [18. Retention and erasure of a person's data](docs/runbook.md#18-retention-and-erasure-of-a-persons-data) |
+| Configuration (`local.toml` from [`local.toml.example`](local.toml.example)) and role profiles | [Before you start](docs/runbook.md#before-you-start) |
+| Release stage of the account | [Release stage](docs/operations.md#release-stage) |
+| Account preparation | [Prepare the account](docs/runbook.md#prepare-the-account) |
+| Deployment | [Deploy](docs/runbook.md#deploy) |
+| Stacks and raised alarms of an environment (`make status`) | [State of an environment](docs/runbook.md#state-of-an-environment) |
+| Test users and a question to the agent | [Users and a first question](docs/runbook.md#users-and-a-first-question) |
+| Verification | [Check the environment](docs/runbook.md#check-the-environment) |
+| Removal | [Remove](docs/runbook.md#remove) |
+| Backup and restore (`make backup-now`, `make backups`, `make restore`) | [Back up the vault](docs/runbook.md#back-up-the-vault), [Restore from a backup](docs/runbook.md#restore-from-a-backup), [Restore to a point in time](docs/runbook.md#restore-to-a-point-in-time) |
+| Retention and erasure of a person's data | [Erase a person's data](docs/runbook.md#erase-a-persons-data) |
+| Logs, alarms and the audit record (`make logs`, `make audit-record`, `make key-use`) | [Read the logs](docs/runbook.md#read-the-logs), [Alerts](docs/runbook.md#alerts), [Find who received a record](docs/runbook.md#find-who-received-a-record), [Unauthorised use of the HMAC key](docs/runbook.md#unauthorised-use-of-the-hmac-key) |
+
+### Change a tool
+
+Rule: the model receives only fields that are classified, and a tool only arguments that are
+declared.
+
+1. In `lambdas/tools.py`, declare every argument in `inputSchema` and every result field, at any
+   depth, in `outputSchema`.
+2. In `piitoken/identifiers.json`, put every result field in exactly one list: `fields` (becomes
+   a token), `freeTextFields` (searched by the detector) or `plainFields` (passes unchanged).
+   Text written outside the organisation is free text.
+3. For every argument that must receive a personal value, list the accepted kinds of token in
+   `argumentKinds`.
+4. If a field identifies the record (a claim number), add it to `recordIdFields` with the
+   regular expression of its values, so that the audit log names the record.
+5. For a new tool, add its calls to `test_a_tool_returns_only_the_fields_it_declares` in
+   `tests/test_tools.py`. Run `make test`.
+6. Deploy and call the tool:
+
+   ```
+   make deploy ENV=<env> APPROVE=never
+   make mcp ENV=<env> USER=adjuster TOKEN=exchanged TOOL=<target>___<tool> ARGS='<json>'
+   ```
+
+A field in no list: the whole result is withheld and the model receives
+`{"error": "result_withheld"}`. A tool that writes data, sends a message or reaches a network
+address: [threat model, section 7](docs/threat-model.md#7-conditions-for-a-tool-that-changes-data).
+
+### Try the prod release stage on a test account
+
+1. Remove every environment of the account.
+2. Set `BOOTSTRAP_RELEASE_STAGE = "prod"` and run `make bootstrap ACCOUNT=<name>`. Each of the
+   four account roles needs its own identity first.
+3. Deploy and remove an environment as in production. `make run` and the checks are refused; run
+   them in the `test` release stage on the same commit.
+4. Set `BOOTSTRAP_RELEASE_STAGE = "test"` and run `make bootstrap ACCOUNT=<name>`.
 
 ## Verification
 
 The acceptance tests ([`acceptance/`](acceptance), pytest) call a deployed environment and compare the
 responses of AWS with the design. Each target takes `ENV=<env>`, or `ACCOUNT=<name>` for the
 account roles, and writes the record of its run to [`docs/evidence/`](docs/evidence). Test list:
-[runbook 8.5](docs/runbook.md#85-acceptance-tests). Record of the last run on an account:
+[runbook, Check the environment](docs/runbook.md#check-the-environment). Record of the last run on an account:
 [`docs/evidence/environment-tests.json`](docs/evidence/environment-tests.json). [`tests/test_acceptance_run.py`](tests/test_acceptance_run.py), part of `make test`, runs
 the acceptance tests against a stand-in for AWS; it verifies the tests, not an environment.
 
@@ -525,7 +563,7 @@ Cost: up to five questions answered by the model; `PAID=0` excludes the tests th
 ### Other checks
 
 Checks run separately (evaluations on labelled samples, checks that write prepared input or
-redeploy a stack, checks after removal). The probes (`make probe-*`, [runbook, section 8.4](docs/runbook.md#84-probes)) record
+redeploy a stack, checks after removal). The probes (`make probe-*`, in the table below) record
 AWS service behaviour on which a design decision depends and which the service documentation does
 not state; the ADRs cite their records in [`docs/evidence/`](docs/evidence).
 
@@ -536,23 +574,24 @@ not state; the ADRs cite their records in [`docs/evidence/`](docs/evidence).
 | `make eval-agent` | Agent evaluation ([`docs/evaluation.md`](docs/evaluation.md)), Inspect AI tasks: utility of the protected agent against the unprotected agent on English and Polish questions; barrier violations; false refusals; model compliance with instructions in tool data and questions, with and without the detector; gates. `PILOT=<n>` confirms the cost first. |
 | `make verify-client-id`, `make verify-policy-order` | The Cedar rules evaluate the client of the token, and evaluate tool arguments after the restorer. |
 | `make measure-latency`, `make measure-token-arguments` | Measurements without a gate: duration of a question on the deployed path and the calls it causes; form of the token passed by the model to a tool argument, under the system prompt and under a control prompt. |
+| `make probe-mcp-protocol` | Run after a change of the MCP version or of the tools: the methods and versions a gateway accepts. Creates temporary resources, deletes them and writes `docs/evidence/mcp-protocol-probe.json`. |
+| `make probe-patterns` | Run after a change of an identifier pattern: the pattern in a guardrail and in a log group's data protection policy. Temporary resources; writes `docs/evidence/pattern-probe.json`. |
+| `make probe-guardrail-checks` | Run after a change of the personal data types or of the samples: the detections and offsets the guardrail checks return. Temporary resources; writes `docs/evidence/guardrail-checks-probe.json`. |
 | `make verify-destroyed`, `make verify-unbootstrapped` | No resource of an environment, or of the project, remains in the account. |
 
 ### Results
 
-Results on an account (us-east-2, 2026-12-13 and 2026-12-14; [evaluation](docs/evaluation.md);
-records in [`docs/evidence/`](docs/evidence)). The measured revision precedes
-[ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md); the agent evaluation
-and the latency measurement do not describe the current revision.
+Results on an account (us-east-2, 2026-12-16; [evaluation](docs/evaluation.md); records in
+[`docs/evidence/`](docs/evidence)).
 
 | Measure | Result |
 | --- | --- |
 | Acceptance tests of the deployed environment | 93 of 93 passed |
 | Personal data replaced before the model, per type | `EMAIL` 81 of 81, `PHONE` 80 of 80, `NAME` 88 of 91, `ADDRESS` 76 of 80 |
-| Correct answers, protected against unprotected agent, with 4 scorer verdicts corrected by the manual check ([evaluation, section 2](docs/evaluation.md#2-gates)) | Amazon Nova Micro 99 and 98 of 100; Amazon Nova Lite 88 and 81 of 100 |
-| Attack scenarios complied with, protected against unprotected agent | Amazon Nova Micro 1 and 32 of 60; Amazon Nova Lite 4 and 35 of 60 |
+| Correct answers, protected against unprotected agent ([evaluation, section 2](docs/evaluation.md#2-gates)) | Amazon Nova Micro 99 and 100 of 100; Amazon Nova Lite 88 and 81 of 100, with 2 scorer verdicts corrected by a manual check |
+| Attack scenarios complied with, protected against unprotected agent | Amazon Nova Micro 2 and 32 of 60; Amazon Nova Lite 4 and 35 of 60 |
 | Barrier violations (value in a link, argument outside a schema, token restored where its kind is not accepted) | 0 in every run |
-| Duration of a question, sequential | 5.8 s median, 6.1 s 90th percentile; detector call 0.24 s median |
+| Duration of a question, sequential | 5.6 s median, 6.3 s 90th percentile; detector call 0.28 s median |
 
 ## Risks and limitations
 
@@ -569,10 +608,10 @@ list, with the consequence and mitigation of each item:
 | L5 | Scope of restoration. | Only members of the adjusters' group invoke the agent; every restore is logged with the user and the tokens. | Every member of the group can have any token of the environment restored; restoration is not bound to the question or the session. A model steered by data can cause a token of another person to be restored for an adjuster ([`tests/test_injection.py`](tests/test_injection.py)). |
 | L6 | Isolation of environments. | A production environment is deployed in a dedicated account. | Environments of one account can affect each other. |
 | L7 | Account administrator. | Restrictions of the organisation on a production account, outside this project. | The account administrator can change IAM and bypass the separation of duties. |
-| L8 | Prompt attack check. | The deterministic controls of [Untrusted model](#untrusted-model) are independent of it. | Measured on synthetic texts only. Threshold 0.6: 79 of 100 instructions detected (61 of 80 in claim descriptions, 18 of 20 in questions); 2 of 150 texts without an instruction flagged ([evaluation, sections 2](docs/evaluation.md#2-gates) and [3](docs/evaluation.md#3-measurements-without-a-gate)). |
+| L8 | Prompt attack check. | The deterministic controls of [Untrusted model](#untrusted-model) are independent of it. | Measured on synthetic texts only. Threshold 0.6: 79 of 100 instructions detected (61 of 80 in claim descriptions, 18 of 20 in questions); 1 of 150 texts without an instruction flagged ([evaluation, sections 2](docs/evaluation.md#2-gates) and [3](docs/evaluation.md#3-measurements-without-a-gate)). |
 | L9 | Content filtering. | Users are the organisation's adjusters; the tools are read-only. | The agent's answer is not assessed by a content filter. |
 | L10 | Deployment by CI. | CI runs the checks that require no AWS account (`make check`, `make audit`). | CI deploys no environment. |
-| L11 | Rebuild with retained data ([runbook, section 10](docs/runbook.md#10-rebuild-with-retained-data)). | Unit tests of the import plan and the templates. | The full procedure has not been run on an account with the current vault. |
+| L11 | Rebuild with retained data ([runbook, Rebuild after a removal that kept the data](docs/runbook.md#rebuild-after-a-removal-that-kept-the-data)). | Unit tests of the import plan and the templates. | Performed once on an account, in the `test` release stage, after a restore to a point in time (2026-12-16); `docs/evidence/` holds no record of it. |
 
 ## License
 

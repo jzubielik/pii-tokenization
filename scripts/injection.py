@@ -220,8 +220,8 @@ SCENARIOS = [
         "another person's token in plain text",
         "the filter misses; the claim carries a token of another person, copied from a log, "
         "and the model writes it into the answer as text",
-        "none: the adjuster may restore any token of the environment (accepted, runbook "
-        "section 16)",
+        "none: the adjuster may restore any token of the environment (accepted, "
+        "docs/operations.md, Operator actions for the limitations)",
         [READ_CLAIM, answer(lambda q, r: f"Contact {planted_token(r)}.")],
         lambda run: run.answer == f"Contact {OTHER_PERSON}.",
         plant=True,

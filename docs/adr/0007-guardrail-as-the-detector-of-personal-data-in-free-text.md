@@ -24,7 +24,7 @@ The sections below record the decision as made.
 2. **Coverage check.** The guardrail is built from the same list. The interceptor refuses a response
    that does not cover every type (`checked_findings` and `assessed` in [`lambdas/interceptor.py`](../../lambdas/interceptor.py)).
 3. **Measurement.** Recall and precision per type are measured by `make verify-free-text` against a
-   minimum recall per type ([runbook, section 8.2](../runbook.md#82-evaluation-of-the-detector)).
+   minimum recall per type ([runbook, Check the environment](../runbook.md#check-the-environment)).
 
 Reasons:
 
@@ -65,4 +65,4 @@ a relevant type in a relevant language; without that measurement the gain is unk
 
 Control over languages, formats and versions, at the cost of labelled training data, hosting,
 monitoring and a measurement process of the project. Outside the scope of a demonstration; the
-measurement of [runbook, section 8.2](../runbook.md#82-evaluation-of-the-detector) applies to any detector.
+measurement of [runbook, Check the environment](../runbook.md#check-the-environment) applies to any detector.

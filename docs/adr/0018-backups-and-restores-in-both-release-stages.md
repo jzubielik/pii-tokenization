@@ -4,7 +4,7 @@
 
 ## Context
 
-The release stage of an account (`BOOTSTRAP_RELEASE_STAGE`, [runbook, section 4](../runbook.md#4-release-stage)) determines the
+The release stage of an account (`BOOTSTRAP_RELEASE_STAGE`, [operations, Release stage](../operations.md#release-stage)) determines the
 controls applied to its environments:
 
 - `test`: the roles and settings of the checks (tester and probe roles, scripted model, rule
@@ -33,7 +33,7 @@ production account.
 4. `make destroy KEEP_KEYS=1` retains the `Keys` stack on a `test` account
    ([`scripts/destroy.py`](../../scripts/destroy.py)). A restore reads the vault key from that stack; on a `prod` account
    the stack is always retained. The restore procedures use the option in either stage
-   ([runbook, sections 12](../runbook.md#12-restore-from-a-backup) and [12.1](../runbook.md#121-restore-to-a-point-in-time)).
+   ([runbook, Restore from a backup](../runbook.md#restore-from-a-backup) and [runbook, Restore to a point in time](../runbook.md#restore-to-a-point-in-time)).
 5. Backups are enabled per environment. `make deploy` does not deploy the `Backup` stack;
    `make backup`, run by the backup administrator, does.
 
@@ -41,7 +41,7 @@ production account.
 
 - Both restore procedures can be performed and measured on a `test` account.
 - A backed-up environment on a `test` account incurs the cost of the backup key and of its
-  recovery points. Its complete removal requires `make backup-destroy` ([runbook, section 9.3](../runbook.md#93-backups-of-an-environment)).
+  recovery points. Its complete removal requires `make backup-destroy` ([runbook, Remove](../runbook.md#remove)).
 - On a `test` account the pipeline is not denied changes to a `Backup` stack. The stack is
   deployed with the backup administrator's credentials and without a service role, and the
   pipeline holds no AWS Backup permission, so a deletion by the pipeline fails. The separation

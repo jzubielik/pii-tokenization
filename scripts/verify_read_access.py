@@ -110,7 +110,7 @@ MATRIX: dict[str, dict[str, tuple[bool, str | None]]] = {
         "developer": (False, None), "gw-operator": (True, None),
         "auditor": (True, None), "agent role": (False, None),
     } for kind in ("entry", "tools")},
-    # The audit record (runbook, section 18.3), which its reader searches unmasked.
+    # The audit record (runbook, Find who received a record), which its reader searches unmasked.
     **{f"{function} function log group, unmasked": {
         "developer": (False, None), "gw-operator": (False, None),
         "auditor": (True, None), "agent role": (False, None),

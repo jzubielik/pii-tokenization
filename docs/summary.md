@@ -40,16 +40,16 @@ value the detector misses is held in plain form ([Exclusions](#exclusions)).
 
 | Capability | Retention or procedure | Reference |
 | --- | --- | --- |
-| Record of which user received a claim or a policy, which user received its values in plain form, and when | 30 days | [Runbook, section 18.3](runbook.md#183-audit-record); [threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
-| Erasure of a person's values on request | On request of the data controller | [Runbook, section 18.2](runbook.md#182-erasing-a-persons-data) |
+| Record of which user received a claim or a policy, which user received its values in plain form, and when | 30 days | [Runbook, Find who received a record](runbook.md#find-who-received-a-record); [threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| Erasure of a person's values on request | On request of the data controller | [Runbook, Erase a person's data](runbook.md#erase-a-persons-data) |
 
 ## Decisions required from the organisation
 
 1. Acceptance of the measured miss rate for the data in scope.
 2. Retention of logs, memory and the vault
-   ([runbook, section 18.1](runbook.md#181-retention)).
+   ([runbook, Retention](runbook.md#retention)).
 3. Authority to erase a person's data, and ownership of the register of requests.
-4. The items of [runbook, section 19](runbook.md#19-production-deployment), before a production
+4. The items of [operations, Production deployment](operations.md#production-deployment), before a production
    deployment.
 5. Permission to send personal data in free text in plain form to the detector, a service of the
    cloud provider, before replacement by tokens.

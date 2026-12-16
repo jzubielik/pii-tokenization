@@ -1,6 +1,6 @@
 {
-  "time": "2026-12-14T09:52:21+00:00",
-  "target": "prod",
+  "time": "2026-12-16T18:46:57+00:00",
+  "target": "dev",
   "counts": {
     "passed": 93
   },
@@ -503,7 +503,7 @@
       "test": "acceptance/test_hmac_key.py::test_only_tokenizer_and_eraser_generate_mac",
       "outcome": "passed",
       "generateMacByCaller": {
-        "pii-token-prod-tokenizer": 8
+        "pii-token-dev-tokenizer": 6
       }
     },
     {
@@ -559,9 +559,9 @@
     {
       "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[agent log group]",
       "outcome": "passed",
-      "entries": 282,
+      "entries": 283,
       "plain": [],
-      "withToken": 39
+      "withToken": 43
     },
     {
       "test": "acceptance/test_logs.py::test_model_run_leaves_no_plain_value[invocation log]",
@@ -571,10 +571,10 @@
       "withToken": 3,
       "usage": {
         "calls": 3,
-        "inputTokens": 3294,
-        "outputTokens": 471,
+        "inputTokens": 3788,
+        "outputTokens": 378,
         "models": [
-          "us.amazon.nova-micro-v1:0"
+          "arn:aws:bedrock:us-east-2:033014980397:application-inference-profile/5oveg0g8x0hu"
         ],
         "regions": [
           "us-east-2"

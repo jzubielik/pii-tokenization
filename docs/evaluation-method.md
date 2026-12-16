@@ -254,7 +254,7 @@ than that of a utility question.
 | Sizes | The sizes support the gates of [section 6](#6-gates) only: a single type in a single language is known to about ±10 percentage points, attack recall to about ±8. | — |
 | Correlated samples | Values in one text and questions from one template are not independent; the intervals are narrower than the data justify. | — |
 | Languages | English and Polish only. | — |
-| Changes of the system measured on the test sets | The rules of the tokenizer, the expected facts and the system prompt were changed after results and measured again on the same test sets ([evaluation, section 5](evaluation.md#5-changes-after-results)). The test sets of the detector have no held-out counterpart. | Held-out utility questions of the agent ([section 2.4](#24-held-out-questions-of-the-agent-evaluation)): small, by the same author, not yet run. |
+| Changes of the system measured on the test sets | The rules of the tokenizer, the expected facts and the system prompt were changed after results and measured again on the same test sets ([evaluation, section 5](evaluation.md#5-changes-after-results)). The test sets of the detector have no held-out counterpart. | Held-out utility questions of the agent ([section 2.4](#24-held-out-questions-of-the-agent-evaluation)): small, by the same author; result in [evaluation, section 2](evaluation.md#2-gates). |
 
 ## 10. Result files
 
