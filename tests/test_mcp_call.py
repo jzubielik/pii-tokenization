@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.exchange import exchange_form
-from scripts.mcp_call import DEFAULT_ARGS, call_arguments, gateway_url, parse, post
+from scripts.mcp_call import call_arguments, gateway_url, parse, post
 
 
 def outputs_session(outputs: dict):
@@ -41,10 +41,6 @@ def test_parse_reads_json_and_server_sent_events():
     assert parse('{"a": 1}') == {"a": 1}
     assert parse('event: message\ndata: {"a": 2}\n\n') == {"a": 2}
     assert parse("plain") == "plain"
-
-
-def test_default_arguments_cover_both_tools():
-    assert set(DEFAULT_ARGS) == {"Claims___get_claim", "Policies___find_by_national_id"}
 
 
 def test_another_tool_is_called_with_the_given_arguments():

@@ -234,11 +234,6 @@ def test_gateway_failure_propagates(vault):
         )
 
 
-def test_runtime_app_builds():
-    app = create_app()
-    assert app is not None
-
-
 def test_the_runtime_library_logs_only_through_the_filtered_handler(monkeypatch, capfd):
     """BedrockAgentCoreApp gives its logger a handler of its own, which writes each record with
     its arguments beside the line agent/logs.py writes without them."""

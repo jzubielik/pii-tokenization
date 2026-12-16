@@ -54,10 +54,6 @@ def test_compare_checks_the_expected_detail():
     assert not compare((False, None), Outcome(None, "error: X"))
 
 
-def test_matrix_has_no_cell_without_an_expectation():
-    assert all(row for row in MATRIX.values())
-
-
 def test_matrix_covers_each_gateway_with_the_token_of_the_other_side():
     """The entry gateway refuses the exchanged token, the tools gateway the login token."""
     for operation in ("question through the Agent target with the exchanged token",

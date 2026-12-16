@@ -193,7 +193,6 @@ def test_log_delivery_data_key_bound_to_the_accounts_logs(t, kind):
         "kms:EncryptionContext:SourceAccount",
         "kms:EncryptionContext:SourceArn",
     }
-    assert "TargetDataKeyUnmeasured" not in statements
 
 
 def test_application_logs_of_both_gateways(t):

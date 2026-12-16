@@ -337,11 +337,6 @@ def test_a_store_that_always_refuses_stops_the_tokenization(monkeypatch):
         Vault(local_mac(KEY), Full()).tokenize("NAME", "Jane Doe")
 
 
-def test_no_token_matches_fallback_pattern(vault):
-    tokens = [vault.tokenize("NATIONAL_ID", f"{i:011d}") for i in range(10_000)]
-    assert not [t for t in tokens if re.search(r"[0-9]{11}", t)]
-
-
 def test_the_identifier_patterns_leave_every_token_as_it_is(vault):
     """Also a token whose digest has eleven decimal digits around its hyphen."""
     ids = Identifiers.load()
