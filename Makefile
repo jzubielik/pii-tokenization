@@ -42,7 +42,7 @@ ops = @mkdir -m 700 -p logs && plan=$$(mktemp) && trap 'rm -f "$$plan"' EXIT && 
 	xargs -0 -r -x -a "$$plan" $(if $(TTY),-o) docker
 
 .PHONY: image lock check secrets lint types test test-evals audit outdated eval-detector eval-agent measure-latency measure-token-arguments flow injection synth checkov package regex-ref whoami model-route test-env test-erasure test-account \
-	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase erase-replay login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan
+	preflight bootstrap unbootstrap deploy keys keys-destroy backup backup-now backup-destroy restore users erase erase-replay login smoke-interceptor destroy mcp verify-destroyed verify-unbootstrapped refresh-login verify-client-id verify-policy-order verify-regex-engines account-observability observability run run-direct probe-patterns probe-mcp-protocol probe-guardrail-checks import import-plan status logs audit-record backups key-use
 
 image:
 	docker build -t $(IMAGE) .
@@ -141,8 +141,8 @@ regex-ref:
 
 # ---- AWS -----------------------------------------------------------------------------------
 # Every target that touches AWS first checks, in its container, that the profile has a session.
-# The profile of each target: docs/runbook.md section 2.1; PROFILE= on the command line
-# overrides it.
+# The profile of each target: docs/operations.md, Default profile of each command; PROFILE= on
+# the command line overrides it.
 
 # Who and where: the settings in effect and a check that the profile is in the account of the
 # environment.
@@ -298,9 +298,9 @@ run:
 run-direct:
 	$(call ops,run-direct,results,$(TOKENS))
 
-# The acceptance tests (acceptance/, docs/runbook.md section 8): pytest against a deployed
-# environment. Each target writes the record of its run to docs/evidence/<name>-tests.json and
-# a JUnit report to results/.
+# The acceptance tests (acceptance/, docs/runbook.md, Check the environment): pytest against a
+# deployed environment. Each target writes the record of its run to
+# docs/evidence/<name>-tests.json and a JUnit report to results/.
 #
 # test-env: the questions to the agent, the access matrix, the keys, the logs and the alerts,
 # after make deploy, make users and make login of both users. Both logins are refreshed first.
@@ -314,6 +314,29 @@ test-env:
 # profile of the eraser's principals.
 test-erasure:
 	$(call ops,test-erasure,docs/evidence results)
+
+# Read-only reports of a deployed environment (scripts/report.py; docs/runbook.md):
+#   status   its stacks with their status and its alarms in the state ALARM
+#   logs     GROUP=tokenizer|restorer|tools|agent|gateway-entry|gateway-tools|invocations, the
+#            entries of the last SINCE minutes (60), filtered by one of PATTERN=<text>,
+#            DIRECTION=<direction> or ERRORS=1; read as the role that may read the group
+#   audit-record  RECORD=<id>: who received the record and whether its values were shown to them
+#   backups  the recovery points of its backup vault (backup administrator)
+#   key-use  who called GenerateMac with the HMAC key in the last SINCE minutes (1440)
+status:
+	$(call ops,status)
+
+logs:
+	$(call ops,logs)
+
+audit-record:
+	$(call ops,audit-record)
+
+backups:
+	$(call ops,backups)
+
+key-use:
+	$(call ops,key-use)
 
 # After make destroy: nothing of the environment remains (scripts/verify_clean.py). Lists the
 # whole account, so it runs with the account's admin profile, not the pipeline's.
@@ -335,8 +358,9 @@ test-account:
 refresh-login:
 	$(call ops,refresh-login,,$(TOKENS))
 
-# Probes (docs/runbook.md section 8.4): a service's behaviour measured on temporary resources,
-# deleted at the end; the record goes to docs/evidence/<probe>.json, committed with the change.
+# Probes (README.md, Other checks): a service's behaviour measured on temporary
+# resources, deleted at the end; the record goes to docs/evidence/<probe>.json, committed with the
+# change.
 # Candidate identifier patterns on temporary guardrails and log groups
 # (scripts/probe_patterns.py).
 probe-patterns:

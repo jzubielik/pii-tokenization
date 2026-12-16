@@ -121,6 +121,11 @@ def test_only_the_command_line_is_read(monkeypatch, tmp_path, capsysbinary):
         ("users", "ADMIN_PROFILE"),
         ("bootstrap", "ADMIN_PROFILE"),
         ("verify-destroyed", "ADMIN_PROFILE"),
+        ("status", "ADMIN_PROFILE"),
+        ("logs", "ADMIN_PROFILE"),
+        ("audit-record", "ADMIN_PROFILE"),
+        ("key-use", "ADMIN_PROFILE"),
+        ("backups", "BACKUP_ADMIN_PROFILE"),
     ],
 )
 def test_profile_of_each_target(target, setting):
@@ -132,7 +137,8 @@ def test_profile_on_the_command_line_wins():
 
 
 def test_every_aws_target_checks_the_session_first():
-    env_vars = {"ENV": "dev", "USER": "adjuster", "MODE": "scripted", "TOKEN": "none", "TOOL": "t"}
+    env_vars = {"ENV": "dev", "USER": "adjuster", "MODE": "scripted", "TOKEN": "none", "TOOL": "t",
+                "GROUP": "tokenizer", "RECORD": "CLM-1001"}  # fmt: skip
     for target in AWS:
         cli_vars = {"ACCOUNT": "sandbox"} if target in ACCOUNT_TARGETS else env_vars
         cli_vars = {**cli_vars, "PROFILE": "p"}

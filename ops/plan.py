@@ -66,9 +66,29 @@ ADMIN_TARGETS = ACCOUNT_TARGETS | {
     "observability",
     "whoami",
     "model-route",
+    "status",
+    "logs",
+    "audit-record",
+    "key-use",
 }
 KEY_ADMIN_TARGETS = frozenset({"keys", "keys-destroy"})
-BACKUP_ADMIN_TARGETS = frozenset({"backup", "backup-now", "backup-destroy"})
+BACKUP_ADMIN_TARGETS = frozenset({"backup", "backup-now", "backup-destroy", "backups"})
+# GROUP of make logs (scripts/report.py, GROUPS).
+LOG_GROUPS = (
+    "tokenizer",
+    "restorer",
+    "tools",
+    "agent",
+    "gateway-entry",
+    "gateway-tools",
+    "invocations",
+)
+# The variables of the command line each report reads (scripts/report.py).
+REPORT_VARS = {
+    "logs": ("GROUP", "PATTERN", "DIRECTION", "ERRORS", "SINCE"),
+    "audit-record": ("RECORD",),
+    "key-use": ("SINCE",),
+}
 RESTORE_TARGETS = frozenset({"restore"})
 
 
@@ -480,6 +500,11 @@ AWS = {
     "bootstrap": Aws("account", tuple(_module("bootstrap", "bootstrap"))),
     "account-observability": Aws("account", tuple(_module("account_observability", "apply"))),
     "observability": Aws("env", tuple(_module("observability"))),
+    "status": Aws("env", tuple(_module("report", "status"))),
+    "logs": Aws("env", tuple(_module("report", "logs"))),
+    "audit-record": Aws("env", tuple(_module("report", "audit-record"))),
+    "backups": Aws("env", tuple(_module("report", "backups"))),
+    "key-use": Aws("env", tuple(_module("report", "key-use"))),
     "unbootstrap": Aws("account", tuple(_module("bootstrap", "unbootstrap")), tty=True),
     "deploy": Aws("env", tuple(_module("deploy")), tty=True),
     "keys": Aws("env", tuple(_module("keys", "deploy")), tty=True),
@@ -597,6 +622,12 @@ def _require_separate_principals(s: Settings, names: list[str]) -> None:
             owner[pattern] = name
 
 
+def _require_minutes(request: Request) -> None:
+    since = request.get("SINCE")
+    if since and (not since.isdigit() or int(since) < 1):
+        raise ConfigError("SINCE must be a positive number of minutes, e.g. SINCE=60")
+
+
 def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) -> None:
     """The checks of the target beyond its scope's, in the Makefile's order."""
     user = request.get("USER")
@@ -604,7 +635,7 @@ def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) 
         if target in TEST_TARGETS:
             raise ConfigError(
                 f"'{target}' needs the test release stage: [account.{s.account}] of local.toml "
-                "is prod, which has no roles of the checks (docs/runbook.md, section 4)"
+                "is prod, which has no roles of the checks (docs/operations.md, Release stage)"
             )
         if target == "deploy" and s["SCRIPTED_MODEL"] not in ("", "0"):
             raise ConfigError(
@@ -631,6 +662,22 @@ def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) 
                 )
         if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":
             _require_separate_principals(s, names)
+    elif target == "logs":
+        if request.get("GROUP") not in LOG_GROUPS:
+            raise ConfigError(f"GROUP must be one of {', '.join(LOG_GROUPS)}")
+        filters = [v for v in ("PATTERN", "DIRECTION", "ERRORS") if request.get(v)]
+        if len(filters) > 1:
+            raise ConfigError(f"give one of PATTERN, DIRECTION and ERRORS, not {len(filters)}")
+        _require_minutes(request)
+    elif target == "audit-record":
+        record = request.get("RECORD")
+        if not record or not all(c.isascii() and (c.isalnum() or c == "-") for c in record):
+            raise ConfigError(
+                "RECORD is required for 'audit-record': a record identifier of letters, digits "
+                f"and hyphens, e.g. make audit-record ENV={s.env} RECORD=CLM-1001"
+            )
+    elif target == "key-use":
+        _require_minutes(request)
     elif target == "login" and not user:
         raise ConfigError(
             f"USER is required for 'login', e.g. make login ENV={s.env} USER=adjuster"
@@ -709,6 +756,10 @@ def aws_spec(
         refresh = [user]
     elif target == "eval-agent" and "PILOT" in request.cli:
         extra_env = [f"PILOT={request.get('PILOT')}"]
+    elif target in REPORT_VARS:
+        extra_env = [
+            f"{name}={request.get(name)}" for name in REPORT_VARS[target] if name in request.cli
+        ]
     elif target in ACCEPTANCE:
         command = acceptance_command(target, paid=request.get("PAID") != "0")
         if target == "test-env":
