@@ -63,7 +63,7 @@ Constraints:
    | `kms:GenerateMac` on the HMAC key | Yes (key policy, `TokenizerMac`) | No |
    | `dynamodb:GetItem` | Index entries only (`mac:*`) | No |
    | `dynamodb:BatchGetItem` | No | Token entries only (not `mac:*`) |
-   | `dynamodb:PutItem` | Yes, without a key condition | No |
+   | `dynamodb:PutItem` | Yes, without a key condition; only with `dynamodb:ReturnValues` `NONE` | No |
    | `bedrock:InvokeGuardrailChecks` ([ADR 0010](0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md); `bedrock:ApplyGuardrail` before [ADR 0010](0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)) | Yes | No |
    | Vault key, through DynamoDB | Yes | Yes |
 
@@ -82,7 +82,10 @@ Constraints:
 - **The write of the tokenizer is not narrowed by key.** One `TransactWriteItems` call writes a
   token entry and its index entry; DynamoDB authorizes each item as a `PutItem`, so `PutItem` is
   granted on both kinds of key. The code writes with `attribute_not_exists` on each entry; the role
-  can overwrite a token entry ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)).
+  can overwrite a token entry ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)). A put that returns an item, the replaced one or
+  the one a failed condition found, is refused by the condition `dynamodb:ReturnValues` `NONE`
+  (DynamoDB Developer Guide, "Using IAM with DynamoDB transactions", example 4); a put with a
+  condition on `value` still tells the role whether a guessed value is the one under a token.
 - **The tokenizer can test a guessed value.** With `GenerateMac` and a read of the index, it
   determines whether a value is in the vault and under which token, without reading the value.
 - **Narrower authorizers.** The entry gateway refuses the exchanged token; the tools gateway

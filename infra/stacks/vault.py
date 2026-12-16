@@ -124,9 +124,15 @@ class VaultStack(Stack):
         index = {"dynamodb:LeadingKeys": f"{INDEX}*"}
         tokenizer, restorer = self.tokenizer_role, self.restorer_role
         # One transaction writes a token and its index entry; DynamoDB authorizes each item as
-        # a PutItem (same section), so the write cannot be narrowed to one kind of key.
+        # a PutItem (same section), so the write cannot be narrowed to one kind of key. No put
+        # that returns an item (ReturnValues, or ReturnValuesOnConditionCheckFailure in a
+        # transaction): it would hand the tokenizer the entry of any token it names.
         tokenizer.add_to_principal_policy(
-            iam.PolicyStatement(actions=["dynamodb:PutItem"], resources=[self.table.table_arn])
+            iam.PolicyStatement(
+                actions=["dynamodb:PutItem"],
+                resources=[self.table.table_arn],
+                conditions={"StringEqualsIfExists": {"dynamodb:ReturnValues": "NONE"}},
+            )
         )
         tokenizer.add_to_principal_policy(
             iam.PolicyStatement(

@@ -224,8 +224,12 @@ def test_the_tokenizer_reads_only_the_index_and_the_restorer_only_tokens(app):
         **present,
     }
     (write,) = [s for s in tokenizer if s is not read]
-    # One transaction writes the token and its index entry, each authorized as a PutItem.
+    # One transaction writes the token and its index entry, each authorized as a PutItem. A put
+    # can return the item it replaces, or the item a failed condition found: only without that
+    # does the restorer alone read a value (DynamoDB Developer Guide, "Using IAM with DynamoDB
+    # transactions", example 4).
     assert actions([write]) == {"dynamodb:PutItem"}
+    assert write["Condition"] == {"StringEqualsIfExists": {"dynamodb:ReturnValues": "NONE"}}
     (restore,) = vault_statements(statements(t, "pii-token-test-restorer"))
     assert actions([restore]) == {"dynamodb:BatchGetItem"}
     assert restore["Condition"] == {

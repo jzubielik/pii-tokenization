@@ -496,9 +496,12 @@ Each item states a limitation of the deployed system, its consequence and its mi
      item as a `PutItem`, so the `PutItem` of the role cannot be limited to one kind of key.
    - Consequence: the code writes each entry with `attribute_not_exists`, but code running with
      the role could overwrite a token entry and make that token restore another value.
-   - Mitigation: the role cannot read a value (`GetItem` on index entries only) and is used by
-     the tokenizer function only; a replaced token entry can be recovered from the point-in-time
-     recovery of the table
+   - Consequence: a put with a condition on `value` tells code running with the role whether a
+     guessed value is the one under a token, without returning it.
+   - Mitigation: the role cannot read a value: `GetItem` on index entries only, and a put only
+     with `dynamodb:ReturnValues` `NONE`, so neither the replaced item nor the item a failed
+     condition found is returned. The role is used by the tokenizer function only; a replaced
+     token entry can be recovered from the point-in-time recovery of the table
      ([ADR 0002](adr/0002-two-interceptor-functions-behind-two-gateways.md)).
 2. **Tokens are the same in every session and for every user of an environment until reissue.**
    - Consequence: logs, spans and Memory reveal no value, but show that different conversations
