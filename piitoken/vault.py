@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any, NamedTuple, Protocol
 
 # 96 random bits in three 8-character groups: a run of hex digits can never reach the 11 digits
-# the fallback pattern [0-9]{11} matches, and no stretch of whole groups has 11 digits.
+# the NATIONAL_ID pattern [0-9]{11} matches, and no stretch of whole groups has 11 digits.
 TOKEN = re.compile(r"\b[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}\b")
 # Index entries share the table's key with tokens; TOKEN never matches one, so detokenize
 # cannot be asked for an index entry.
@@ -343,7 +343,7 @@ def erase_index(store: Store, index: str, now: int) -> int | None:
 
 
 def local_mac(key: bytes) -> Mac:
-    """HMAC-SHA256 computed in process; for tests, where no KMS key exists."""
+    """HMAC-SHA256 computed in process; for tests and local runs, where no KMS key exists."""
     return lambda message: hmac.new(key, message, hashlib.sha256).digest()
 
 

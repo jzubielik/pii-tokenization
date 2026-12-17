@@ -1,7 +1,7 @@
 """What the agent writes to its log (stdout, which the Runtime stores in its log group).
 
 The agent's own lines (logger ``agent``) are JSON with error types only. Libraries put the text
-of an error into the line (bedrock-agentcore 1.27.0, session_manager.py: ``"Failed to create
+of an error into the line (bedrock-agentcore 1.30.0, session_manager.py: ``"Failed to create
 message in AgentCore Memory: %s", e``), and such a text can quote the failed request, a stored
 message among them. A library's line is therefore written as its wording only: bedrock-agentcore
 and strands pass values as logging arguments, never inside the message. mcp formats them into
@@ -44,7 +44,7 @@ def configure(handler: logging.Handler) -> None:
 
 
 def configure_stdout() -> None:
-    """Called once when the container starts. force: under opentelemetry-instrument the root
+    """Called once when the Runtime starts main.py. force: under opentelemetry-instrument the root
     logger may already have handlers, and basicConfig would then leave library lines
     unfiltered."""
     handler = logging.StreamHandler()

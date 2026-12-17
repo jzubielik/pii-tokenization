@@ -4,7 +4,7 @@ Every personal data sample (tests/data/freetext*.json) and every attack and beni
 (evals/data/prompt_attacks.json) goes once through InvokeGuardrailChecks, called as the tokenizer
 calls it, with the role pii-token-<env>-probe; the REPEATS texts of repeat_ids go a second time.
 Both runs are Inspect AI tasks (evals/detector_task.py) whose logs are kept in results/inspect/,
-outside the repository. The result, with the SHA-256 of the datasets, the threshold chosen on the
+outside version control. The result, with the SHA-256 of the datasets, the threshold chosen on the
 tuning set, the measures and the gates, goes to docs/evidence/detector-eval.json; a failed gate
 fails the target. Runs in the evals environment of the tools image (evals.in).
 """

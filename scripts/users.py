@@ -23,7 +23,7 @@ from infra.config import REQUIRED_GROUP
 from infra.naming import validate_env
 
 USERS = {"adjuster": REQUIRED_GROUP, "intern": None}
-# Cognito's default policy: 8+ characters with upper, lower, digit and symbol.
+# The pool's policy (infra/stacks/users.py): 14+ characters with upper, lower, digit and symbol.
 CLASSES = (string.ascii_uppercase, string.ascii_lowercase, string.digits, "!#%+-.=?@^_")
 LENGTH = 24
 PASSWORD_DIR = Path("state/users")

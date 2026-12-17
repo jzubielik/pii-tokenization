@@ -82,7 +82,7 @@ Separation of duties: the restore operator, `pii-token-restore`, reads no item o
 ## Consequences
 
 - Recovery point objective of the vault: about five minutes with point-in-time recovery; up to
-  24 hours with AWS Backup. The recovery time of either path is not measured.
+  24 hours with AWS Backup.
 - A restore to a point in time writes the table twice: it takes about twice the time of one
   restore and is billed per gigabyte for both (DynamoDB pricing).
 - The temporary table holds the plain values of the vault until the account administrator deletes

@@ -334,7 +334,7 @@ Restore paths of the vault table:
 | AWS Backup | Daily recovery point | 24 hours of tokens | AWS Backup restore service role | [Runbook, Restore from a backup](docs/runbook.md#restore-from-a-backup) |
 | Point-in-time recovery | Any second up to the latest restorable time, typically five minutes before the present | About five minutes of tokens | AWS-owned runbook `AWS-RestoreDynamoDbTable`, with a role assumed only by Systems Manager Automation | [Runbook, Restore to a point in time](docs/runbook.md#restore-to-a-point-in-time), [ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md) |
 
-The restore operator reads no item on either path. Recovery time is not measured.
+The restore operator reads no item on either path.
 
 Each role assumed by a person trusts its own list of principals, set per account in `local.toml`.
 This includes the three roles that read the logs of an environment (`developer`, `gw-operator`,

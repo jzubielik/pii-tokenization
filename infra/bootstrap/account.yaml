@@ -6,8 +6,9 @@ AWSTemplateFormatVersion: "2010-09-09"
 #   so the boundary exists before them. It scopes to this project's names, not to one
 #   environment: environments of one account are separated by their roles' own policies;
 #   production is separated by its own account.
-# - pii-token-key-admin, the administrator named in the key policies. It needs no identity
-#   policy for the keys (their key policies name it), only the account-wide listings.
+# - pii-token-key-admin, the administrator named in the key policies. The key policies name
+#   it, so it needs no identity policy to manage the keys; its own policy covers the Keys stack,
+#   key creation, the account-wide listings and the three roles that stack creates.
 # - PiiTokenPipeline and pii-token-pipeline-sso: the pipeline's permissions (assume the CDK
 #   roles, whose trust names only the pipeline roles, infra/bootstrap_template.py; the
 #   environments' stacks); no IAM, no key administration. -sso gives an operator exactly the
@@ -16,7 +17,9 @@ AWSTemplateFormatVersion: "2010-09-09"
 # - The backup roles, on every account (docs/adr/0018): pii-token-backup-admin (vault,
 #   plan and key of the backups; restores nothing), pii-token-restore (restores; manages
 #   nothing), the two roles AWS Backup assumes (pii-token-backup-service,
-#   pii-token-restore-service), and AWS Backup's service-linked role when the account had none.
+#   pii-token-restore-service), the role Systems Manager Automation assumes for a restore to a
+#   point in time (pii-token-pitr-automation, docs/adr/0016), and AWS Backup's service-linked
+#   role when the account had none.
 #   The key administrator holds the data keys and the backup administrator the backup key, so
 #   neither alone can make both the table and its backups unreadable.
 # Each role a person assumes trusts its own list of principals (parameters KeyAdminPrincipals,
@@ -79,7 +82,7 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Sid: RuntimeLogs
-            # The Runtime writes its own log group; the readers and the auditor read it.
+            # The Runtime writes its own log group; the developer and the auditor read it.
             Effect: Allow
             Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
                      logs:PutResourcePolicy, logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
@@ -87,9 +90,10 @@ Resources:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_*_agent-*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/pii_token_*_agent-*:log-stream:*
           - Sid: ProjectLogs
-            # Regex probe, the two functions and the gateway's application log group: written
-            # by their roles, read by the readers. The model invocation log is shared by every
-            # environment (account layer); the auditor of each environment reads it.
+            # Regex probe and the three functions' log groups, written by their roles; the
+            # gateways' application log groups, written by the log delivery service. The
+            # readers read all of them but the tools function's. The model invocation log is shared
+            # by every environment (account layer); the auditor of each environment reads it.
             Effect: Allow
             Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
                      logs:GetLogEvents, logs:FilterLogEvents, logs:Unmask]
@@ -118,8 +122,8 @@ Resources:
               - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/*
               - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*
           - Sid: GuardrailChecks
-            # The tokenizer's detector (ADR 0010). The action has no resource; the role policy
-            # grants it to the tokenizer alone.
+            # The tokenizer's detector (ADR 0010). The action has no resource; the role policies
+            # grant it to the tokenizer and, in the test release stage, to the probe role.
             Effect: Allow
             Action: bedrock:InvokeGuardrailChecks
             Resource: "*"
@@ -129,8 +133,8 @@ Resources:
                      bedrock-agentcore:ListActors, bedrock-agentcore:ListSessions]
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/pii_token_*_memory-*
           - Sid: WorkloadIdentityTokens
-            # The Runtime's and the gateway's identities; the gateway also takes the exchange
-            # provider's token for the call to the Runtime.
+            # The Runtime's and the entry gateway's identities; the entry gateway also takes the
+            # exchange provider's token for the call to the Runtime.
             Effect: Allow
             Action: [bedrock-agentcore:GetWorkloadAccessToken, bedrock-agentcore:GetWorkloadAccessTokenForJWT,
                      bedrock-agentcore:GetWorkloadAccessTokenForUserId, bedrock-agentcore:GetResourceOauth2Token]
@@ -141,7 +145,7 @@ Resources:
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/pii-token-*-exchange
           - Sid: ExchangeSecret
-            # The confidential client's secret: the gateway (exchange) and the tester role.
+            # The confidential client's secret: the entry gateway (exchange) and the tester role.
             Effect: Allow
             Action: [secretsmanager:GetSecretValue, secretsmanager:DescribeSecret]
             Resource: !Sub arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:pii-token/*/exchange-client-*
@@ -174,7 +178,8 @@ Resources:
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-erasures
           - Sid: DataKeys
             # The keys of the environments (infra/stacks/encryption.py); each role's own policy
-            # names its environment and narrows the service with kms:ViaService. Key ids are
+            # names its environment's key and narrows its use with kms:ViaService or the encryption
+            # context. Key ids are
             # generated: key/* by the project tag.
             Effect: Allow
             Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
@@ -244,8 +249,8 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Sid: KeyStacks
-                # DeleteStack: a failed create (ROLLBACK_COMPLETE) is deleted before the next
-                # try; the keys are retained (DeletionPolicy Retain), only the stack goes.
+                # DeleteStack: make keys-destroy deletes the Keys stack; its keys are retained
+                # (DeletionPolicy Retain) and then scheduled for deletion.
                 Effect: Allow
                 Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet,
                          cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet,
@@ -503,8 +508,9 @@ Resources:
                 Resource: "*"
               - Sid: BackupVaults
                 # The permissions of the AWS::Backup::BackupVault handlers (CloudFormation type
-                # schema) without vault lock and notifications, which the project does not set;
-                # StartBackupJob for a backup on demand.
+                # schema) without vault lock and without setting notifications; StartBackupJob for
+                # a backup on demand, ListRecoveryPointsByBackupVault for make backups and make
+                # backup-destroy.
                 Effect: Allow
                 Action: [backup:CreateBackupVault, backup:DescribeBackupVault, backup:DeleteBackupVault,
                          backup:PutBackupVaultAccessPolicy, backup:GetBackupVaultAccessPolicy,

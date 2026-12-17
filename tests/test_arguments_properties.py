@@ -1,6 +1,6 @@
 """A property of restoring tool arguments that holds for every argument, checked on generated
-ones: a value leaves the vault only into an argument that was exactly a token of a kind the
-argument accepts.
+ones: a value leaves the vault only into an argument that was one token, with nothing but
+whitespace around it, of a kind the argument accepts.
 
 The examples are derived from the test's source (derandomize), so a run is repeatable and needs
 no example database; the repository is read-only during the checks.

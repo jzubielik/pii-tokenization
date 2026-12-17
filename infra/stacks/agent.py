@@ -125,9 +125,10 @@ class AgentStack(Stack):
         self.model_profile_arn = self.model_profile.attr_inference_profile_arn
 
         # Session history. Its key is in KeysStack, so it outlives this stack like the Memory
-        # itself: retained on stack deletion or replacement (make destroy PURGE=1), deleted with
-        # a pull request's environment. No service role: it serves memory strategies only, and
-        # there are none (CreateMemory: memoryExecutionRoleArn is optional).
+        # itself: retained on stack deletion or replacement (make destroy PURGE=1 deletes the
+        # Memory, not the key), deleted with a pull request's environment. No service role: it
+        # serves memory strategies only, and there are none (CreateMemory:
+        # memoryExecutionRoleArn is optional).
         self.memory_key_arn = memory_key_arn
         self.memory = agentcore.CfnMemory(
             self,

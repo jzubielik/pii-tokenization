@@ -1,8 +1,8 @@
-"""Exchange a user's login token the way the gateway does: with the
+"""Exchange a user's login token the way the entry gateway does: with the
 role pii-token-<env>-tester, read the exchange client's secret and call the Cognito token
 endpoint (RFC 8693 token exchange) for the internal audience. Used by make verify-policy-order,
-the access matrix of make test-env and make mcp, to call a tool with the token the agent would
-hold.
+make verify-client-id, make run-direct, the access matrix of make test-env and make mcp, to call
+a tool with the token the agent would hold.
 """
 
 from __future__ import annotations

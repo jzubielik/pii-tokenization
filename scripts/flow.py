@@ -1,6 +1,6 @@
-"""Runs the whole chain in one process: a stand-in for AgentCore Gateway with the real
-interceptor (Agent target and tool targets), a Strands agent with the scripted model, and
-the tools function. Prints every hop and who received plain values.
+"""Runs the whole chain in one process: a stand-in for both AgentCore gateways with the
+real interceptor functions (Agent target and tool targets), a Strands agent with the scripted
+model, and the tools function. Prints every hop and who received plain values.
 
 Cedar and the token exchange are not part of this run: they decide who may call, not what
 the data looks like on each hop.

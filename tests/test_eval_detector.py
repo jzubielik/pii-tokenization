@@ -177,7 +177,7 @@ def test_gates():
     "number",
     [
         "22 100 20 34",  # the landline pattern
-        "07700 900123",  # eleven digits in groups without the check digit: masked by the marker
+        "07700 900123",  # eleven digits in groups that fail the check digit: replaced with a token
     ],
 )
 def test_a_number_the_patterns_replace_is_protected_without_a_finding(number):

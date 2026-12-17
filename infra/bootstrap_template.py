@@ -17,7 +17,8 @@ make bootstrap passes the result to cdk bootstrap --template.
 
     python -m infra.bootstrap_template --caller-arn <sts arn> --release-stage test|prod OUT
 
-Each account role (pii-token-key-admin, pii-token-pipeline-sso) trusts its own list of
+Each account role a person assumes (pii-token-key-admin, pii-token-pipeline-sso,
+pii-token-backup-admin, pii-token-restore) trusts its own list of
 principals from local.toml (role_principals), so the separation of duties is a setting of the
 account, not of whoever runs make bootstrap. derive_patterns writes the caller's identity in
 the form those lists take (make preflight prints it): an IAM Identity Center role

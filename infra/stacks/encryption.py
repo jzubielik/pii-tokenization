@@ -1,10 +1,12 @@
 """Customer managed keys of the environment and the statements that let roles use them.
 
 Keys by class of data. In KeysStack (infra/stacks/keys.py): the vault key for the token table,
-the only place holding plain personal data (its key policy names its users and admins and does
-not delegate to the account, so no IAM policy can widen it), the HMAC key for tokens and the
+the only place holding plain personal data, and the register of erasures (its key policy names
+its users and admins and delegates only kms:DescribeKey to the account, so no IAM policy can
+widen its use), the HMAC key for tokens and the
 Memory key. In MaskingStack: the project key for what holds
-tokens or configuration (secret, gateway, log groups); its key policy delegates to
+tokens or configuration (secret, gateways, log groups, alerts topic, function environment
+variables); its key policy delegates to
 the account, and each role gets its use in IAM, limited by kms:ViaService or the encryption
 context of the service it goes through.
 

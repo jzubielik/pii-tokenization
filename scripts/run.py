@@ -1,7 +1,7 @@
-"""One question to the agent through the gateway's Agent target, run by make run
-and make run-direct:
+"""One question to the agent through the entry gateway's Agent target, run by make
+run and make run-direct:
 
-  USER    whose saved login (make login) is sent; the gateway exchanges it for the internal one
+  USER    whose saved login (make login) is sent; the entry gateway exchanges it
   MODE    scripted (no model call) or model
   DIRECT  1: the same request straight to the Runtime, bypassing the gateway, with the token
           already exchanged (internal audience), so that only the gateway-only rule can refuse it
@@ -16,7 +16,7 @@ The question carries a plain national ID; the interceptor turns it into a token 
 sees it. Results go to results/run-<user>-<mode>[-direct].json.
 
 Exit code 0 only for the expected status: DIRECT 401 (the Runtime only through the gateway);
-through the gateway 200 for a user in REQUIRED_GROUP, 403 (Cedar) for any other. Any other
+through the gateway 200 for a user in REQUIRED_GROUP, 403 (the tokenizer) for any other. Any other
 status is a failure. For an answered call
 (200) every check must hold, otherwise exit code 1: the scripted answer, the session id the
 agent got equal to the one sent, the question and the answer among the session's messages in
@@ -59,7 +59,7 @@ def expected_status(user: str, direct: bool) -> int:
 
 def message_texts(events: list[dict[str, Any]]) -> list[tuple[str, str]]:
     """(role, text) of the text blocks in the messages the session manager stored, oldest
-    first. A message is the JSON of a conversational payload (bedrock-agentcore 1.27.0,
+    first. A message is the JSON of a conversational payload (bedrock-agentcore 1.30.0,
     bedrock_converter.py); tool calls and tool results have no text block, and the session's
     and the agent's state are blob payloads."""
     found = []

@@ -186,7 +186,7 @@ def destroy(
     has_stack = stack_exists(cfn, stack)
     key = vault_key(backup, vault)
     has_vault = key is not None
-    # Without stack and vault, the key is found by its tags among those this role may read.
+    # Without a vault, the key is found by its tags among those this role may read.
     keys = [key] if key else orphan_keys(kms, n.env)
     live = [
         k for k in keys if kms.describe_key(KeyId=k)["KeyMetadata"]["KeyState"] != "PendingDeletion"

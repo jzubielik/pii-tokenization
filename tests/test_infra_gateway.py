@@ -82,7 +82,7 @@ def test_each_gateway_accepts_only_the_token_of_its_side(t):
 
 def test_each_interception_point_calls_the_function_of_its_direction(t):
     """Toward the agent values become tokens (tokenizer), away from it tokens become values
-    (restorer); only a request carries the caller's groups."""
+    (restorer); every point passes the request headers, which carry the caller's token."""
     expected = {
         "Entry": [("REQUEST", "TokenizerLive"), ("RESPONSE", "RestorerLive")],
         "Tools": [("REQUEST", "RestorerLive"), ("RESPONSE", "TokenizerLive")],
@@ -146,7 +146,7 @@ def test_each_gateway_has_its_own_narrow_role(t):
             assert statement["Resource"] != "*"
         (invoke,) = [s for s in statements if s["Action"] == "lambda:InvokeFunction"]
         invoked[name] = json.dumps(invoke["Resource"])
-    # The entry gateway reaches no tool, the tools gateway both interceptor functions.
+    # The entry gateway reaches no tool; each gateway invokes both interceptor functions.
     assert "ToolsLive" not in invoked["pii-token-test-gateway-entry"]
     assert "ToolsLive" in invoked["pii-token-test-gateway-tools"]
     for resources_ in invoked.values():

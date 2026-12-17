@@ -1,4 +1,5 @@
-"""The interceptor on the Agent target: http events with base64 bodies."""
+"""The two interceptor functions on the entry gateway: http events with base64 bodies, and the
+MCP methods both functions pass or refuse."""
 
 import base64
 import json
@@ -255,7 +256,7 @@ def test_the_restorer_restores_without_a_mac_key(vault):
 )
 def test_a_caller_outside_the_group_is_refused_before_any_transformation(request_headers):
     """The gateway runs the request interceptor before Policy: without this check a question
-    of any signed-in user would reach the guardrail, KMS and the vault before Cedar refuses."""
+    of any signed-in user would reach the detector, KMS and the vault before Cedar refuses."""
     calls = []
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
     handler = make_handler(
@@ -294,7 +295,7 @@ def test_a_question_without_a_mode_is_answered_by_the_model(handler):
 @pytest.mark.parametrize("mode", [[], {}, ["model"], 1, None])
 def test_a_mode_that_is_not_a_string_is_refused(handler, caplog, mode):
     """A failure of the tokenizer raises an alarm that rolls a deployment back: a request any
-    signed-in user can send must be refused, not fail."""
+    caller in the group can send must be refused, not fail."""
     with caplog.at_level(logging.INFO):
         status, error = reply(handler(request_event(encode({"prompt": QUESTION, "mode": mode})),
                                       CONTEXT))  # fmt: skip
@@ -395,7 +396,7 @@ def test_a_question_of_the_length_limit_reaches_the_agent(vault):
 
 def test_a_question_with_a_prompt_attack_is_400_and_is_not_forwarded(caplog):
     def attack(text):
-        raise PromptAttack("the guardrail detected a prompt attack")
+        raise PromptAttack("the detector found a prompt attack")
 
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault, attack))
@@ -665,7 +666,7 @@ def test_the_tokenizers_refusal_of_a_question_passes_unchanged(handler, status, 
 
 def test_every_refusal_the_tokenizer_writes_is_one_the_restorer_passes(handler):
     def attack(text):
-        raise PromptAttack("the guardrail detected a prompt attack")
+        raise PromptAttack("the detector found a prompt attack")
 
     identifiers = Identifiers.load()
     attacked = make_handler(

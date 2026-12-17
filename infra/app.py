@@ -1,6 +1,7 @@
-"""The CDK app of one environment. make passes the environment, account, Region, login suffix
-and the model route found in that Region as context (-c env=... -c account=... -c region=...
--c loginSuffix=... -c modelRoute=<json>), and who may assume each reader role
+"""The CDK app of one environment. make passes the environment, account, Region, login suffix,
+release stage and the model route found in that Region as context (-c env=... -c account=...
+-c region=... -c loginSuffix=... -c releaseStage=... -c modelRoute=<json>), and who may assume
+each reader role
 (-c readerPrincipals=<json>)."""
 
 import json

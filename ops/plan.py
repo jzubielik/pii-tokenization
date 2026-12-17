@@ -1,9 +1,9 @@
 """The ``docker run`` of each target, as a list of arguments.
 
-make runs ``python -m ops plan`` in a container without network, credentials or a writable
-repository; the plan validates the settings and prints the arguments, separated by NUL, which
-make hands to ``docker`` through xargs. The container of the target then runs
-``python -m ops exec`` (ops/run.py) with the target's commands.
+make runs ``python -m ops plan`` in a container without network or credentials and with
+the repository read-only except logs/; the plan validates the settings and prints the
+arguments, separated by NUL, which make hands to ``docker`` through xargs. The container of
+the target then runs ``python -m ops exec`` (ops/run.py) with the target's commands.
 """
 
 from __future__ import annotations
@@ -206,8 +206,8 @@ CHECK_READERS = (
 
 
 def cdk_context(stage: str) -> list[str]:
-    """Context of the CDK app (infra/app.py); the prod release stage has its own key policies
-    and the Backup stack, so both stages are checked."""
+    """Context of the CDK app (infra/app.py); the prod release stage has its own key policies,
+    so both stages are checked."""
     pairs = (
         ("env", "check"),
         ("account", "000000000000"),
@@ -273,7 +273,8 @@ LOCKED = (
     "evals.txt",
 )
 
-# The checks: no network, no AWS credentials, the repository read-only.
+# The local targets, without AWS credentials: whether each runs without network, the paths of
+# the repository it writes, and its commands.
 CHECKOV = "checkov --compact --skip-download --framework cloudformation"
 LOCAL = {
     "secrets": (
@@ -293,8 +294,8 @@ LOCAL = {
     "types": (True, (), [["mypy", "--cache-dir", "/tmp/mypy"]]),  # noqa: S108 - in the container
     # With the branch coverage of the packages named in pyproject.toml.
     "test": (True, (), [["pytest", "-p", "no:cacheprovider", "-q", "--cov"]]),
-    # Known vulnerabilities of every pinned dependency, from the advisory databases: the one
-    # check that needs the network, so it is not part of make check.
+    # Known vulnerabilities of every pinned dependency, from the advisory databases: needs
+    # the network, so it is not part of make check.
     "audit": (
         False,
         (),
@@ -493,7 +494,8 @@ def acceptance_command(target: str, paid: bool) -> list[str]:
 
 
 AWS = {
-    # Built in aws_spec: whoami, mcp, run, run-direct and the acceptance tests.
+    # Commands built in aws_spec: whoami and the acceptance tests; mcp, run and run-direct get
+    # their variables there.
     "whoami": Aws("env"),
     "model-route": Aws("env", tuple(_module("model_route"))),
     "preflight": Aws("account", tuple(_module("bootstrap", "preflight")), writable=("state",)),

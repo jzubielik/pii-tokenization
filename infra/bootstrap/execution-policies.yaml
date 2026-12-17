@@ -5,8 +5,9 @@ AWSTemplateFormatVersion: "2010-09-09"
 # AdministratorAccess.
 #
 # Actions: the handlers of the CloudFormation resource schemas (describe-type) of the types in
-# the six stacks, without the options the stacks do not use (VPC, KMS keys for encryption, Kinesis,
-# autoscaling). A deploy that reports a missing action adds that one action here, scoped to
+# the six stacks, without the options the stacks do not use (VPC, Kinesis). KMS use is in
+# PiiTokenCdkExecutionKeys; the autoscaling calls the table handler always makes are in
+# VaultScaling. A deploy that reports a missing action adds that one action here, scoped to
 # this project's names.
 # Creates that have no name in their ARN require this project's tag (CloudFormation copies the
 # stack tags to the request). IAM roles: only under /pii-token/ and only with the boundary
@@ -134,12 +135,12 @@ Resources:
                      logs:PutResourcePolicy, logs:DeleteResourcePolicy,
                      logs:DescribeResourcePolicies, logs:DescribeIndexPolicies,
                      logs:PutMetricFilter, logs:DeleteMetricFilter, logs:DescribeMetricFilters]
-            # PutResourcePolicy/DeleteResourcePolicy: the Gateway log group's own policy
+            # PutResourcePolicy/DeleteResourcePolicy: the gateways' log groups' own policies
             # (ResourcePolicyDocument, handler of AWS::Logs::LogGroup), on these groups only.
             # DescribeResourcePolicies/DescribeIndexPolicies: the handler's create and read
             # (describe-type); refused on these groups at every deploy until 2026-12-07.
-            # *MetricFilter: the interceptor's outcome metrics (AWS::Logs::MetricFilter; schema;
-            # not yet used on an account).
+            # *MetricFilter: the interceptor functions' outcome metrics (AWS::Logs::MetricFilter;
+            # schema).
             Resource:
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/pii-token/*
               - !Sub arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/aws/lambda/pii-token-*
@@ -212,7 +213,7 @@ Resources:
             Resource: !Sub arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:pii-token-*
           - Sid: AlertsTopic
             # The environment's alerts topic and its policy (handlers of AWS::SNS::Topic and
-            # ::TopicPolicy; schema; not yet used on an account). No Publish or Subscribe:
+            # ::TopicPolicy; schema). No Publish or Subscribe:
             # subscriptions are made by the owner of the environment.
             Effect: Allow
             Action: [sns:CreateTopic, sns:DeleteTopic, sns:GetTopicAttributes, sns:SetTopicAttributes,
@@ -220,8 +221,8 @@ Resources:
                      sns:TagResource, sns:UntagResource, sns:ListTagsForResource]
             Resource: !Sub arn:${AWS::Partition}:sns:*:${AWS::AccountId}:pii-token-*
           - Sid: KeyChangesRule
-            # The rule on changes of the data keys (handler of AWS::Events::Rule; schema; not
-            # yet used on an account). Its target is the topic; no role is passed.
+            # The rule on changes of the data keys (handler of AWS::Events::Rule; schema).
+            # Its target is the topic; no role is passed.
             Effect: Allow
             Action: [events:PutRule, events:DescribeRule, events:DeleteRule, events:EnableRule,
                      events:DisableRule, events:PutTargets, events:RemoveTargets,
@@ -238,8 +239,8 @@ Resources:
                 iam:PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/PiiTokenCdkPermissionsBoundary
           - Sid: AppRolesLifecycle
             # IAM sets iam:PermissionsBoundary only on requests that create a role or change its
-            # policies. These grant nothing: they tag, read, remove policies from or delete a
-            # role that was created with the boundary.
+            # policies. These grant nothing: they tag, read, update the description or session
+            # duration of, remove policies from or delete a role that was created with the boundary.
             Effect: Allow
             Action: [iam:TagRole, iam:UntagRole, iam:UpdateRole, iam:UpdateRoleDescription,
                      iam:DeleteRolePolicy, iam:DetachRolePolicy, iam:DeleteRole,
@@ -264,8 +265,8 @@ Resources:
           # No iam:CreateServiceLinkedRole: AgentCore's service-linked role is the account's, and
           # make bootstrap creates it when the account has none (account.yaml).
           - Sid: DenyProjectTagRemoval
-            # Statements above find this project's resources by the project tag: a resource
-            # must not leave them by losing it.
+            # Statements of the other three policies find this project's resources by the
+            # project tag: a resource must not leave them by losing it.
             Effect: Deny
             Action: [bedrock-agentcore:UntagResource, bedrock:UntagResource, cognito-idp:UntagResource,
                      secretsmanager:UntagResource, dynamodb:UntagResource, lambda:UntagResource,
@@ -422,7 +423,7 @@ Resources:
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/pii-token-*
           - Sid: LogDelivery
-            # The gateway's application log: source, destination and the delivery between them.
+            # The gateways' application logs: source, destination and the delivery between them.
             Effect: Allow
             Action: [logs:PutDeliverySource, logs:GetDeliverySource, logs:DeleteDeliverySource,
                      logs:PutDeliveryDestination, logs:GetDeliveryDestination, logs:DeleteDeliveryDestination,
@@ -473,7 +474,8 @@ Resources:
             Resource: "*"
 
   ExecutionKeysPolicy:
-    # KMS keys of the environment: the HMAC key, the vault and project keys (infra/stacks).
+    # KMS keys of the environment: the vault, HMAC and Memory keys (Keys stack) and the project key
+    # (Masking stack).
     Type: AWS::IAM::ManagedPolicy
     Properties:
       ManagedPolicyName: PiiTokenCdkExecutionKeys
@@ -493,7 +495,7 @@ Resources:
           - Sid: KeyLifecycle
             # The AWS::KMS::Key handlers (describe-type). Key ids are generated: key/* with the
             # project tag. The data keys' own policies decide on top (infra/stacks/keys.py): in
-            # the prod release stage they deny this role every management action.
+            # the prod release stage they deny this role the actions of PROTECTED.
             Effect: Allow
             Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy, kms:GetKeyRotationStatus,
                      kms:EnableKeyRotation, kms:DisableKeyRotation, kms:EnableKey, kms:DisableKey,
@@ -504,10 +506,10 @@ Resources:
               StringEquals:
                 aws:ResourceTag/project: pii-tokenization
           - Sid: KeysThroughServices
-            # Creating resources encrypted with the project and vault keys: the service uses the
-            # key on behalf of this role (kms:ViaService; infra/stacks/encryption.py for sources).
-            # lambda: the functions' environment variables under the project key (schema; not
-            # yet used on an account).
+            # Creating resources encrypted with the project, vault and Memory keys: the service
+            # uses the key on behalf of this role (kms:ViaService; infra/stacks/encryption.py for
+            # sources).
+            # lambda: the functions' environment variables under the project key (schema).
             Effect: Allow
             Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
                      kms:GenerateDataKeyWithoutPlaintext, kms:DescribeKey, kms:CreateGrant]
@@ -539,11 +541,10 @@ Resources:
               StringEquals:
                 aws:ResourceTag/project: pii-tokenization
           - Sid: GrantsToServices
-            # No condition on the grantee (measured 2026-12-07): in CreateGrant from the
-            # CloudFormation guardrail handler, kms:GranteePrincipal is set but does not match the
-            # request's bedrock.<region>.amazonaws.com (StringLike Allow: implicit deny; StringNotLike
-            # Deny: explicit deny); kms:GranteeServicePrincipal is not set for a service name sent
-            # as GranteePrincipal. The role can change key policies anyway (PutKeyPolicy).
+            # No condition on the grantee (measured 2026-12-07): for a service name sent as
+            # GranteePrincipal, kms:GranteePrincipal does not match (StringLike Allow: implicit
+            # deny; StringNotLike Deny: explicit deny) and kms:GranteeServicePrincipal is not set.
+            # The role can change key policies anyway (PutKeyPolicy).
             Effect: Allow
             Action: kms:CreateGrant
             Resource: !Sub arn:${AWS::Partition}:kms:*:${AWS::AccountId}:key/*

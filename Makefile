@@ -5,10 +5,10 @@
 # make bootstrap ACCOUNT=sandbox, make whoami ENV=dev
 #
 # Each target runs in two containers of the tools image. The plan (python -m ops plan, ops/)
-# has no network, no credentials and the repository read-only: it reads local.toml, checks the
-# settings and prints the arguments of the target's docker run, separated by NUL. xargs passes
-# them to docker; that container runs python -m ops exec, which runs the target's commands and
-# writes logs/<UTC start>-<target>[-<env>].log.
+# has no network, no credentials and the repository read-only except logs/: it reads local.toml,
+# checks the settings and prints the arguments of the target's docker run, separated by NUL.
+# xargs passes them to docker; that container runs python -m ops exec, which runs the target's
+# commands and writes logs/<UTC start>-<target>[-<env>].log.
 
 IMAGE := pii-tokenization-tools
 
@@ -70,7 +70,8 @@ lock:
 	docker run --rm --user $(shell id -u):$(shell id -g) -e HOME=/tmp -v $(CURDIR)/cdk-cli:/work \
 		-w /work $(NODE_IMAGE) npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
-# Every check CI runs, in this order; each also runs alone. The checks have no network, no AWS
+# Every check CI runs without network, in this order (CI also runs make audit); each also runs
+# alone. The checks have no network, no AWS
 # credentials and the repository read-only (ops/plan.py).
 check: secrets lint types test test-evals synth checkov
 
@@ -86,7 +87,8 @@ lint:
 types:
 	$(call ops,types)
 
-# The infrastructure tests synthesize the agent stack, which needs the agent package.
+# The infrastructure tests synthesize the stacks, which need the Runtime package and the
+# functions' package.
 test: build/agent/main.py $(LAMBDA_PACKAGE)
 	$(call ops,test)
 
@@ -154,8 +156,8 @@ whoami:
 model-route:
 	$(call ops,model-route)
 
-# Read-only: the account settings the deploy changes and the teardown restores
-# (scripts/bootstrap.py). state/ is the only writable mount.
+# Read-only: the account settings make account-observability changes and make unbootstrap
+# restores (scripts/bootstrap.py). state/ is the only writable mount.
 preflight:
 	$(call ops,preflight,state)
 
@@ -189,7 +191,7 @@ unbootstrap:
 # agent log group; on a prod account without Keys, which make keys deploys.
 # STACK=<Keys|Masking|Users|Vault|Gateway|Agent> deploys that stack alone. Interactive: cdk
 # asks before IAM changes; APPROVE=never deploys without asking. Builds the Runtime package
-# first when the agent code changed.
+# and the functions' package first when their code changed.
 deploy: build/agent/main.py $(LAMBDA_PACKAGE)
 	$(call ops,deploy)
 
@@ -320,6 +322,7 @@ test-erasure:
 #   logs     GROUP=tokenizer|restorer|tools|agent|gateway-entry|gateway-tools|invocations, the
 #            entries of the last SINCE minutes (60), filtered by one of PATTERN=<text>,
 #            DIRECTION=<direction> or ERRORS=1; read as the role that may read the group
+#            (tools: the caller's own profile)
 #   audit-record  RECORD=<id>: who received the record and whether its values were shown to them
 #   backups  the recovery points of its backup vault (backup administrator)
 #   key-use  who called GenerateMac with the HMAC key in the last SINCE minutes (1440)
@@ -401,7 +404,7 @@ measure-token-arguments:
 	$(call ops,measure-token-arguments,docs/evidence)
 
 # Is client_id a Cedar tag? The exchanged token of adjuster under the rule variants final,
-# client-login and final again; redeploys the Gateway stack twice (scripts/verify_client_id.py).
+# client-login and final again; deploys the Gateway stack for each (scripts/verify_client_id.py).
 verify-client-id:
 	$(call ops,verify-client-id,results,$(TOKENS))
 

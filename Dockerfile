@@ -32,8 +32,8 @@ RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r /tm
 RUN python -m venv /opt/checkov \
     && /opt/checkov/bin/pip install --no-cache-dir --require-hashes -r /tmp/checkov.txt \
     && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
-# inspect-ai needs botocore 1.43 and bedrock-agentcore 1.44 (evals.in), so the evaluation tasks
-# get their own venv too.
+# inspect-ai needs botocore 1.43 and bedrock-agentcore needs botocore 1.44 (evals.in), so the
+# evaluation tasks get their own venv too.
 RUN python -m venv /opt/evals \
     && /opt/evals/bin/pip install --no-cache-dir --require-hashes -r /tmp/evals.txt
 COPY --from=fetch /usr/local/bin/gitleaks /usr/local/bin/gitleaks

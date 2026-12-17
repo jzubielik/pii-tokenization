@@ -5,11 +5,11 @@ environment must not set or restore them: two environments would overwrite each 
 destroying one would switch the log off for the other. They are set here, once per account,
 and restored only by make unbootstrap, from state/account/preflight.json.
 
-  apply    the stack pii-token-account-observability (invocation log group, the role Bedrock
-           writes it with, the Logs resource policy for X-Ray), then the invocation log and the
-           trace segment destination. A setting that points elsewhere stops the script: it was
-           made outside this project and is left as it is.
-  check    whether both settings point at this project (used by make observability)
+  apply    the stack pii-token-account-observability (invocation log group and its key, the role
+           Bedrock writes it with, the Logs resource policy for X-Ray), then the invocation log
+           and the trace segment destination. An invocation log that points elsewhere stops
+           the script: it was made outside this project and is left as it is.
+  check    whether both settings point at this project
 """
 
 from __future__ import annotations

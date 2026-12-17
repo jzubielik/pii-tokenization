@@ -3,8 +3,9 @@
 tests expect, except DIFFERENT, a cell of the access matrix that is allowed where the matrix
 says denied.
 
-The measuring functions are replaced in the modules that define them, before pytest imports the
-test modules, which bind them by name.
+The measuring functions the test modules bind by name are replaced in the modules that define
+them, before pytest imports the test modules; those the fixtures call are replaced in
+acceptance/conftest.py.
 """
 
 from __future__ import annotations

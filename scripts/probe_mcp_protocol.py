@@ -3,12 +3,13 @@ probe-mcp-protocol.
 
 The tokenizer passes on only the parts of a tools/call answer it knows (piitoken/tokenizer.py,
 RESULT); this records the parts a gateway on the project's MCP version sends, unchanged by any
-interceptor. Creates a role, a gateway with IAM inbound authorization and one Lambda target on
-the environment's tools function, named pii-token-<env>-mcp-probe; sends server/discover,
-tools/list, two tools/call and an initialize of an earlier version; deletes all three, also when
-a step fails (scripts/probe_support.py). The tools function returns the sample data of
-lambdas/tools.py. Evidence: docs/evidence/mcp-protocol-probe.json (the answers as received; the
-basis of docs/adr/0009) and a summary on standard output.
+interceptor. Creates a role and a gateway with IAM inbound authorization, both named
+pii-token-<env>-mcp-probe, and one Lambda target on the environment's tools function; sends
+server/discover, tools/list, two tools/call and an initialize of an earlier version; deletes
+all three, also when a step fails (scripts/probe_support.py). The tools function
+returns the sample data of lambdas/tools_data.json. Evidence:
+docs/evidence/mcp-protocol-probe.json (the answers as received; the basis of docs/adr/0009)
+and a summary on standard output.
 """
 
 from __future__ import annotations

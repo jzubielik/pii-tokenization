@@ -622,12 +622,6 @@ no guardrail cost.
      execution is recorded with its parameters and the identity that started it; the table is
      deleted by the account administrator ([runbook, Restore to a point in time](runbook.md#restore-to-a-point-in-time);
      [ADR 0016](adr/0016-point-in-time-restore-through-an-aws-runbook.md)).
-8. **The restore to a point in time has not been performed on an account.**
-   - Consequence: unverified: the permissions of `pii-token-pitr-automation`, the restore of the
-     temporary table with its point-in-time recovery enabled by the runbook, and the recovery
-     time.
-   - Mitigation: none until a measured restore; the restore from a recovery point
-     ([runbook, Restore from a backup](runbook.md#restore-from-a-backup)) remains available.
 
 ### 10.6 Access and restoration
 

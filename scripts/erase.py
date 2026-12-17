@@ -11,8 +11,8 @@ profile must be permitted to assume (ERASER_PRINCIPALS in [account.<name>]):
 4. one transaction deletes the index entry and those tokens.
 
 Before the delete, the index key is recorded in the register of erasures,
-pii-token-<env>-erasures (infra/stacks/vault.py), without the value, until the last recovery
-point that can hold the entries has expired. make erase-replay (replay) deletes again the
+pii-token-<env>-erasures (infra/stacks/vault.py), without the value, for one day longer
+than the backup plan keeps a recovery point. make erase-replay (replay) deletes again the
 entries of every index key in the register: after a restore of the vault, which returns the
 entries erased after the restored time (runbook, Erase a person's data).
 
@@ -48,8 +48,9 @@ from piitoken.vault import (
 )
 from scripts.verify_gateway_logs import role_session
 
-# An entry of the register outlives every recovery point and the point-in-time recovery window
-# of the vault taken before the erasure, with a day for TTL to run late.
+# An entry of the register outlives the recovery points of the backup plan and the
+# point-in-time recovery window of the vault taken before the erasure, with a day for TTL to run
+# late.
 REGISTER_SECONDS = (RETENTION_DAYS + 1) * DAY
 
 

@@ -159,7 +159,8 @@ def test_functions(app):
 
 def statements(t: Template, role_name: str) -> list[dict]:
     """Statements of the policies attached to the role: by Ref when the stack creates the role,
-    by name when it imports it (the interceptor role of the vault key stack)."""
+    by name when it imports it (the tokenizer, restorer and eraser
+    roles of the Keys stack)."""
     roles = t.find_resources("AWS::IAM::Role", {"Properties": {"RoleName": role_name}})
     refs = [{"Ref": role_id} for role_id in roles] + [role_name]
     found = []

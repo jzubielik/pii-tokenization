@@ -174,7 +174,7 @@ def make_handler(
             method = event["mcp"]["gatewayRequest"]["body"].get("method")
             if not _passed(method):
                 return _method_refused(request_id, event["mcp"]["gatewayRequest"]["body"])
-            # Passed unchanged, with no key, vault or guardrail, by either function. The entry
+            # Passed unchanged, with no key, vault or detector, by either function. The entry
             # gateway sends these too: it lists the Agent target's tools live through its
             # interceptors when a Policy is created (measured).
             return _tool_event(tokenizer, event["mcp"], request_id, required_group)
@@ -505,7 +505,8 @@ def logged_tool(tool: Any) -> str:
 
 def argument_fields(tool: Any) -> set[str]:
     """The names in the input schema of a gateway tool (<target>___<tool>): the only names an
-    error about its arguments may carry. None for a tool this package does not define."""
+    error about its arguments may carry. An empty set for a tool this package does not
+    define."""
     from lambdas.tools import DELIMITER, TOOL_SCHEMAS
 
     target, _, name = tool.partition(DELIMITER) if isinstance(tool, str) else ("", "", "")
@@ -548,7 +549,8 @@ def _log(
     tokens: list[str] | None = None,
     records: dict[str, list[str]] | None = None,
 ) -> None:
-    """One record per event. The record of a tool result names the caller, the records of
+    """One record per event that is transformed, refused or failed; a passed method writes
+    none. The record of a tool result names the caller, the records of
     the result and the tokens issued in it; the record of a restore names the caller and the
     tokens restored (runbook, Find who received a record). A token is no value; the values stay
     in the vault."""
@@ -640,8 +642,8 @@ def guardrail_checks(client: Any, types: list[str]) -> Callable[[str], list[Find
     return find
 
 
-def _no_guardrail(text: str) -> Any:
-    raise RuntimeError("the restorer calls no guardrail")
+def _no_detector(text: str) -> Any:
+    raise RuntimeError("the restorer calls no detector")
 
 
 _handlers: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {}
@@ -656,7 +658,7 @@ def _build(serves: str) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
     store = DynamoStore(boto3.resource("dynamodb"), os.environ["VAULT_TABLE"])
     identifiers = Identifiers.load()
     if serves == RESTORE:
-        tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_guardrail)
+        tokenizer = Tokenizer(identifiers, Vault(without_mac, store), _no_detector)
     else:
         vault = Vault(
             CALLS.measured("kms", kms_mac(boto3.client("kms"), os.environ["KEY_ARN"])),

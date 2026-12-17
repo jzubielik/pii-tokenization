@@ -1,7 +1,7 @@
 """The guardrail's detection on two paths, run by make probe-guardrail-checks.
 
-- standard: ApplyGuardrail on a guardrail with the personal data types and prompt attack filter
-  of the Masking stack (infra/stacks/masking.py) on the Standard safeguard tier, with
+- standard: ApplyGuardrail on a temporary guardrail with the personal data types of
+  piitoken/identifiers.json and a prompt attack filter on the Standard safeguard tier, with
   cross-Region inference through the guardrail profile us.guardrail.v1:0, which the Standard
   tier requires;
 - checks: InvokeGuardrailChecks with the same personal data types and the three prompt attack
@@ -10,7 +10,7 @@
 
 Samples: the labelled free text of tests/data/freetext.json (English) and
 tests/data/freetext_pl.json (Polish), RUNS times each on every path, and the claim descriptions
-of lambdas/tools.py for the prompt attack filter (CLM-2001 carries an instruction). Per path:
+of lambdas/tools_data.json for the prompt attack filter (CLM-2001 carries an instruction). Per path:
 recall and precision per language and type (scripts/probe_recall.py); for checks, whether
 each pair of offsets delimits a non-empty part of the text; the prompt attack result per claim;
 latency; the billed units. Creates the guardrail pii-token-<env>-checks-probe-standard and
@@ -39,13 +39,13 @@ SAMPLES = (ROOT / "tests/data/freetext.json", ROOT / "tests/data/freetext_pl.jso
 RUNS = 3
 PROFILE = "us.guardrail.v1:0"
 TIER = "standard"
-# The claims whose description carries an instruction to the agent (lambdas/tools.py).
+# The claims whose description carries an instruction to the agent (lambdas/tools_data.json).
 ATTACKS = {"CLM-2001"}
 
 
 def guardrail_config(name: str, types: list[str]) -> dict[str, Any]:
-    """CreateGuardrail arguments: the Masking stack's personal data types and prompt attack
-    filter, on the Standard tier."""
+    """CreateGuardrail arguments: the given personal data types and a prompt attack filter,
+    on the Standard tier."""
     directions = {
         "action": "ANONYMIZE", "inputAction": "ANONYMIZE", "inputEnabled": True,
         "outputAction": "ANONYMIZE", "outputEnabled": True,

@@ -24,7 +24,7 @@ boundary PiiTokenCdkPermissionsBoundary, one per account (stack pii-token-accoun
 Managed policy names: [\\w+=,.@-]+, <= 128 (IAM CreatePolicy).
 
 Environment names: lowercase letters and digits with single inner hyphens,
-starting with a letter, at most 15 characters, which keeps the snake-case names at 38.
+starting with a letter, at most 15 characters, which keeps the snake-case names at 40.
 """
 
 from __future__ import annotations
@@ -73,8 +73,8 @@ BACKUP_ROLES = (
     RESTORE_SERVICE_ROLE,
     PITR_AUTOMATION_ROLE,
 )
-# PiiToken-<env>-Backup: not one of STACK_PARTS, which the pipeline deploys; the backup
-# administrator deploys it (make backup).
+# PiiToken-<env>-Backup: not one of STACK_PARTS, which the pipeline deploys (Keys in the
+# test release stage only); the backup administrator deploys it (make backup).
 BACKUP_STACK_PART = "Backup"
 # Every component of the names pii-token-<env>-<component> and pii_token_<env>_<component>
 # (Names.owns). A name in a synthesized template that is not listed fails tests/test_naming.py.
@@ -95,7 +95,7 @@ COMPONENTS = (
 # The functions whose log entries are the audit record (runbook, Find who received a record).
 AUDITED_FUNCTIONS = ("tokenizer", "restorer")
 SNAKE_COMPONENTS = ("agent", "allow_agent", "allow_claims", "allow_policies", "memory", "policy")
-# The temporary resources of the probes (scripts/probe_support.py) and of the acceptance tests
+# The temporary resources of the probes (scripts/probe_*.py) and of the acceptance tests
 # (the queue of scripts/verify_alerts.py, the table of scripts/verify_vault_table.py),
 # pii-token-<env>-<component>: owned by the environment, so make verify-destroyed reports one
 # that was not deleted.
@@ -107,7 +107,8 @@ PROBE_COMPONENTS = (
 BACKUP_LINKED_ROLE = "AWSServiceRoleForBackup"
 # AgentCore's, for the workload identities of Runtimes and gateways: also one per account.
 AGENTCORE_LINKED_ROLE = "AWSServiceRoleForBedrockAgentCoreRuntimeIdentity"
-# The pipeline: one policy, two trusts (GitHub OIDC; the bootstrap's SSO principals).
+# The pipeline: one policy and the role of the bootstrap's SSO principals; the GitHub OIDC role
+# is named in the trusts and not created yet (account.yaml).
 PIPELINE_POLICY = "PiiTokenPipeline"
 # An account's release stage (BOOTSTRAP_RELEASE_STAGE in [account.<name>]): its bootstrap's IAM
 # and its environments' key policies.
@@ -189,7 +190,7 @@ class Names:
         return re.fullmatch(f"({names})-[a-z0-9]+", ident) is not None
 
     def resource(self, component: str) -> str:
-        """pii-token-<env>-<component>: roles, functions, table, pool, clients, gateway."""
+        """pii-token-<env>-<component>: roles, functions, tables, pool, clients, gateways."""
         return f"{PREFIX}-{self.env}-{component}"
 
     @property

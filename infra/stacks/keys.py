@@ -1,7 +1,8 @@
-"""The environment's data keys and the role their policies name.
+"""The environment's data keys and the roles their policies name.
 
-- Vault key: the token table, the only place holding plain personal data. Its policy names
-  its users and does not delegate to the account, so no IAM policy can widen it.
+- Vault key: the token table, the only place holding plain personal data, and the register of
+  erasures. Its policy names its users and delegates only kms:DescribeKey to the account, so no
+  IAM policy can widen its use.
 - HMAC key: the vault's index of values. Losing or replacing it leaves every stored value
   unfindable, so a value seen again gets a new token, and HMAC keys have no automatic or
   on-demand rotation (KMS guide, "Rotate AWS KMS keys"). Only the tokenizer, and the eraser for
@@ -9,17 +10,18 @@
 - Memory key: session history. Its users are roles of later stacks (Runtime, developer), and a
   key policy may name only roles that exist (KMS PutKeyPolicy), so it delegates to the account
   and IAM decides (infra/stacks/encryption.py memory_key).
-- Tokenizer and restorer roles, of the two interceptor functions: created here, without
-  permissions, because the vault key policy names both and the HMAC key policy the tokenizer;
-  VaultStack attaches their permissions.
+- Tokenizer, restorer and eraser roles: created here, without permissions, because the vault
+  key policy names all three and the HMAC key policy the tokenizer and the eraser; VaultStack
+  attaches their permissions.
 
 Administrator of every key: pii-token-key-admin (infra/bootstrap/account.yaml). The release
 stage (Names.release_stage) decides who else may manage them:
 - test: the CloudFormation execution role creates the keys, so their policies let it manage
   them too (KMS refuses a policy that locks its creator out of PutKeyPolicy);
 - prod: make keys deploys this stack as the key administrator, and every key policy denies
-  policy, deletion, disabling, rotation, tag and non-service grant changes to every principal
-  but the key administrator: no template deployed by the pipeline can change a key.
+  policy, description, deletion, disabling, rotation and tag changes, grant revocation and
+  non-service grants to every principal but the key administrator: no template deployed by
+  the pipeline can change a key.
 A pull request's environment (Names.ephemeral) deletes its keys with the stack (deletion
 scheduled, 7 days); every other environment retains them.
 Policy changes, disabling and scheduled deletion of the three keys are reported by a rule in
@@ -54,7 +56,8 @@ ADMIN = [
     "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
     "kms:RevokeGrant",
 ]  # fmt: skip
-# In prod, only the key administrator may do these.
+# Denied to every principal but a key's administrator: on the data keys in prod, on the backup
+# key in both release stages (BackupStack).
 PROTECTED = [
     "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:DisableKeyRotation",
     "kms:UpdateKeyDescription", "kms:TagResource", "kms:UntagResource", "kms:RevokeGrant",

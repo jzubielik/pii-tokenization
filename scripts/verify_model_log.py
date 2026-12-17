@@ -5,7 +5,8 @@ Three places are searched:
 - the agent's log group (spans and Runtime logs), read by pii-token-<env>-auditor with unmask;
 - the model invocation log, the same way, only entries of this run (from its start, made by the
   agent's role);
-- Memory, the run's session, read by pii-token-<env>-developer (its only reader).
+- Memory, the run's session, read by pii-token-<env>-developer (the only role of a person
+  that reads it).
 
 Expected: no plain value of the example in any place, and the run's NATIONAL_ID_ token in every
 place (the positive control: zero hits only count when the search finds what is there).

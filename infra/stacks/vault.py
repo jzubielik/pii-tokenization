@@ -67,8 +67,9 @@ class VaultStack(Stack):
         self.log_groups: dict[str, logs.LogGroup] = {}
         table_name = n.resource("vault")
 
-        # The HMAC key, the vault key and the two interceptor roles belong to KeysStack: the key
-        # policies name the roles. Imported by ARN, so nothing here can change them.
+        # The HMAC key, the vault key and the tokenizer, restorer and eraser roles belong to
+        # KeysStack: the key policies name the roles. The keys are referenced by ARN, so nothing
+        # here changes a key policy; this stack attaches the roles' permissions.
         # The two functions of lambdas/interceptor.py, one direction each: the tokenizer computes
         # MACs and writes, the restorer reads values. Neither role can do the other's part.
         self.tokenizer_role = self._keys_role("TokenizerRole", "tokenizer")
@@ -212,7 +213,7 @@ class VaultStack(Stack):
             timeout=Duration.seconds(5),
         )
 
-        # The gateway calls the alias "live" of each function. A deploy publishes a new version
+        # The gateways call the alias "live" of each function. A deploy publishes a new version
         # and CodeDeploy shifts the alias to it all at once, rolling back when the deployment
         # fails or the function's error alarm fires (Well-Architected Serverless Lens, "Lambda
         # version control"). A canary needs traffic during the shift to mean anything.
@@ -278,7 +279,8 @@ class VaultStack(Stack):
 
     def _deploy_role(self) -> iam.Role:
         """CodeDeploy's role, the parts of AWSCodeDeployRoleForLambdaLimited this needs (no S3
-        AppSpec: CloudFormation passes it; no hook functions), on this environment only."""
+        AppSpec: CloudFormation passes it; no hook functions): the alias actions on this
+        environment's functions only, DescribeAlarms on every alarm of the account."""
         role = iam.Role(
             self,
             "DeployRole",
@@ -419,7 +421,7 @@ class VaultStack(Stack):
             reserved_concurrent_executions=CONCURRENCY,
         )
         l1(function, lambda_.CfnFunction).add_metadata("checkov", {"skip": [
-            {"id": "CKV_AWS_116", "comment": "Invoked synchronously by the gateway; a dead-letter "
+            {"id": "CKV_AWS_116", "comment": "Invoked synchronously by a gateway; a dead-letter "
              "queue applies only to asynchronous invocations, and errors return to the caller."},
             {"id": "CKV_AWS_117", "comment": "The function reaches only AWS APIs over IAM-signed "
              "HTTPS; a VPC without NAT and its interface endpoints are not part of this "

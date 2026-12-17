@@ -8,15 +8,17 @@
                (boundary, pii-token-key-admin, pii-token-pipeline-sso, each trusting its own
                principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS; the backup and
                restore roles, BACKUP_ADMIN_PRINCIPALS and RESTORE_PRINCIPALS,
-               and AWS Backup's service-linked role when preflight recorded none; a trail of
+               and the service-linked roles of AWS Backup and AgentCore, each when
+               preflight recorded none; a trail of
                management events and its bucket when preflight recorded no trail), then cdk
                bootstrap with the qualifier piitoken, stack PiiTokenToolkit, the narrowed
                template (infra/bootstrap_template.py) and those policies instead of
                AdministratorAccess
   unbootstrap  restore the account settings and delete pii-token-account-observability, then
-               PiiTokenToolkit, its retained assets bucket, pii-token-account, its retained
-               trail bucket and pii-token-cdk-policies, once no
-               environment of the project is left in the Region
+               PiiTokenToolkit, its retained assets bucket, pii-token-account,
+               pii-token-cdk-policies and the retained trail bucket, once no
+               environment of the project is left in the Region and its keys are scheduled
+               for deletion
 
 The bootstrap is per account and Region, shared by every environment. Profile and Region come
 from make (AWS_PROFILE, AWS_REGION); ACCOUNT is the account the profile must belong to.
@@ -73,7 +75,8 @@ LIVE = [
 
 
 def caller(session: Any, account: str) -> dict[str, Any]:
-    """The profile's identity; stops unless it belongs to the account (ACCOUNT_ID_<name>)."""
+    """The profile's identity; stops unless it belongs to the account (ACCOUNT_ID in
+    [account.<name>])."""
     me: dict[str, Any] = session.client("sts").get_caller_identity()
     if me["Account"] != account:
         raise SystemExit(f"profile is not in account {os.environ['ACCOUNT_NAME']}; nothing done")

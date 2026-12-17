@@ -174,7 +174,9 @@ class MaskingStack(Stack):
         key = kms.Key(
             self,
             "ProjectKey",
-            description=f"{PREFIX}-{n.env}: secret, gateway, log groups",
+            description=(
+                f"{PREFIX}-{n.env}: secret, gateways, log groups, alerts topic, function settings"
+            ),
             enable_key_rotation=True,
             pending_window=Duration.days(7),
             removal_policy=RemovalPolicy.DESTROY,
@@ -203,7 +205,7 @@ class MaskingStack(Stack):
                 conditions={"ArnLike": {"kms:EncryptionContext:aws:logs:arn": groups}},
             )  # fmt: skip
         )
-        # Vended log delivery of the gateway (AgentCore guide, "Encrypt your AgentCore gateway
+        # Vended log delivery of the gateways (AgentCore guide, "Encrypt your AgentCore gateway
         # with a customer-managed KMS key", statement AllowKMSDecryptionLogging).
         account_logs = f"arn:{self.partition}:logs:{self.region}:{self.account}:*"
         key.add_to_resource_policy(

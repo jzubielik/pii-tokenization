@@ -12,7 +12,7 @@ exchanged token of adjuster, under each variant:
 Allowed for data under p1 (and denied under p2) means Policy sees the token, so it decides
 before the interceptor; the opposite means it sees the value. Equal results under p1 and p2
 make the test invalid. Ends with the variant final. Also reads the AllowDecisions and
-DenyDecisions metrics of the policy engine for the tool, per variant window. The result goes
+DenyDecisions metrics of the policy engine, per variant window. The result goes
 to results/policy-order.json.
 """
 

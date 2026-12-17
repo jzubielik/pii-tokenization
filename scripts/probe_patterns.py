@@ -3,7 +3,8 @@
 Target: every engine matches a run of exactly 11 digits, as the Python tokenizer does
 (piitoken/identifiers.py adds digit-run boundaries), and nothing inside a longer run
 (timestamps, account ids). CloudWatch forbids parentheses in a custom identifier, so it gets
-one identifier per position of the number in the event; the guardrail is tried with lookarounds.
+one identifier per position of the number in the event; the guardrail gets one pattern
+per position as well (GUARDRAIL_PATTERNS).
 
 Creates two guardrails, pii-token-<env>-pattern-probe-candidate and -control, and two log
 groups under /pii-token/<env>/, writes the samples, reads the results and deletes all four,
@@ -71,8 +72,8 @@ def make_guardrail(bedrock: Any, name: str, patterns: dict[str, str]) -> str:
         blockedOutputsMessaging="blocked",
         sensitiveInformationPolicyConfig={
             "regexesConfig": [
-                # As the Masking stack sets them: without explicit input settings the
-                # guardrail detected nothing (free-text test, 2026-12-05).
+                # Explicit input settings: without them the guardrail detected nothing
+                # (free-text test, 2026-12-05).
                 {
                     "name": n,
                     "pattern": r,

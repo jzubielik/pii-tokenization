@@ -1,7 +1,7 @@
 """Is the HMAC key a KMS HMAC key, and do only the tokenizer and the eraser use it? What
 acceptance/test_hmac_key.py measures after a question through the gateways.
 
-1. DescribeKey of HmacKeyArn (vault key stack): spec HMAC_256, usage GENERATE_VERIFY_MAC,
+1. DescribeKey of HmacKeyArn (Keys stack): spec HMAC_256, usage GENERATE_VERIFY_MAC,
    Enabled;
 2. CloudTrail event history: GenerateMac events on this key in the last LOOKBACK hours, by
    caller role. CloudTrail delivers events within minutes, so the lookup is repeated for up to

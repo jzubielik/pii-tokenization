@@ -1,6 +1,6 @@
 """Fixtures of the acceptance tests: one deployed environment, named by ENV and read with the
-profile of the session. Every fixture has session scope, so a question to the agent or a call
-to AWS that several tests need is made once.
+profile of the session. The fixtures that ask the agent or call AWS have session scope, so a
+question to the agent or a call to AWS that several tests need is made once.
 
 Markers select what a run includes: paid (a call to the model), erasure (deletes vault entries,
 with the profile of the eraser's principals) and account (the account roles, without an
@@ -233,7 +233,7 @@ def memory_key(environment: Environment) -> str:
 
 @pytest.fixture(scope="session")
 def key_admin(environment: Environment) -> boto3.Session:
-    """A session of the key administrator, the only identity the keys let change a policy."""
+    """A session of the key administrator, which the tests use to write a key policy back."""
     profile = os.environ.get("KEY_ADMIN_PROFILE")
     if not profile:
         pytest.exit("KEY_ADMIN_PROFILE is not set: run the tests with make", returncode=STOPPED)

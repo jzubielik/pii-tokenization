@@ -8,7 +8,8 @@
   key-use   who called GenerateMac with the HMAC key in the last SINCE minutes, and how often
 
 logs and audit-record read a log group as the role that may read it (docs/runbook.md, Read the
-logs), so the caller must be named in the principals of that role. An entry of the interceptor
+logs), so the caller must be named in the principals of that role; the tools
+group is read with the caller's own profile. An entry of the interceptor
 functions holds tokens, never values; the auditor reads it unmasked because the mask of the log
 group covers part of some identifiers.
 """

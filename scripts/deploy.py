@@ -2,7 +2,7 @@
 make deploy:
 
 1. the project's CDK bootstrap must exist in the Region (make bootstrap): its boundary, its
-   pipeline roles, and the CDK roles every stack is deployed through;
+   pipeline role, and the CDK roles every stack is deployed through;
 2. in the prod release stage (Names.release_stage) the Keys stack is the key administrator's
    (make keys): left out, and required to exist;
 3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
@@ -226,7 +226,7 @@ def deploy(
     # whose data was retained: make import first (docs/runbook.md).
 
     print(f"--- {', '.join(stacks)}" + (f" (policyVariant {variant})" if variant else ""))
-    # Keys first (the other stacks name its keys and role), then Masking (the project key).
+    # Keys first (the other stacks name its keys and roles), then Masking (the project key).
     first = [p for p in ("Keys", "Masking") if p in parts]
     with tempfile.TemporaryDirectory() as out:
         synth(session, n, out, variant)

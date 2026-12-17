@@ -71,7 +71,7 @@ class GatewayStack(Stack):
     protocol type (Runtime target); the tools gateway accepts MCP 2026-07-28 only.
 
     - Entry gateway: the user's only way in, in front of the Agent target and its rule
-      (PiiTokenAgent). It accepts the user's token only.
+      (AgentStack). It accepts the user's token only.
     - Tools gateway: the agent's way to the tools, with the tool targets and their rules. It
       accepts the exchanged token only.
 
@@ -332,8 +332,9 @@ class GatewayStack(Stack):
 
     def _key_access(self, kind: str, name: str, role: iam.IRole, arns: str) -> iam.Policy:
         """The gateway role's use of the project key, as in "Encrypt your AgentCore gateway with
-        a customer-managed KMS key" (AgentCore guide): through AgentCore only, and for data
-        and grants bound to this gateway by the encryption context."""
+        a customer-managed KMS key" (AgentCore guide): DescribeKey and grants through AgentCore
+        only; data keys bound by the encryption context to this gateway, to its targets or to
+        the account's log delivery."""
         via = {"kms:ViaService": kms_via("bedrock-agentcore", self.region)}
         context = {"kms:EncryptionContext:aws:bedrock-agentcore-gateway:arn": arns}
         return iam.Policy(
@@ -395,9 +396,9 @@ class GatewayStack(Stack):
         )  # fmt: skip
 
     def _application_logs(self, kind: str, gateway: agentcore.CfnGateway) -> str:
-        """APPLICATION_LOGS (requestBody, responseBody) to a group with the stack's lifetime,
-        the environment's log retention and the data protection policy. Returns the export of
-        its name."""
+        """APPLICATION_LOGS without the body field (GATEWAY_LOG_FIELDS) to a group with the
+        stack's lifetime, the environment's log retention and the data protection policy.
+        Returns the export of its name."""
         group_name = Fn.join(
             "",
             [

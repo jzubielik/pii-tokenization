@@ -66,8 +66,8 @@ def answer_within_limit(agent: Agent, prompt: str) -> tuple[str, Any]:
 
 
 # The model's instructions. Probabilistic: what a model does with a tool result is not
-# guaranteed by any prompt, so every rule here also has a deterministic barrier outside the
-# model (docs/threat-model.md). The scripted model ignores it.
+# guaranteed by any prompt, so every rule here that protects data also has a deterministic barrier
+# outside the model (docs/threat-model.md). The scripted model ignores it.
 SYSTEM_PROMPT = """\
 You are a claims assistant for insurance adjusters. You answer questions about claims and \
 policies using only the tools you are given.
@@ -126,7 +126,7 @@ def model_config(model_id: str) -> dict[str, Any]:
     replaced before the model sees a text, and a guardrail that masks the model's answer masked
     part of a token (ADR 0012)."""
     return {
-        # In-Region model or geographic profile, chosen for the Region at deploy time.
+        # The environment's application inference profile, which copies the Region's model route.
         "model_id": model_id,
         # The most repeatable answers the model gives: the evaluation compares them pair by
         # pair and against a stored baseline (docs/evaluation-method.md, section 4.2).

@@ -281,7 +281,7 @@ def test_identifiers_next_to_each_other_are_each_found(ids):
     assert ids.replace(text, lambda kind, _: "<ID>") == "IDs <ID> <ID> and <ID>"
 
 
-def test_the_guardrail_types_are_the_ones_the_guardrail_is_built_with(ids):
+def test_the_guardrail_types_are_the_ones_the_detector_is_asked_for(ids):
     from infra.config import guardrail_types
 
     assert ids.guardrail_types == guardrail_types() == ["PHONE", "EMAIL", "NAME", "ADDRESS"]

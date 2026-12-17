@@ -19,11 +19,11 @@ From a recovery point:
 6. deletion protection, point-in-time recovery and time to live are turned on (protect).
 
 A run that stops after step 4 started the job is resumed with RESTORE_JOB=<id>, the job it
-printed: the job is awaited, its recovery point and created table are checked, and steps 5
+printed: the job is awaited, the table it created is checked, and steps 5
 and 6 run, each of which may run again. The table is then adopted like any retained data: make
-import-plan, make import, make deploy (scripts/adopt.py), and make erase-replay deletes the
-entries of the erasures recorded after the recovery point was taken (runbook, Erase a person's
-data).
+import-plan, make import, make deploy (scripts/adopt.py), and make erase-replay deletes again
+the entries of every erasure in the register, those the restore returned included (runbook,
+Erase a person's data).
 
 To a point in time, with the AWS-owned runbook AWS-RestoreDynamoDbTable at the version
 reviewed, run by Systems Manager Automation with pii-token-pitr-automation, the role DynamoDB

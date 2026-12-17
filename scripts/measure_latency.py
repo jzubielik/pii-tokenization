@@ -15,7 +15,7 @@ gateways published (AWS/Bedrock-AgentCore), read after METRICS_DELAY seconds bec
 gateway's metrics are batched by the minute.
 
 The result goes to docs/evidence/latency.json. It has no gate: the numbers are the input of the
-cost and capacity statements of the runbook.
+cost and capacity statements of docs/operations.md.
 """
 
 from __future__ import annotations

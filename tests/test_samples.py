@@ -12,7 +12,7 @@ def test_reference_file_is_current():
 def test_expected_matches():
     found = {sample: m["NATIONAL_ID"] for sample, m in reference().items()}
     assert found["valid"] == ["12345678903"]
-    assert found["wrong_check_digit"] == ["12345678901"]  # masked, not tokenized
+    assert found["wrong_check_digit"] == ["12345678901"]  # a token of the kind INVALID_NATIONAL_ID
     assert found["account_26"] == []
     assert found["digits_10"] == []
     assert found["digits_12"] == []

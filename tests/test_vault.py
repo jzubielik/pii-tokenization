@@ -338,7 +338,7 @@ def test_a_store_that_always_refuses_stops_the_tokenization(monkeypatch):
 
 
 def test_the_identifier_patterns_leave_every_token_as_it_is(vault):
-    """Also a token whose digest has eleven decimal digits around its hyphen."""
+    """Also a token whose random digits hold eleven decimal digits around a hyphen."""
     ids = Identifiers.load()
     tokens = [vault.tokenize("NAME", f"{i}") for i in range(20_000)]
     tokens += [

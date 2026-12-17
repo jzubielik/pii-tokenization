@@ -2,8 +2,9 @@
 
 A question that holds a national ID reaches the model with a token in its place
 (NATIONAL_ID_xxxxxxxx-xxxxxxxx-xxxxxxxx), and the model has to pass that token to the policy
-tool. The restorer restores an argument only when it is one whole token, so a token the model
-shortened or wrapped reaches the tool as it is and the tool finds nothing.
+tool. The restorer restores an argument only when it is one whole token, with surrounding
+white space dropped: a shortened token reaches the tool as it is and the tool finds nothing, and
+a token with other text refuses the call.
 
 The measurement asks the questions of the agent evaluation that hold a national ID (the groups
 holder and valid) in the local chain without the prompt attack check

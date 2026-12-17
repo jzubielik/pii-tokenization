@@ -232,7 +232,7 @@ def interceptor_records(caplog) -> tuple[list[dict], list[str]]:
     withheld = make_handler(Tokenizer(Identifiers.load(), vault, FakeGuardrail(fail=True)))
 
     def attack(text):
-        raise PromptAttack("the guardrail detected a prompt attack")
+        raise PromptAttack("the detector found a prompt attack")
 
     attacked = make_handler(Tokenizer(Identifiers.load(), vault, attack))
     token = vault.tokenize("NAME", "Jane Doe")

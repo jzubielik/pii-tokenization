@@ -2,7 +2,7 @@
 
 In-Region when the foundation model supports on-demand inference there; otherwise through the
 system-defined geographic inference profile that serves it, whose destination Regions come
-from the account (GetInferenceProfile), not from a table in this repository. Prints JSON for
+from the account (ListInferenceProfiles), not from a table in this repository. Prints JSON for
 the CDK context modelRoute:
 
   {"modelId": ..., "profileArn": ... | null, "modelArns": [...]}

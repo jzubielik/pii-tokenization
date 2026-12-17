@@ -18,8 +18,8 @@ WEIGHTS = [1, 3, 7, 9, 1, 3, 7, 9, 1, 3]
 EXAMPLES = settings(max_examples=300, deadline=None, derandomize=True, database=None)
 
 digits = st.text("0123456789", min_size=10, max_size=10)
-# Text around a number that cannot extend it: no digit and no separator next to it, and no
-# underscore, so that no token is formed.
+# Text around a number that cannot extend it: no digit, no separator other than a space, and
+# no underscore, so that no token is formed.
 words = st.text("abcdefXYZ ąęłż,;:!?()\n", max_size=12)
 any_text = st.text("0123456789 ./-abfXY_,\n", max_size=60)
 

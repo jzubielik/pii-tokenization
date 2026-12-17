@@ -6,8 +6,8 @@ from aws_cdk.assertions import Template
 from infra.app import build
 from infra.stacks.agent import agent_policy
 
-# Actions IAM accepts only with Resource "*" (no resource-level permissions); the Runtime
-# construct adds them as in the execution role of the Runtime documentation.
+# Actions IAM accepts only with Resource "*" (no resource-level permissions); the Runtime's
+# role states them (_agent_role), as in the execution role of the Runtime documentation.
 WILDCARD_ONLY = {
     "xray:PutTraceSegments",
     "xray:PutTelemetryRecords",
@@ -74,7 +74,8 @@ def test_the_probe_role_may_call_only_the_agents_model(t):
     assert "ProbeRole" in json.dumps(props["Roles"])
     actions = [s["Action"] for s in props["PolicyDocument"]["Statement"]]
     invoke = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
-    # The geographic profile, and the model in each destination Region only through it.
+    # The application and geographic profiles, and the model in each destination Region only
+    # through them.
     assert actions == [invoke, invoke]
     resources = json.dumps([s["Resource"] for s in props["PolicyDocument"]["Statement"]])
     assert '"*"' not in resources

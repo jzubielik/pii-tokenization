@@ -8,7 +8,7 @@ the user signs in there, and Cognito sends the browser back to a listener on thi
 a one-time code. The script exchanges the code for tokens and caches them. The password is
 typed only into Cognito's page; this script never sees it. The login asks for an access token
 bound to the external audience https://pii-token-<env>.invalid/agent (infra/naming.py); the
-token carries it as the aud claim, which the gateway requires.
+token carries it as the aud claim, which the entry gateway requires.
 
 make login runs it in the tools container with --print-url and --listen-host 0.0.0.0, the
 container's port 8976 published on the host's 127.0.0.1 only: the browser on the host reaches
@@ -41,7 +41,7 @@ CACHE_ROOT = Path.home() / ".config" / "pii-tokenization"
 # Refresh when the access token has less than this many seconds left. The gateways refuse a
 # token that expires within the next minute (measured, docs/threat-model.md section 9), at every
 # hop of a call, and a call may last 60 seconds (scripts/mcp_call.py): a token sent with less
-# than 120 seconds left can be refused before the call ends.
+# than 120 seconds left can be refused before the call ends. The value adds a minute to that.
 MIN_VALIDITY = 180
 LOGIN_TIMEOUT = 300
 # Printed after a login, never the token itself.

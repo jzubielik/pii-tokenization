@@ -39,7 +39,7 @@ def test_events_round_trip_through_the_local_handler():
 
 
 def test_invalid_pair_both_masked_by_the_local_handler():
-    """A detector that finds nothing: the interceptor alone must mask both IDs."""
+    """A detector that finds nothing: the interceptor alone must replace both IDs with tokens."""
     vault = Vault(local_mac(b"k" * 32), MemoryStore())
     handler = make_handler(Tokenizer(Identifiers.load(), vault))
     body = call(3, "Claims___get_claim", {"claimId": "CLM-1002"})

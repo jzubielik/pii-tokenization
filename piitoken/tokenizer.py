@@ -165,11 +165,11 @@ class Tokenizer:
     ) -> tuple[dict[str, Any], int, dict[str, list[str]]]:
         """A tools/call answer of the gateway, the number of replacements and the identifiers
         of the records in it, by field. A result's text must be a JSON object or list
-        and is tokenized as the tool's data. The text of a failed call (isError, or a JSON-RPC
-        error) is no data with fields and can quote an argument, which the request interceptor
-        restored to its value: it is replaced by describe_error, fields being the names in the
-        tool's input schema. Any part that is not one of the expected ones raises: the caller
-        withholds the answer."""
+        and is tokenized as the tool's data. The text of a failed call is no data with
+        fields and can quote an argument, which the request interceptor restored to its value:
+        an isError text is replaced by describe_error, fields being the names in the tool's
+        input schema, and the message of a JSON-RPC error by one of two fixed texts. Any
+        part that is not one of the expected ones raises: the caller withholds the answer."""
         call = _Call()
         if not isinstance(answer, dict) or not set(answer) <= ANSWER:
             raise ValueError("unexpected answer")
@@ -325,7 +325,8 @@ class Tokenizer:
 
     def _data(self, node: Any, rule: str | None, call: _Call) -> Any:
         """rule is what the fields above decided for this node: None (the top, under no field),
-        "plain", "free", or the kind of a tokenized field. Under None and "plain" every field
+        "plain", "free", RECORD and the name of a record identifier field, or the kind of a
+        tokenized field. Under None and "plain" every field
         must be on a list; a text or a number under None belongs to no field, so nothing says
         what it holds, and it stops the result."""
         if isinstance(node, dict):
@@ -398,7 +399,8 @@ class Tokenizer:
 
     def _free(self, text: str, call: _Call) -> str:
         # Free text of a tool is tokenized as a question is: a value hidden from the model is
-        # restored in the answer, and argumentKinds keeps its token out of every tool argument.
+        # restored in the answer, and its token only in an argument that argumentKinds lists for
+        # its kind.
         return self._tokenized(text, call)
 
     def _places(self, text: str) -> list[tuple[int, int, str]]:
@@ -414,8 +416,8 @@ class Tokenizer:
 
 def _with_prefix(text: str, start: int, floor: int, prefixes: list[str]) -> int:
     """start moved back over a prefix word that stands right before it, or with spaces between,
-    and after the start of the text, whitespace or an opening punctuation mark; never before
-    floor, the end of the previous place or token."""
+    and that follows floor, whitespace or one of "(,;:"; never before floor, the end of the
+    previous place or token."""
     head = text[floor:start].rstrip(" ")
     for prefix in prefixes:
         at = len(head) - len(prefix)

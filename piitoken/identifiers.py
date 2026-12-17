@@ -40,8 +40,8 @@ class Match:
 
 
 def _pattern(entry: dict[str, Any]) -> Pattern:
-    # The regex in the config is the one AWS engines receive; they lack lookaround, so the
-    # digit-run boundaries are added only here.
+    # The regex in the config is the shape of the value alone; the digit-run boundaries are
+    # added here. CloudWatch Logs receives the entry's cloudwatch regexes.
     name, shape, in_logs = entry["name"], entry["regex"], bool(entry.get("cloudwatch"))
     spec = entry.get("validator")
     if spec is None:
@@ -130,7 +130,7 @@ class Identifiers:
         # Arguments of the tools that take a value, and the kinds of token restored in each.
         # In any other argument a token is refused: a value goes only where it is meant to.
         self.argument_kinds: dict[str, list[str]] = config.get("argumentKinds", {})
-        # The types of personal data the guardrail is configured to detect in free text.
+        # The types of personal data the detector is asked to find in free text.
         self.guardrail_types: list[str] = config.get("guardrailTypes", [])
         # Words that stand before a value of a kind and belong to its place: the detector leaves
         # the Polish street type (ul., al.) out of an address (make eval-detector, 2026-12-11).
@@ -146,7 +146,7 @@ class Identifiers:
 
     def kinds(self) -> set[str]:
         """Every kind a token can have: of the named fields, the patterns, the runs that fail a
-        pattern's validator (INVALID_KIND) and the guardrail."""
+        pattern's validator (INVALID_KIND) and the detector's types."""
         return (
             set(self.fields.values())
             | set(self.guardrail_types)
