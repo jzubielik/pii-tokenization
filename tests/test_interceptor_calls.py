@@ -1,4 +1,4 @@
-"""The interceptor's log record counts the calls to KMS and to the detector and their time."""
+"""The tokenizer's log record counts the calls to KMS and to the detector and their time."""
 
 import json
 import logging

@@ -6,7 +6,7 @@ the token and changes the rule: the same exchanged token of adjuster calls Claim
 
   1. under the variant final (client_id == exchange client)      expected: allowed
   2. under the variant client-login (client_id == login client)  expected: denied
-  3. under final again (the gateway is left as the project needs it)  expected: allowed
+  3. under final again (the rules are left as the project needs them)  expected: allowed
 
 Allowed in 1 and 3 with denied in 2 means client_id is a tag. Denied everywhere: the tool rules
 keep only aud. The result goes to results/verify-client-id.json.
@@ -44,7 +44,7 @@ def outcome(result: dict[str, Any]) -> str:
     if result["step"] == "tools/call" and isinstance(body, dict):
         if "result" in body and not body["result"].get("isError"):
             return "allowed"
-        # The interceptor's two answers for a denial (piitoken/tokenizer.py).
+        # The tokenizer's two answers for a denial (piitoken/tokenizer.py).
         if "policy enforcement" in json.dumps(body.get("error", {})):
             return "denied"
         if DENIED_BY_POLICY in json.dumps(body.get("result", {})):
@@ -63,8 +63,8 @@ def verdict(observed: list[str]) -> str:
 def run_steps(
     deploy_variant: Callable[[str], Any], call: Callable[[], dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The steps in order. A step that fails after the gateway left the variant final deploys
-    final again before the error goes on: the gateway is never left refusing the tool."""
+    """The steps in order. A step that fails after the rules left the variant final deploys
+    final again before the error goes on: the tools gateway is never left refusing the tool."""
     steps: list[dict[str, Any]] = []
     deployed = FINAL
     try:

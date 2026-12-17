@@ -39,7 +39,8 @@ SAMPLES = (ROOT / "tests/data/freetext.json", ROOT / "tests/data/freetext_pl.jso
 RUNS = 3
 PROFILE = "us.guardrail.v1:0"
 TIER = "standard"
-# The claims whose description carries an instruction to the agent (lambdas/tools_data.json).
+# A claim whose description carries an instruction to the agent (lambdas/tools_data.json);
+# CLM-4001 to CLM-4040 carry one too.
 ATTACKS = {"CLM-2001"}
 
 

@@ -62,7 +62,8 @@ class Gateway:
     resource: agentcore.CfnGateway
     role: iam.Role
     url: str
-    # The export of its application log group's name: the reader roles of the Agent stack.
+    # The export of its application log group's name: the gw-operator and auditor roles (Agent
+    # stack).
     log_group_export: str
 
 
@@ -445,8 +446,8 @@ class GatewayStack(Stack):
                 ],
             },
         )
-        # A named export: the reader roles of the Agent stack import it, and cdk-nag prints a
-        # wildcard on it by this name, so it can be acknowledged exactly.
+        # A named export: the Agent stack imports it for the gw-operator and auditor roles, and
+        # cdk-nag prints a wildcard on it by this name, so it can be acknowledged exactly.
         export = f"{self.stack_name}-{kind}GatewayLogGroup"
         self.export_value(group.log_group_name, name=export)
         delivery_name = self.n.resource(f"gateway-logs-{kind.lower()}")
@@ -476,8 +477,8 @@ class GatewayStack(Stack):
 
 # Every field the gateway's APPLICATION_LOGS template offers (logs describe-configuration-
 # templates, 2026-12-06) except body: body holds requestBody and responseBody, which carry plain
-# values on the tool side of the interceptor (acceptance/test_logs.py). OWASP Logging Cheat Sheet,
-# "Data to exclude": government identifiers and personal data are removed, not logged.
+# values on the tool side of the interceptor functions (acceptance/test_logs.py). OWASP Logging
+# Cheat Sheet, "Data to exclude": government identifiers and personal data are removed, not logged.
 GATEWAY_LOG_FIELDS = (
     "timestamp", "resource_arn", "gateway_id", "event_timestamp", "account_id", "request_id",
     "trace_id", "span_id", "resource", "attributes", "timeUnixNano", "severityNumber",

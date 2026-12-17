@@ -20,6 +20,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 #   pii-token-restore-service), the role Systems Manager Automation assumes for a restore to a
 #   point in time (pii-token-pitr-automation, docs/adr/0016), and AWS Backup's service-linked
 #   role when the account had none.
+# - AgentCore's service-linked role and a trail of the Region's management events with its
+#   bucket, each only when the account had none (make preflight).
 #   The key administrator holds the data keys and the backup administrator the backup key, so
 #   neither alone can make both the table and its backups unreadable.
 # Each role a person assumes trusts its own list of principals (parameters KeyAdminPrincipals,
@@ -92,7 +94,8 @@ Resources:
           - Sid: ProjectLogs
             # Regex probe and the three functions' log groups, written by their roles; the
             # gateways' application log groups, written by the log delivery service. The
-            # readers read all of them but the tools function's. The model invocation log is shared
+            # auditor reads all of them but the tools function's, the developer the regex probe's,
+            # the gw-operator the gateways'. The model invocation log is shared
             # by every environment (account layer); the auditor of each environment reads it.
             Effect: Allow
             Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams,
@@ -177,9 +180,10 @@ Resources:
             Action: [dynamodb:PutItem, dynamodb:Scan]
             Resource: !Sub arn:${AWS::Partition}:dynamodb:*:${AWS::AccountId}:table/pii-token-*-erasures
           - Sid: DataKeys
-            # The keys of the environments (infra/stacks/encryption.py); each role's own policy
-            # names its environment's key and narrows its use with kms:ViaService or the encryption
-            # context. Key ids are
+            # The keys of the environments (infra/stacks/encryption.py); the roles' own policies
+            # name the project and Memory keys and narrow their use with kms:ViaService or the
+            # encryption context; the vault and HMAC keys name their roles in the key policies
+            # (infra/stacks/keys.py). Key ids are
             # generated: key/* by the project tag.
             Effect: Allow
             Action: [kms:Decrypt, kms:Encrypt, kms:ReEncryptFrom, kms:ReEncryptTo, kms:GenerateDataKey,
@@ -328,7 +332,7 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Sid: CdkRoles
-            # Deploy and publishing roles of the bootstrap (qualifier piitoken).
+            # Deploy, publishing and lookup roles of the bootstrap (qualifier piitoken).
             Effect: Allow
             Action: sts:AssumeRole
             Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-piitoken-*
@@ -406,7 +410,7 @@ Resources:
                 kms:ViaService: logs.*.amazonaws.com
           - Sid: SmokeInterceptor
             # make smoke-interceptor after a deploy: invokes the interceptor functions directly,
-            # past the gateway's authorization, and so can restore vault values. Only pull
+            # past the gateways' authorization, and so can restore vault values. Only pull
             # request environments (synthetic data, deleted with the pull request); never dev or
             # prod.
             Effect: Allow

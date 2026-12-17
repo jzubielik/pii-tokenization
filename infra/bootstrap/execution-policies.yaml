@@ -91,7 +91,7 @@ Resources:
           - Sid: VaultScaling
             # The AWS::DynamoDB::GlobalTable handlers call these on create, update and delete
             # even without autoscaling (DeregisterScalableTarget denied on delete, 2026-12-05).
-            # Scalable target ids are generated, and the table has no scalable target whose
+            # Scalable target ids are generated, and the tables have no scalable target whose
             # tag could be required: scalable-target/* of this account, DynamoDB's only.
             Effect: Allow
             Action: [application-autoscaling:DeleteScalingPolicy, application-autoscaling:DeleteScheduledAction,

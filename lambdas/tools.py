@@ -1,5 +1,6 @@
-"""Tools behind the gateway's two Lambda targets. They see and return plain values only;
-tokens never reach them because the request interceptor restores values first.
+"""Tools behind the tools gateway's two Lambda targets. They return plain values only: the
+restorer restores the tokens in their arguments first, and a token the vault does not hold
+reaches them as it is.
 
 The sample claims and policies are in tools_data.json, packaged with the function, so the
 deployed tools serve the data of the agent evaluation (docs/evaluation-method.md). The
@@ -17,7 +18,7 @@ CLAIMS = {c["claimId"]: c for c in _data["claims"]}
 POLICIES = _data["policies"]
 
 # Tool definitions for the gateway targets (Lambda target tool schema). outputSchema names every
-# field a tool returns: each must be classified in piitoken/identifiers.json, or the interceptor
+# field a tool returns: each must be classified in piitoken/identifiers.json, or the tokenizer
 # withholds the result (tests/test_tools.py).
 TOOL_SCHEMAS: dict[str, list[dict[str, Any]]] = {
     "Claims": [
@@ -93,7 +94,7 @@ DELIMITER = "___"
 
 def get_claim(args: dict[str, Any]) -> dict[str, Any]:
     # A missing claim is an answer the model can act on, so it is a result, not a failure. The
-    # argument is not returned: the interceptor restored the tokens in it, and the result's
+    # argument is not returned: the restorer restored the tokens in it, and the result's
     # fields are tokenized by name, so an echo would hand a value back in plain form.
     return CLAIMS.get(args["claimId"]) or {"error": "claim not found"}
 

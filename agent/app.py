@@ -1,6 +1,6 @@
-"""The agent behind the gateway's Agent target.
+"""The agent behind the entry gateway's Agent target.
 
-The request reaches the Runtime only through the gateway, after the interceptor has turned
+The request reaches the Runtime only through that gateway, after the tokenizer has turned
 identifiers into tokens and the gateway has exchanged the user's token for one with the
 internal audience. The agent calls the tools on the tools gateway with that token and answers
 without streaming. The conversation of the user's session is read from Memory before the answer
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 def bearer(headers: dict[str, Any]) -> str:
-    """The token the gateway sent; the Runtime's authorizer has verified it."""
+    """The token the entry gateway sent; the Runtime's authorizer has verified it."""
     lowered = {k.lower(): v for k, v in headers.items()}
     scheme, _, token = lowered.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
@@ -129,7 +129,7 @@ def model_config(model_id: str) -> dict[str, Any]:
         # The environment's application inference profile, which copies the Region's model route.
         "model_id": model_id,
         # The most repeatable answers the model gives: the evaluation compares them pair by
-        # pair and against a stored baseline (docs/evaluation-method.md, section 4.2).
+        # pair and with the stored results (docs/evaluation-method.md, sections 4.2 and 7).
         "temperature": 0,
         "streaming": False,
     }

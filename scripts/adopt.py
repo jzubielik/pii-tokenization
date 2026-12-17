@@ -5,7 +5,8 @@ stacks, in two runs with two identities:
          by their project and env tags (a search of the whole account, which the pipeline may
          not do), checks they exist, and writes state/import/<env>.json: the keys by their
          logical ids in the Keys stack, and the cdk import mapping of the Users, Vault and Agent
-         stacks (user pool and its groups, vault table, Memory). It changes nothing.
+         stacks (user pool and its group, vault table and register of erasures,
+         Memory). It changes nothing.
   apply  make import ENV=<env>, the pipeline: reads the plan and imports, through the CDK
          deploy role and the CloudFormation execution role:
          1. the keys into PiiToken-<env>-Keys, an IMPORT change set; in the prod release stage

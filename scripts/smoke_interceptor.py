@@ -1,10 +1,10 @@
-"""Invoke the deployed interceptor functions directly with the two MCP events the tools gateway
-sends, before the gateways exist; run by make smoke-interceptor. Each event goes to the function
-the gateway calls with it (lambdas/interceptor.py, served_by):
+"""Invoke the deployed interceptor functions directly with three MCP events of the two kinds the
+tools gateway sends, before the gateways exist; run by make smoke-interceptor. Each event goes to
+the function the gateway calls with it (lambdas/interceptor.py, served_by):
 
 1. a tools/call response of Claims___get_claim with the plain claim, to the tokenizer: it must
-   return it with tokens (NAME_, ADDRESS_, NATIONAL_ID_, and PHONE_ for the phone the detector
-   found in the description);
+   return it with no plain value left and a NATIONAL_ID_ token in the description; whether the
+   description holds a PHONE_ token is printed;
 2. a tools/call request of Policies___find_by_national_id with the NATIONAL_ID_ token from 1,
    to the restorer: it must restore 12345678903 from the vault;
 3. a tools/call response whose free-text field has two IDs with a wrong check digit separated

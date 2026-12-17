@@ -14,8 +14,9 @@ IMAGE := pii-tokenization-tools
 
 # Settings come from the make command line or from local.toml, never from the shell environment:
 # only the variables of the command line reach the plan (their names with --set, their values
-# with -e NAME). ENV, ACCOUNT or PROFILE set in the shell, common in other tooling, are reported
-# by name and refused.
+# with -e NAME). ENV, ACCOUNT or PROFILE set only in the shell, common in other tooling, are
+# reported by name and refused: ACCOUNT and PROFILE by every AWS target, ENV by the environment
+# targets.
 COMMAND_LINE := $(strip $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(v))))
 SHELL_ONLY := $(strip $(foreach v,ENV ACCOUNT PROFILE,$(if $(filter environment%,$(origin $(v))),$(v))))
 # A terminal only when there is one: CI runs without, and docker -t fails there.
@@ -49,8 +50,8 @@ image:
 
 # Every dependency is pinned by version and by the hash of each of its files: the *.in files
 # name the direct dependencies, make lock resolves them into the *.txt files (pip-compile) and
-# cdk-cli/package-lock.json (npm), and the image and the agent package install only those
-# files. Run after changing a *.in file or cdk-cli/package.json, with network.
+# cdk-cli/package-lock.json (npm), and the image, the agent package and the functions' package
+# install only those files. Run after changing a *.in file or cdk-cli/package.json, with network.
 PYTHON_IMAGE := python:3.14.11-slim-trixie@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 NODE_IMAGE := node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 PIP_TOOLS := pip-tools==7.7.0
@@ -167,8 +168,8 @@ preflight:
 # PiiTokenToolkit, without AdministratorAccess. Once per account and Region; shared by every
 # environment. The account's BOOTSTRAP_RELEASE_STAGE is the release stage it serves: prod keeps
 # the pipeline off the key stacks (make keys deploys them). Every account gets the backup roles
-# (BACKUP_ADMIN_PRINCIPALS, RESTORE_PRINCIPALS) and, when make preflight recorded none, AWS
-# Backup's service-linked role.
+# (BACKUP_ADMIN_PRINCIPALS, RESTORE_PRINCIPALS) and, where make preflight recorded none, the
+# service-linked roles of AWS Backup and AgentCore and a trail of management events.
 bootstrap:
 	$(call ops,bootstrap)
 
@@ -265,10 +266,10 @@ verify-regex-engines:
 	$(call ops,verify-regex-engines,results)
 
 # Deletes STACK=<part>, or every stack of the environment, after you type the name
-# (scripts/destroy.py). The data (keys, vault table, user pool, Memory) is retained, except in a
-# pull request's environment; PURGE=1 deletes it too, except the keys, which make keys-destroy
-# deletes. The bootstrap stays. A prod account denies the pipeline any
-# stack deletion: a person runs it there with PROFILE=<admin profile>.
+# (scripts/destroy.py). The data (keys, vault table, register of erasures, user pool, Memory) is
+# retained, except in a pull request's environment; PURGE=1 deletes it too, except the keys, which
+# make keys-destroy deletes. The bootstrap stays. A prod account denies the pipeline any stack
+# deletion: a person runs it there with PROFILE=<admin profile>.
 destroy:
 	$(call ops,destroy)
 

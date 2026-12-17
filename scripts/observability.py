@@ -64,7 +64,10 @@ def protect_agent_logs(session: Any, env: str) -> None:
     [audit, _] = json.loads(policy["policyDocument"])["Statement"]
     identifiers = [i.rsplit("/", 1)[-1] for i in audit["DataIdentifier"]]
     print(f"{group}: retention {days} days; data protection {identifiers}")
-    print("account settings: invocation log and trace segments point at this project")
+    print(
+        "account settings: the invocation log is this project's; trace segments go to "
+        "CloudWatch Logs"
+    )
     require_span_delivery(logs, group)
 
 

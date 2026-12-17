@@ -126,7 +126,7 @@ def main() -> int:
 
     engine = stack_outputs(session, f"PiiToken-{env}-Gateway")["PolicyEngineArn"].split("/")[-1]
     cw = session.client("cloudwatch")
-    print(f"--- metrics of {engine} for {TOOL} (they arrive with a delay; up to {METRIC_WAIT} s)")
+    print(f"--- metrics of {engine} (they arrive with a delay; up to {METRIC_WAIT} s)")
     deadline = time.monotonic() + METRIC_WAIT
     while True:
         metrics = {v: metric_sums(cw, engine, s, e) for v, (s, e) in windows.items()}

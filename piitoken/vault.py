@@ -11,12 +11,12 @@ from typing import Any, NamedTuple, Protocol
 # 96 random bits in three 8-character groups: a run of hex digits can never reach the 11 digits
 # the NATIONAL_ID pattern [0-9]{11} matches, and no stretch of whole groups has 11 digits.
 TOKEN = re.compile(r"\b[A-Z][A-Z_]*_[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}\b")
-# Index entries share the table's key with tokens; TOKEN never matches one, so detokenize
+# Index entries share the vault table's key with tokens; TOKEN never matches one, so detokenize
 # cannot be asked for an index entry.
 INDEX = "mac:"
 ATTEMPTS = 3
-# Both entries carry expiresAt, the table's TTL attribute (seconds since the epoch). The defaults
-# are the environment's (infra/retention.py); the tokenizer receives the configured ones.
+# Both entries carry expiresAt, the vault table's TTL attribute (seconds since the epoch). The
+# defaults are the environment's (infra/retention.py); the tokenizer receives the configured ones.
 EXPIRES_AT = "expiresAt"
 PREVIOUS = "previous"
 VAULT_RETENTION = 30 * 86400
@@ -374,13 +374,13 @@ class Vault:
         self._now = now
 
     def tokenize(self, kind: str, value: str) -> str:
-        """The token issued for the value of the kind, or a new random one. The MAC finds an
-        issued token and is no part of it. The MAC is of the normalized value; the vault keeps
-        the spelling seen first. Both entries expire retention seconds after they are written.
-        A token is returned only while more than the reissue window is left, the time a Memory
-        event written now can still hold it; otherwise a new token replaces it in the index, and
-        the old one restores until it expires and stays listed in the index entry until
-        KEPT_AFTER_EXPIRY after that."""
+        """The token issued for the value of the kind, or a new random one. The MAC finds an issued
+        token and is no part of it. The MAC is of the normalized value; a token keeps the spelling
+        it was issued for. Both entries expire retention seconds after they are written. A token is
+        returned only while more than the reissue window is left, the time a Memory event written
+        now can still hold it; otherwise a new token replaces it in the index, and the old one
+        restores until it expires and stays listed in the index entry until KEPT_AFTER_EXPIRY after
+        that."""
         index = self.index(kind, value)
         for _ in range(ATTEMPTS):
             now = int(self._now())

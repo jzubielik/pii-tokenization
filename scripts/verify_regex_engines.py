@@ -2,7 +2,7 @@
 verify-regex-engines.
 
 Every sample of tests/data/regex_samples.json goes through:
-- Python: what the tokenizer replaces, every run of exactly 11 digits and every valid
+- Python: of what the tokenizer replaces, every run of exactly 11 digits and every valid
   identifier written with separators between the digits;
 - CloudWatch Logs: written to the regex-probe group by the probe role, read back masked by the
   caller (no unmask); the mask keeps the text length, one asterisk per masked character.
@@ -50,8 +50,9 @@ ELEVEN = re.compile(rf"(?<!\d)\d(?:[{re.escape(SEPARATORS)}]?\d){{10}}(?!\d)")
 
 
 def python_spans(text: str) -> list[tuple[int, int]]:
-    """What the tokenizer replaces of the patterns the log groups have masking rules for: every
-    run such a pattern matches and every valid identifier of it written with separators."""
+    """The part of what the tokenizer replaces that is compared, for the patterns the log groups
+    have masking rules for: every run such a pattern matches and every valid identifier of it
+    written with separators."""
     identifiers = Identifiers.load()
     patterns = [p for p in identifiers.patterns if p.masked_in_logs]
     kinds = {p.name for p in patterns}

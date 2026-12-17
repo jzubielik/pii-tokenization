@@ -10,12 +10,12 @@ variables); its key policy delegates to
 the account, and each role gets its use in IAM, limited by kms:ViaService or the encryption
 context of the service it goes through.
 
-kms:ViaService values (kms_via): KMS developer guide, "kms:ViaService"
-(https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html), DynamoDB and
-Secrets Manager rows; bedrock-agentcore from the Gateway and Memory encryption pages of the
-AgentCore guide; logs from "Encrypt log data in CloudWatch Logs using AWS KMS". Where no page
-gives the condition (Memory reads, the gateway's own calls) it comes from
-CloudTrail measurements of 2026-12-07.
+kms:ViaService values (kms_via; DynamoDB's is built in infra/stacks/keys.py): KMS developer guide,
+"kms:ViaService" (https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html),
+DynamoDB and Secrets Manager rows; bedrock-agentcore from the Gateway and Memory encryption pages of
+the AgentCore guide; logs from "Encrypt log data in CloudWatch Logs using AWS KMS". Where no page
+gives the condition (Memory reads, the gateways' own calls) it comes from CloudTrail measurements of
+2026-12-07.
 """
 
 from __future__ import annotations

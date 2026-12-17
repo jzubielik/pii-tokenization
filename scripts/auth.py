@@ -152,7 +152,8 @@ def wait_for_code(state: str, timeout: float = LOGIN_TIMEOUT, host: str = "127.0
 
 
 def _post_form(url: str, fields: dict[str, str]) -> dict[str, Any]:
-    """POST a form to the token endpoint. TokenError carries only the OAuth error code."""
+    """POST a form to the token endpoint. TokenError carries the OAuth error code, http_<status>
+    or "unreachable", never the response body."""
     # The form carries a code or a refresh token: any scheme but https is refused.
     if not url.startswith("https://"):
         raise ValueError("only https URLs are requested")
@@ -214,7 +215,7 @@ def login(
     listen_host: str = "127.0.0.1",
 ) -> dict[str, Any]:
     """Log ``user`` in through the browser and cache the tokens. Returns the access token's
-    claims that the gateway checks (never the token itself)."""
+    claims that are printed (SHOWN_CLAIMS) and its expiry, never the token itself."""
     path = _cache_path(env, user)
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(24)

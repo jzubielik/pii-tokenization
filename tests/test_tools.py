@@ -53,7 +53,7 @@ def test_unknown_claim_is_a_result():
 
 
 def test_an_unknown_claim_does_not_return_the_argument():
-    # The interceptor restores tokens in the arguments: an echo would hand the value back.
+    # The restorer restores tokens in the arguments: an echo would hand the value back.
     out = lambda_handler({"claimId": "Jane Doe"}, context("Claims___get_claim"))
     assert "Jane Doe" not in str(out)
 

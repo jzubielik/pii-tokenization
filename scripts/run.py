@@ -12,7 +12,7 @@ run and make run-direct:
   SESSION the session id of an earlier run, printed by it: the question continues that
           conversation, and the agent answers with its earlier messages in the model's context
 
-The question carries a plain national ID; the interceptor turns it into a token before the agent
+The question carries a plain national ID; the tokenizer turns it into a token before the agent
 sees it. Results go to results/run-<user>-<mode>[-direct].json.
 
 Exit code 0 only for the expected status: DIRECT 401 (the Runtime only through the gateway);

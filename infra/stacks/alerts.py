@@ -1,9 +1,10 @@
-"""Alerts of an environment: one SNS topic, pii-token-<env>-alerts, encrypted with the project
-key, that every alarm of the environment and the rule on changes of its data keys notify. The
-stack creates no subscription; the owner of the environment subscribes the people who answer.
+"""Alerts of an environment: one SNS topic, pii-token-<env>-alerts, encrypted with the project key,
+that every alarm of the environment and the rule on changes of its data keys notify. The Masking
+stack creates it without a subscription; the owner of the environment subscribes the people who
+answer.
 
-Interceptor outcomes are counted by metric filters on the categories the interceptor already
-logs (direction, status, error type, outcome) and on its count of replacements, never on a
+Interceptor outcomes are counted by metric filters on the categories the two functions already
+log (direction, status, error type, outcome) and on their count of replacements, never on a
 value. CloudWatch filter patterns cannot test that a field exists (CloudWatch Logs guide,
 "Filter pattern syntax": EXISTS is not supported), so each outcome is an equality of fields
 with a fixed value, and one of them also a count above a bound.

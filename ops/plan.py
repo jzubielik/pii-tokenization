@@ -118,7 +118,7 @@ class Host:
 
 @dataclass
 class Spec:
-    """One container: docker options in the order the Makefile wrote them, then the commands
+    """One container: its docker options, then the commands
     ``ops exec`` runs one after the other, and what it does before them."""
 
     options: list[str] = field(default_factory=list)
@@ -631,7 +631,7 @@ def _require_minutes(request: Request) -> None:
 
 
 def _validate(target: str, request: Request, data: dict[str, Any], s: Settings) -> None:
-    """The checks of the target beyond its scope's, in the Makefile's order."""
+    """The checks of the target beyond its scope's."""
     user = request.get("USER")
     if s["BOOTSTRAP_RELEASE_STAGE"] == "prod":
         if target in TEST_TARGETS:

@@ -156,7 +156,7 @@ class AgentStack(Stack):
                 entrypoint=["opentelemetry-instrument", "main.py"],
                 exclude=["**/__pycache__", "*.pyc"],
             ),
-            # Only the token the gateway obtained by the exchange is accepted.
+            # Only the token the entry gateway obtained by the exchange is accepted.
             authorizer_configuration=agentcore.RuntimeAuthorizerConfiguration.using_cognito(
                 user_pool, [exchange_client], allowed_audience=[self.n.audience_internal]
             ),
@@ -175,7 +175,7 @@ class AgentStack(Stack):
                 "OTEL_METRICS_EXPORTER": "none",
                 **({SCRIPTED_MODEL_SETTING: "1"} if scripted_model else {}),
             },
-            # A session cannot be stopped through the gateway.
+            # A session cannot be stopped through the entry gateway.
             lifecycle_configuration=agentcore.LifecycleConfiguration(
                 idle_runtime_session_timeout=Duration.seconds(periods.runtime_idle_seconds),
                 max_lifetime=Duration.seconds(periods.runtime_max_lifetime_seconds),
@@ -383,7 +383,7 @@ class AgentStack(Stack):
         return target
 
     def _grant_gateway(self, gateway_role: Any, exchange_secret: Any, provider: Any) -> None:
-        """What the gateway's role needs for the Agent target; the target waits for it."""
+        """What the entry gateway's role needs for the Agent target; the target waits for it."""
 
         def arn(resource: str) -> str:
             return self.format_arn(
@@ -427,12 +427,12 @@ class AgentStack(Stack):
                 ),
             ],
         )
-        acknowledge_wildcard(policy, f"{runtime_arn}/runtime-endpoint/*", "The gateway invokes "
-                             "this Runtime through its endpoints; the wildcard covers only the "
-                             "endpoints of this Runtime.")  # fmt: skip
-        acknowledge_wildcard(policy, identity, "AgentCore names the gateway's workload identity "
-                             "after the gateway id, known only after it is created; the prefix "
-                             "matches only this gateway.")  # fmt: skip
+        acknowledge_wildcard(policy, f"{runtime_arn}/runtime-endpoint/*", "The entry gateway "
+                             "invokes this Runtime through its endpoints; the wildcard covers only "
+                             "the endpoints of this Runtime.")  # fmt: skip
+        acknowledge_wildcard(policy, identity, "AgentCore names the entry gateway's workload "
+                             "identity after the gateway id, known only after it is created; the "
+                             "prefix matches only this gateway.")  # fmt: skip
         self.target.node.add_dependency(policy)
 
     def _alarm(self, agent_log_group: str) -> None:

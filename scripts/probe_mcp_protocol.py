@@ -1,4 +1,4 @@
-"""What the tools gateway answers on MCP 2026-07-28, without interceptors, run by make
+"""What a gateway on the tools function answers on MCP 2026-07-28, without interceptors, run by make
 probe-mcp-protocol.
 
 The tokenizer passes on only the parts of a tools/call answer it knows (piitoken/tokenizer.py,
@@ -64,7 +64,8 @@ def requests() -> list[tuple[dict[str, Any], dict[str, Any]]]:
 
 
 def summary(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Per request: the HTTP status and the names of the parts of its result, no values."""
+    """Per request: the HTTP status, the names of the parts of its result, its resultType and
+    protocolVersion, and the error."""
     rows = []
     for call in calls:
         try:

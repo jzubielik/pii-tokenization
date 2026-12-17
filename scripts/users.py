@@ -1,7 +1,7 @@
-"""The environment's two users, run by make users: adjuster in the group REQUIRED_GROUP (the
-Cedar policy lets it call the tools) and intern outside it. Each gets a random permanent
-password. No forced change at first login and no e-mail (MessageAction SUPPRESS): an interim
-setup. A user that exists already gets a new password.
+"""The environment's two users, run by make users: adjuster in the group REQUIRED_GROUP (the Cedar
+rules let it ask the agent and call the tools) and intern outside it. Each gets a random permanent
+password. No forced change at first login and no e-mail (MessageAction SUPPRESS): an interim setup.
+A user that exists already gets a new password.
 
 The passwords never reach the terminal or the command log (logs/): they are written to
 state/users/<env>.txt (directory 0700, file 0600, state/ is gitignored), replaced by the next

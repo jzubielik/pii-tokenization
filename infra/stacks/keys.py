@@ -182,7 +182,7 @@ class KeysStack(Stack):
         )
         self.vault_key = self._key(
             "VaultKey",
-            f"Encryption of the {n.resource('vault')} table",
+            f"Encryption of the {n.resource('vault')} and {n.resource('erasures')} tables",
             [
                 *restore,
                 # The permissions DynamoDB requires of a principal on the table's key (DynamoDB
@@ -202,8 +202,8 @@ class KeysStack(Stack):
                         ("Eraser", eraser),
                     )
                 ),
-                # The execution role creates and deletes the table with the key (grant to
-                # DynamoDB).
+                # The execution role creates and deletes the two tables with the key (grant
+                # to DynamoDB).
                 iam.PolicyStatement(
                     sid="ExecutionRoleThroughDynamoDB",
                     principals=[iam.ArnPrincipal(self.execution_role)],
@@ -279,8 +279,8 @@ class KeysStack(Stack):
                 resources=["*"],
             ),
             # The key's existence and state for the account's audits (make verify-destroyed:
-            # PendingDeletion after a destroy); IAM decides who. Not its policy, so not who may
-            # use it.
+            # PendingDeletion after make keys-destroy); IAM decides who. Not its policy, so not who
+            # may use it.
             iam.PolicyStatement(
                 sid="AccountReadsState",
                 principals=[iam.AccountRootPrincipal()],

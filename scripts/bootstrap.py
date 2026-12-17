@@ -2,8 +2,9 @@
 
   preflight    read-only: the account settings that make account-observability changes and
                make unbootstrap restores, written once to state/account/preflight.json (a later
-               run would record this project's own settings as the previous state); prints the
-               caller's identity in the form of the *_PRINCIPALS settings
+               run would record this project's own settings as the previous state; it only
+               adds the trail record when the file lacks it); prints the caller's identity
+               in the form of the *_PRINCIPALS settings
   bootstrap    stack pii-token-cdk-policies (execution policies), stack pii-token-account
                (boundary, pii-token-key-admin, pii-token-pipeline-sso, each trusting its own
                principals: KEY_ADMIN_PRINCIPALS, PIPELINE_PRINCIPALS; the backup and
@@ -349,8 +350,8 @@ def delete_stack(session: Any, stack: str) -> None:
 def keys_left(session: Any) -> list[str]:
     """The project's keys that are not scheduled for deletion. Their administrators,
     pii-token-key-admin, pii-token-backup-admin and the CloudFormation execution role, are
-    deleted with the bootstrap, and the account itself may only describe such a key. A key
-    whose state cannot be read counts as left."""
+    deleted with the bootstrap, and the account itself may only describe the vault, HMAC and
+    backup keys. A key whose state cannot be read counts as left."""
     from scripts.verify_clean import KEY_GONE, paged
 
     tagging = session.client("resourcegroupstaggingapi")

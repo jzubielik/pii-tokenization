@@ -111,7 +111,7 @@ class Settings:
 
 
 def resolve(request: Request, data: dict[str, Any], profile_var: str) -> Settings:
-    """The settings in effect, the way the Makefile resolved them: the command line first, then
+    """The settings in effect: the command line first, then
     the environment's table, then the account's table. ``profile_var`` names the setting whose
     value is the target's profile unless PROFILE is on the command line."""
     cli = request.cli

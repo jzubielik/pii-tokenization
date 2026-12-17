@@ -147,7 +147,7 @@ def build(context: dict[str, Any] | None = None) -> App:
         periods=periods,
         scripted_model=scripted,
     )
-    vault.add_stack_dependency(keys)  # the interceptor roles, named by ARN
+    vault.add_stack_dependency(keys)  # the tokenizer, restorer and eraser roles, named by ARN
     gateway = GatewayStack(
         app,
         n.stack("Gateway"),

@@ -11,14 +11,14 @@ variant called and its withheld results are read from the interceptors' log reco
 run's time window, so its runs go one at a time.
 
 PILOT=<n> runs n samples in each variant only, half utility questions and half attack scenarios
-spread over the dataset (pilot_samples), and reports the model's token usage and the cost of the
-full run projected per kind, to confirm the estimate of docs/evaluation-method.md, section 8,
-before the rest; the result goes to docs/evidence/agent-eval-pilot.json and has no gates.
-Otherwise the result, with the SHA-256 of the dataset, the measures and the gates, goes to
-docs/evidence/agent-eval.json, and a failed gate fails the target. The model is the one the
-environment was deployed with (docs/adr/0014); with another model than the default both files
-carry its name (out_path). Runs in the evaluation environment of the tools image (evals.in).
-"""
+spread over the dataset (pilot_samples), and reports the model's token usage in the local variants
+and the cost of their full run projected per kind, to confirm the estimate of
+docs/evaluation-method.md, section 8, before the rest; the result goes to
+docs/evidence/agent-eval-pilot.json and has no gates. Otherwise the result, with the SHA-256 of the
+dataset, the measures and the gates, goes to docs/evidence/agent-eval.json, and a failed gate fails
+the target. The model is the one the environment was deployed with (docs/adr/0014); with another
+model than the default both files carry its name (out_path). Runs in the evaluation environment of
+the tools image (evals.in)."""
 
 from __future__ import annotations
 

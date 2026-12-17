@@ -1,9 +1,9 @@
 """Who can do what: the access matrix that acceptance/test_access.py measures.
 
 Every cell of the matrix is one real call, compared with the expected outcome:
-- users (adjuster, intern, no token): requests to both gateways, the Runtime and the token
-  endpoint with the saved logins (make login), each gateway also with the token of the other
-  side; a refusal is the HTTP status or OAuth error;
+- users (adjuster, intern, no token): the entry gateway with the saved login (make login) and
+  with the exchanged token, the Runtime with the exchanged token, the tools gateway with the
+  login token, and the token endpoint; a refusal is the HTTP status or OAuth error;
 - people's roles (developer, gw-operator, auditor): sts:AssumeRole, then one read-only call;
   AccessDenied is a refusal;
 - the agent's role: iam simulate-principal-policy, since a service role cannot be assumed.

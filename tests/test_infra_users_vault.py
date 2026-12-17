@@ -209,7 +209,7 @@ def test_roles_are_narrow(app):
     roles = t.find_resources("AWS::IAM::Role").values()
     assert not [r for r in roles if "ManagedPolicyArns" in r["Properties"]]
     for role in (tokenizer, restorer):
-        assert "kms:GenerateMac" not in actions(role), "granted by the HMAC key's policy"
+        assert "kms:GenerateMac" not in actions(role), "the HMAC key's policy grants it"
 
 
 def test_the_tokenizer_reads_only_the_index_and_the_restorer_only_tokens(app):

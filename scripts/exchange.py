@@ -59,7 +59,8 @@ def exchange_form(subject_token: str, audience: str) -> dict[str, Any]:
 
 
 def exchange(outputs: dict[str, Any], subject_token: str, audience: str, secret: str) -> str:
-    """The exchanged access token; SystemExit with the OAuth error code otherwise."""
+    """The exchanged access token; SystemExit with the OAuth error code, or the HTTP status, when
+    the token endpoint refuses."""
     form = {**exchange_form(subject_token, audience),
             "client_id": outputs["ExchangeClientId"], "client_secret": secret}  # fmt: skip
     request = urllib.request.Request(  # noqa: S310 - https_only

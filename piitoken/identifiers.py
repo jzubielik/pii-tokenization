@@ -122,7 +122,7 @@ class Identifiers:
         # Fields of a tool result that hold no personal data and pass as they are.
         self.plain_fields: list[str] = config.get("plainFields", [])
         # Plain fields that identify a record of a tool, each with the form of its value. The
-        # interceptor logs them as the record a caller received (runbook, Find who received a
+        # tokenizer logs them as the record a caller received (runbook, Find who received a
         # record); a value of another form stops the result, so nothing else is ever logged.
         self.record_ids: dict[str, re.Pattern[str]] = {
             name: re.compile(form) for name, form in config.get("recordIdFields", {}).items()

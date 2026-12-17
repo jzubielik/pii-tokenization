@@ -112,7 +112,8 @@ def test_unbootstrap_refuses_while_a_key_of_the_project_is_not_scheduled_for_del
     monkeypatch,
 ):
     """The administrators of the keys are deleted with the bootstrap; the account itself may
-    only describe a key, so a key left enabled could no longer be managed."""
+    only describe the vault, HMAC and backup keys, so one left enabled could no longer be
+    managed."""
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("asked to confirm"))
     with pytest.raises(SystemExit, match="make keys-destroy") as refused:
         unbootstrap(AccountSession([TABLE, KEY], Kms("Enabled")))

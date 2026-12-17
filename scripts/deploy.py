@@ -1,10 +1,10 @@
 """Deploy an environment, or one stack of it with STACK, run by
 make deploy:
 
-1. the project's CDK bootstrap must exist in the Region (make bootstrap): its boundary, its
-   pipeline role, and the CDK roles every stack is deployed through;
-2. in the prod release stage (Names.release_stage) the Keys stack is the key administrator's
+1. in the prod release stage (Names.release_stage) the Keys stack is the key administrator's
    (make keys): left out, and required to exist;
+2. the project's CDK bootstrap must exist in the Region (make bootstrap): its boundary, its
+   pipeline role, and the CDK roles every stack is deployed through;
 3. the model route in the Region (scripts/model_route.py), context modelRoute: the app
    synthesizes all stacks, so every deploy needs it;
 4. the stacks (or STACK) synthesized into a temporary directory (the repository stays
@@ -58,9 +58,9 @@ def need_bootstrap(session: Any) -> str:
         raise
 
 
-# Resources whose replacement or removal loses or orphans data: the keys (a new HMAC key makes
-# every stored token unverifiable), the vault table, the user pool and its group (who may use the
-# agent), Memory, and the backup vault (its recovery points).
+# Resources whose replacement or removal loses or orphans data: the keys (a new HMAC key leaves
+# every stored value unfindable), the vault table and the register of erasures, the user pool and
+# its group (who may use the agent), Memory, and the backup vault (its recovery points).
 DATA_TYPES = {
     "AWS::Backup::BackupVault",
     "AWS::KMS::Key",
@@ -89,8 +89,9 @@ def replaced_data(changes: list[dict[str, Any]]) -> list[str]:
 
 
 def execute_checked(cfn: Any, stack: str) -> None:
-    """Waits for the prepared change set CHANGE_SET of the stack, refuses it if it touches
-    data resources, otherwise executes it and waits for the stack."""
+    """Waits for the prepared change set CHANGE_SET of the stack, refuses it if it would
+    replace or remove a data resource (replaced_data), otherwise executes it and waits for the
+    stack."""
     try:
         cfn.get_waiter("change_set_create_complete").wait(
             StackName=stack, ChangeSetName=CHANGE_SET, WaiterConfig={"Delay": 5}

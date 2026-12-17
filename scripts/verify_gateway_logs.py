@@ -83,5 +83,5 @@ def plain_values(entries: list[dict[str, Any]]) -> list[str]:
 
 def entries_with_body(entries: list[dict[str, Any]]) -> int:
     """An entry that holds a body is a finding even with tokens only: it would hold a value the
-    day the interceptor misses one."""
+    day the tokenizer misses one."""
     return sum(1 for e in entries if {"requestBody", "responseBody"} & set(e.get("body", {})))

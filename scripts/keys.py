@@ -1,6 +1,7 @@
 """PiiToken-<env>-Keys as the key administrator: make keys deploys it (prod release stage),
-make keys-destroy schedules its keys' deletion (every account: only the key administrator may,
-or on a test account the execution role, and make destroy PURGE=1 leaves the keys alone).
+make keys-destroy schedules its keys' deletion (every account: the key policies admit the key
+administrator, on a test account also the execution role and, for the Memory key, whom IAM
+allows; make destroy PURGE=1 leaves the keys alone).
 
 In the prod release stage (Names.release_stage) the pipeline leaves the Keys stack out
 (scripts/deploy.py pipeline_parts, scripts/destroy.py targets), and on a prod account its roles
@@ -73,9 +74,10 @@ def require_prod(n: Any) -> None:
 
 
 def principals_for(n: Any, part: str, environ: Any) -> dict[str, list[str]]:
-    """The principals of the people's roles for the synthesis of one stack: placeholders for the
-    log readers, which neither the Keys nor the Backup stack uses; the eraser's own for the Keys
-    stack, whose eraser role trusts them (ERASER_PRINCIPALS in [account.<name>])."""
+    """The principals of the people's roles for the synthesis of one stack: placeholders for the log
+    readers and the roles of the checks, which neither the Keys nor the Backup stack uses; the
+    eraser's own for the Keys stack, whose eraser role trusts them (ERASER_PRINCIPALS in
+    [account.<name>])."""
     found = {role: [f"arn:aws:iam::{n.account}:role/unused"] for role in READER_PRINCIPALS}
     if part == "Keys":
         try:
@@ -277,8 +279,8 @@ def main(argv: list[str] | None = None) -> int:
     me, n = environment(session)
     require_key_admin(me["Arn"])
     if command == "destroy":
-        # On every account: the keys' policies let only the key administrator schedule their
-        # deletion (on a test account, also the execution role).
+        # On every account: the keys' policies let the key administrator schedule their deletion
+        # (on a test account, also the execution role and, for the Memory key, whom IAM allows).
         destroy(session, n)
         return 0
     require_prod(n)

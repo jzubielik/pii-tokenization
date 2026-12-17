@@ -1,4 +1,4 @@
-"""The alerts topic, what notifies it and the metrics of the interceptor's outcomes."""
+"""The alerts topic, what notifies it and the metrics of the two functions' outcomes."""
 
 import json
 import logging
@@ -108,7 +108,7 @@ def test_each_outcome_has_a_metric_filter_on_the_log_group_of_its_function(templ
         by_metric[transformation["MetricName"]] = props["FilterPattern"]
     for outcome in OUTCOMES:
         pattern = by_metric[outcome.metric]
-        # Fields of the log entry that carry categories only; nothing that holds a value.
+        # Fields of the log entry that carry categories or a count; nothing that holds a value.
         assert set(re.findall(r"\$\.(\w+)", pattern)) == set(outcome.fields) | set(outcome.above)
         assert set(outcome.fields) <= {"direction", "status", "error", "outcome"}
         assert set(outcome.above) <= {"replacements"}

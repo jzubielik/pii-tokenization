@@ -123,7 +123,7 @@ class LocalGateway:
         }
         out = self.handler({"interceptorInputVersion": "1.0", "mcp": mcp}, None)["mcp"]
         if "transformedGatewayResponse" in out:
-            # Refused before the tool: the interceptor's answer is what the agent receives.
+            # Refused before the tool: the restorer's answer is what the agent receives.
             refused: dict[str, Any] = out["transformedGatewayResponse"]["body"]["result"]
             self.hops.add(TOOLS, "agent", refused)
             return refused

@@ -2,8 +2,8 @@
 acceptance/test_logs.py measures with a question to the model.
 
 verify-regex-engines measured the rules on events written with PutLogEvents; the Runtime sends
-its spans another way, so the rules are checked here on that path. The interceptor replaces
-every national ID it finds, written together or in groups (the tokenizer replaced
+its spans another way, so the rules are checked here on that path. The tokenizer replaces
+every national ID it finds, written together or in groups (it replaced
 "123 456 789 01" on 2026-12-11), so the number cannot come in through the question; the model
 writes it: the question spells the digits as words and asks for them as one number in the
 argument of a tool call, which the Runtime's spans record. One paid model call as adjuster

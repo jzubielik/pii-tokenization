@@ -6,18 +6,17 @@ run by make destroy:
   no STACK      every stack of the environment, in reverse order of deployment
                 (Agent, Gateway, Vault, Users, Masking, Keys)
 
-CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap).
-The data is retained (DeletionPolicy Retain): the vault, HMAC and Memory keys, the vault
-table, the user pool with its group and Memory; a pull request's environment (pr-<n>) deletes
-them with its stacks. PURGE=1 (whole environment only) then deletes the retained table, user
-pool and Memory with the caller's credentials, found by their project and env tags, also when
-an earlier destroy left them behind. The keys are never purged: the key administrator deletes
-them (make keys-destroy), and in the prod release stage the Keys stack is left in place too,
-as KEEP_KEYS=1 leaves it on a test account before a restore.
-After the Agent stack, the Runtime's log groups go too: the Runtime creates them on its own,
-outside CloudFormation, one per Runtime id, so every redeploy would leave one behind.
-Keys are only scheduled for deletion (7 days), and make verify-destroyed accepts a key in
-PendingDeletion.
+CloudFormation deletes with the stack's execution role. The bootstrap stays (make unbootstrap). The
+data is retained (DeletionPolicy Retain): the vault, HMAC and Memory keys, the vault table and the
+register of erasures, the user pool with its group and Memory; a pull request's environment (pr-<n>)
+deletes them with its stacks. PURGE=1 (whole environment only) then deletes the retained tables,
+user pool and Memory with the caller's credentials, found by their project and env tags, also when
+an earlier destroy left them behind. The keys are never purged: the key administrator deletes them
+(make keys-destroy), and in the prod release stage the Keys stack is left in place too, as
+KEEP_KEYS=1 leaves it on a test account before a restore. After the Agent stack, the Runtime's log
+groups go too: the Runtime creates them on its own, outside CloudFormation, one per Runtime id, so
+every redeploy would leave one behind. Keys are only scheduled for deletion (7 days), and make
+verify-destroyed accepts a key in PendingDeletion.
 """
 
 from __future__ import annotations
@@ -177,10 +176,13 @@ def main() -> int:
     if present or groups:
         print("destroy: deletes " + ", ".join(present + groups))
     if purging:
-        print("destroy: PURGE=1 also deletes the retained data: the vault table, the user pool "
-              "and Memory")  # fmt: skip
+        print("destroy: PURGE=1 also deletes the retained data: the vault table, the register "
+              "of erasures, the user pool and Memory")  # fmt: skip
     else:
-        print("destroy: keeps the data (vault table, user pool, Memory); PURGE=1 deletes it")
+        print(
+            "destroy: keeps the data (vault table, register of erasures, user pool, Memory), "
+            "except in a pull request's environment; PURGE=1 deletes it"
+        )
     print(f"destroy: the keys are the key administrator's: make keys-destroy ENV={env}")
     single = len(present) == 1 and not groups and not purging
     confirm = present[0] if single else f"{PREFIX}-{env}"

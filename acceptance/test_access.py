@@ -1,7 +1,7 @@
 """Who can do what in a deployed environment. Each cell of the access matrix
 (scripts/verify_read_access.py) is one real call: a user's request with a saved login, a
 person's role assumed for one read-only call, or the agent's role in the IAM policy simulator.
-The Runtime role's use of the keys is decided by the simulator alone
+The Runtime role's use of the project and Memory keys is decided by the simulator alone
 (scripts/verify_kms_deny.py).
 """
 

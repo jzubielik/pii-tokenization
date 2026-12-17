@@ -141,7 +141,7 @@ class UsersStack(Stack):
         # None in the prod release stage, which has no roles of the checks (Names.checks).
         if tester_principals:
             # The access matrix and verify-policy-order call the tools directly: the role exchanges
-            # a token as the gateway does.
+            # a token as the entry gateway does.
             self.tester_role = iam.Role(
                 self,
                 "TesterRole",

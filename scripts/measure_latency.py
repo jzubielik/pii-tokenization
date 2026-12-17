@@ -8,8 +8,8 @@ has a session of its own.
 
 Per phase the record holds what the client saw (status, time), and from the two functions' log
 groups in the phase's time window: the invocations and their duration (the REPORT line of
-Lambda), cold starts, and the calls to KMS and to the detector with their time (the
-interceptor's own record, lambdas/interceptor.py Calls). For the whole run it holds the
+Lambda), cold starts, and the calls to KMS and to the detector with their time (each
+function's own record, lambdas/interceptor.py Calls). For the whole run it holds the
 throttles, errors and concurrency of both functions (AWS/Lambda) and every metric the two
 gateways published (AWS/Bedrock-AgentCore), read after METRICS_DELAY seconds because the
 gateway's metrics are batched by the minute.
@@ -91,7 +91,7 @@ def reports(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def records(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The interceptor's own records: the JSON object at the end of a log line."""
+    """A function's own records: the JSON object at the end of a log line."""
     found = []
     for event in events:
         at = event["message"].find("{")

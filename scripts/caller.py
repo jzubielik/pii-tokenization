@@ -1,7 +1,8 @@
 """The Authorization header of a caller in the given groups, for events built without the
-gateway (make flow, the smoke test of the interceptor, tests). The token is not signed: the
-gateway's authorizer, which checks signatures, is not on these paths. The interceptor refuses
-a caller outside the group and a caller without a subject, and names the subject in its log."""
+gateways (make flow, the smoke test of the interceptor functions, tests). The token is not signed:
+the gateways' authorizers, which check signatures, are not on these paths. Both functions refuse
+a caller outside the group, the restorer also a caller without a subject; their log records name
+the subject."""
 
 import base64
 import json

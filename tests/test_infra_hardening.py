@@ -1,5 +1,5 @@
 """The settings that make check's scanners (cdk-nag, checkov) ask for, held by the templates of
-both release stages, and the reasons of every scanner skip."""
+both release stages, and the reason of every checkov skip."""
 
 import json
 from pathlib import Path

@@ -207,8 +207,8 @@ def protected(
 
 
 def log_record(message: str) -> dict[str, Any] | None:
-    """The interceptor's JSON record in a Lambda log line: after the level, time and request id
-    of the text format, or in the message field of the JSON format."""
+    """An interceptor function's JSON record in a Lambda log line: after the level, time and request
+    id of the text format, or in the message field of the JSON format."""
     start = message.find("{")
     if start < 0:
         return None

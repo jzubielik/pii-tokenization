@@ -8,9 +8,9 @@ tokenizer computes MACs and writes to the vault, the restorer reads values from 
 Agent target: the question's identifiers become tokens before the agent sees it; tokens in
 the answer become values again.
 
-The gateway runs the request interceptor before Policy, so a caller outside the group that
+Each gateway runs its request interceptor before Policy, so a caller outside the group that
 may ask would have its question tokenized (detector, KMS, a write to the vault) and its tool
-arguments restored before Cedar refuses it. The interceptor therefore reads the groups of the
+arguments restored before Cedar refuses it. Each function therefore reads the groups of the
 caller's token and refuses such a call first. It does not check the token's signature: the
 gateway's authorizer has done that, and the groups are used only to refuse, never to admit.
 Cedar remains the decision to admit.
@@ -75,8 +75,8 @@ class Calls:
 CALLS = Calls()
 
 OUTPUT_VERSION = "1.0"
-# What the agent gets when the interceptor itself cannot pass a call or a result on: a category
-# as JSON, like every other error it sees.
+# What the agent gets when the restorer cannot pass a call on, or the tokenizer a result: a
+# category as JSON, like every other error it sees.
 RESULT_WITHHELD = "result_withheld"
 WITHHELD = json.dumps({"error": RESULT_WITHHELD})
 REJECTED = json.dumps({"error": "tool_failed"})
@@ -549,11 +549,11 @@ def _log(
     tokens: list[str] | None = None,
     records: dict[str, list[str]] | None = None,
 ) -> None:
-    """One record per event that is transformed, refused or failed; a passed method writes
-    none. The record of a tool result names the caller, the records of
-    the result and the tokens issued in it; the record of a restore names the caller and the
-    tokens restored (runbook, Find who received a record). A token is no value; the values stay
-    in the vault."""
+    """One record per event that is transformed, refused or failed; a passed method writes none,
+    except the response to a notification. The record of a tool result names the caller, the records
+    of the result and the tokens issued in it; the record of a restore names the caller and the
+    tokens restored (runbook, Find who received a record). A token is no value; the values stay in
+    the vault."""
     record: dict[str, Any] = {
         "requestId": request_id,
         "direction": direction,

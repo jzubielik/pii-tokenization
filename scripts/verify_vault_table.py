@@ -3,8 +3,8 @@ entries by the attribute the tokenizer writes, and DynamoDB answers a writer who
 another writer bound first in the form DynamoStore reads.
 
 The vault table accepts new entries from the tokenizer's role only, so the writers are tried on a
-table of the test's own with the same key, deleted afterwards. No two writers run at once: the late
-writer is a second write with what the first writer has made out of date.
+table of the test's own with the same partition key, deleted afterwards. No two writers run at once:
+the late writer is a second write with what the first writer has made out of date.
 
 The functions are called by the acceptance tests (acceptance/test_vault_table.py).
 """

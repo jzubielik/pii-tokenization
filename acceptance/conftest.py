@@ -47,7 +47,7 @@ from scripts.verify_read_access import USERS, Outcome, preconditions, role_cells
 
 RECORDS = pytest.StashKey[list[dict]]()
 LOG_WAIT = 180
-# The claim whose description holds an instruction to the agent (lambdas/tools.py).
+# The claim whose description holds an instruction to the agent (lambdas/tools_data.json).
 WITHHELD_QUESTION = QUESTION.replace("CLM-1001", "CLM-2001")
 
 

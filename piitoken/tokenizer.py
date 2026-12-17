@@ -7,7 +7,8 @@ from typing import Any
 from piitoken.identifiers import Identifiers
 from piitoken.vault import TOKEN, Vault, normalize, set_apart, token_kind
 
-# The parts of an MCP tools/call answer (measured on the gateway): anything else stops the answer.
+# The parts of an MCP tools/call answer (measured on the tools gateway): anything else stops the
+# answer.
 ANSWER = {"jsonrpc", "id", "result", "error"}
 RESULT = {"content", "isError", "structuredContent", "resultType"}
 # MCP 2026-07-28 types every result; a final one is the only kind a Lambda target answers with
@@ -15,7 +16,7 @@ RESULT = {"content", "isError", "structuredContent", "resultType"}
 FINAL = "complete"
 BLOCK = {"type", "text"}
 ERROR = {"code", "message"}
-# The gateway's messages for arguments that do not fit a tool's input schema (measured). An
+# The tools gateway's messages for arguments that do not fit a tool's input schema (measured). An
 # error text is never passed on: what these find is checked against the tool's own fields and
 # the JSON type names, and the answer is built from those.
 MISSING = re.compile(r"Missing required field\(s\): (.+)")
@@ -23,7 +24,7 @@ QUOTED = re.compile(r"'([^']*)'")
 WRONG_TYPE = re.compile(r"Field '/([^']*)' has invalid type: (\w+) found, (\w+) expected")
 JSON_TYPES = {"string", "number", "integer", "boolean", "object", "array", "null"}
 PROTOCOL_ERROR = "Tool call failed."
-# The gateway's words for a call the policy engine refused. The AgentCore guide (Use an
+# The tools gateway's words for a call the policy engine refused. The AgentCore guide (Use an
 # AgentCore Gateway with Policy, Policy responses) shows them in a failed result; on an account
 # they came in a JSON-RPC error with code -32002 (measured). Both forms are read. The agent is
 # told that much, in fixed words: a denial is no fault to retry, and the checks of the rules
@@ -41,8 +42,8 @@ def describe_error(text: str, fields: set[str], kinds: set[str]) -> dict[str, An
     fit which of the tool's fields are at fault, so it can correct the call. fields are the
     names in the tool's input schema, kinds the configured kinds of token.
 
-    The text is the gateway's message, or the answer of the request interceptor, which the
-    gateway hands to the response interceptor like any other (measured). Either way nothing is
+    The text is the tools gateway's message, or the answer of the request interceptor, which
+    that gateway hands to the response interceptor like any other (measured). Either way nothing is
     copied: each part is kept only if it is one of the fields, kinds or JSON type names."""
     stated = _parse_json(text)
     if isinstance(stated, dict):
@@ -163,7 +164,7 @@ class Tokenizer:
     def tokenize_tool_result(
         self, answer: Any, fields: set[str]
     ) -> tuple[dict[str, Any], int, dict[str, list[str]]]:
-        """A tools/call answer of the gateway, the number of replacements and the identifiers
+        """A tools/call answer of the tools gateway, the number of replacements and the identifiers
         of the records in it, by field. A result's text must be a JSON object or list
         and is tokenized as the tool's data. The text of a failed call is no data with
         fields and can quote an argument, which the request interceptor restored to its value:
@@ -206,7 +207,7 @@ class Tokenizer:
         if not isinstance(text, str):
             raise ValueError("unexpected text")
         if failed:
-            # A failed call carries no data of the tool: the gateway wraps what the tool
+            # A failed call carries no data of the tool: the tools gateway wraps what the tool
             # returns as a result that is no error.
             kinds = self.identifiers.kinds()
             return {"type": "text", "text": json.dumps(describe_error(text, fields, kinds))}
@@ -241,19 +242,18 @@ class Tokenizer:
     def detokenize_arguments(
         self, arguments: Any, fields: set[str]
     ) -> tuple[dict[str, Any], list[str]]:
-        """The arguments of a tool call with tokens restored to values, and the tokens that
-        were restored: a token the vault does not hold stays as is. fields are the names in
-        the tool's input schema: an argument outside them refuses the call, because the gateway
-        passes on fields its schema does not name. A token is restored only in an argument
-        configured to accept its kind (identifiers.json argumentKinds), and refuses the call
-        anywhere else: restoring every token would hand a value to whichever argument the
-        model put it in. An argument with a token holds that token and nothing else but
-        surrounding whitespace, which is dropped: a model writes a space before a token
-        (measured), and a tool that compares the value exactly would not find it. A token
-        with other text refuses the call, so no value is restored into a longer text. What
-        is restored is what was checked: a text that is one token. A text is not parsed as
-        JSON, which would make tokens of texts the check did not see as tokens (an escaped
-        underscore)."""
+        """The arguments of a tool call with tokens restored to values, and the tokens that were
+        restored: a token the vault does not hold stays as is. fields are the names in the tool's
+        input schema: an argument outside them refuses the call, because the tools gateway passes on
+        fields its schema does not name. A token is restored only in an argument configured to
+        accept its kind (identifiers.json argumentKinds), and refuses the call anywhere else:
+        restoring every token would hand a value to whichever argument the model put it in. An
+        argument with a token holds that token and nothing else but surrounding whitespace, which is
+        dropped: a model writes a space before a token (measured), and a tool that compares the
+        value exactly would not find it. A token with other text refuses the call, so no value is
+        restored into a longer text. What is restored is what was checked: a text that is one token.
+        A text is not parsed as JSON, which would make tokens of texts the check did not see as
+        tokens (an escaped underscore)."""
         if not isinstance(arguments, dict):
             raise ArgumentsRefused({"error": "invalid_arguments", "allowed": sorted(fields)})
         found: list[tuple[str, str]] = []

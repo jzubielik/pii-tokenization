@@ -349,7 +349,7 @@ class VaultStack(Stack):
             ),
         )
         # The construct attaches AWSCodeDeployRoleForLambdaLimited to the role it is given; the
-        # role's own policy above replaces it (no managed policies in this project).
+        # role's own policy above replaces it (no AWS managed policies in this project).
         role.node.default_child.add_property_deletion_override("ManagedPolicyArns")
         acknowledge(role, "AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/"
                     "service-role/AWSCodeDeployRoleForLambdaLimited]",
@@ -429,6 +429,7 @@ class VaultStack(Stack):
         ]})  # fmt: skip
         acknowledge(function, "AwsSolutions-L1",
                     "Python 3.14 is the newest version AgentCore Runtime offers, and the agent's "
-                    "Runtime shares the tokenizer with the functions and the tests (Dockerfile); "
-                    "they move together. Lambda python3.15 is in public preview.")  # fmt: skip
+                    "Runtime shares the Python version with the functions and the tests "
+                    "(Dockerfile); they move together. Lambda python3.15 is in public "
+                    "preview.")  # fmt: skip
         return function

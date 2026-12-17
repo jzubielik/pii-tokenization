@@ -12,7 +12,7 @@
 
 Neither is part of the pipeline: they list the whole account (tagging, roles, pools, AgentCore),
 which would show the pipeline every application's resources. Deletion of Memory, Runtime and
-the table runs in the background, so the checks are repeated for up to WAIT seconds until
+the tables runs in the background, so the checks are repeated for up to WAIT seconds until
 nothing is left. An AWS error in a check is recorded as left (an unchecked place does not count
 as empty), except a key whose state the caller may not read: that is printed as a warning.
 Exit code 0 only when nothing is left.
@@ -138,7 +138,7 @@ def env_checks(session: Any, env: str) -> dict[str, Callable[[], list[str]]]:
 
     def roles() -> list[str]:
         found = paged(session.client("iam"), "list_roles", "Roles", PathPrefix=f"/{PREFIX}/")
-        # Named roles pii-token-<env>-*, and roles CDK names after the stack (Runtime, Memory).
+        # Named roles pii-token-<env>-*, and the role CDK names after the stack (the Runtime's).
         return [r["RoleName"] for r in found if n.owns(r["RoleName"])]
 
     def named(names: list[str]) -> list[str]:
