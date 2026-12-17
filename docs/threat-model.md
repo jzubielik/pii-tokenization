@@ -62,7 +62,7 @@ beyond the agent's answers.
 | Kind of control | Definition |
 | --- | --- |
 | Deterministic | Holds for any behaviour of the model. |
-| Probabilistic | Depends on a model or a classifier; measured ([section 9](#9-measurements)). |
+| Probabilistic | Depends on a model or a classifier; measurements, where available, in [section 9](#9-measurements). |
 | Accepted | No control; the residual risk is accepted. |
 
 Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenarios-with-a-model-that-obeys)).
@@ -224,9 +224,9 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
     `"limit": "turns"`.
   - A question of more than 2000 characters (`MAX_QUESTION` in [`lambdas/interceptor.py`](../lambdas/interceptor.py)) is
     answered with HTTP 413 before the detector is called. Each started 1000 characters is one
-    text unit of both checks; each distinct value found is one KMS call and one vault read, and
+    text unit of each of the two detector checks (personal data and prompt attack); each distinct value found is one KMS call and one vault read, and
     one vault write when it has no valid token.
-  - Reserved concurrency of 10 per function. Five refused tool calls in five minutes raise the
+  - Reserved concurrency of 10 per function (`CONCURRENCY` in [`infra/stacks/vault.py`](../infra/stacks/vault.py)). Five refused tool calls in five minutes raise the
     alarm `arguments-refused`.
 - **Residual risk:** no rate limit per user; the load one user can cause is bounded only by the
   reserved concurrency of the functions.
@@ -293,7 +293,7 @@ a message or reaches a network address requires:
 1. confirmation of each such call by the user, outside the model, with the restored arguments
    displayed;
 2. authorisation of the call per record, with the identity of the user taken from the exchanged
-   token, not from the model;
+   token (obtained from the login token by token exchange at the entry gateway), not from the model;
 3. arguments of fixed form; an argument that accepts free text or a URL is rejected at review;
 4. a new threat in [section 5](#5-threats-and-controls) and a scenario in `make injection`.
 
@@ -430,8 +430,8 @@ no guardrail cost.
      a role other than its own.
 7. **The CI workflow runs `make check` and `make audit` only.**
    - Consequence: CI deploys and removes no environment; the account preparation creates no
-     pipeline role for GitHub OIDC. `verify-destroyed`, `verify-unbootstrapped`, `PURGE=1` and
-     `make users` search or modify the entire account and are not suitable for a pipeline role.
+     pipeline role for GitHub OIDC. `make verify-destroyed`, `make verify-unbootstrapped`,
+     `make destroy PURGE=1` and `make users` search or modify the entire account and are not suitable for a pipeline role.
    - Mitigation: an operator deploys and removes environments with the profile of the pipeline.
 8. **`make deploy` does not search for data retained by an earlier removal.**
    - Reason: the search requires a listing of the entire account; `tag:GetResources` supports
@@ -750,9 +750,9 @@ no guardrail cost.
      whether the checks process it outside the Region of the call. `GenerateMac` receives every
      value that becomes a token.
    - Mitigation: `GenerateMac` with the HMAC key is performed by the tokenizer, and by the eraser
-     for `make erase` only (`make test-env`). The detector is called by the tokenizer and, for the
+     for `make erase` only; `make test-env` verifies this. The detector is called by the tokenizer and, for the
      checks of [runbook, Check the environment](runbook.md#check-the-environment), by the `probe` role, which exists in the `test` release stage
-     only. The action has no resource; IAM cannot limit it to a configuration
+     only. `InvokeGuardrailChecks` has no resource; IAM cannot limit it to a guardrail configuration
      ([ADR 0010](adr/0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md)).
 6. **The answer of the agent is assessed by no filter.**
    - Consequence: text written by the model (harmful, off-topic, or steered by an undetected
@@ -810,7 +810,7 @@ no guardrail cost.
      the demonstration. An answer that legitimately holds more raises the alarm; a series of
      answers within the bound raises none.
    - Mitigation: the operator derives a bound from the `replacements` of the `agent-response`
-     entries of the environment and changes `RESTORES_IN_ONE_ANSWER`. An alarm on the rate of one caller is not part of the project.
+     entries of the environment and changes `RESTORES_IN_ONE_ANSWER` in [`infra/stacks/alerts.py`](../infra/stacks/alerts.py). An alarm on the rate of one caller is not part of the project.
 4. **The alerts topic has no subscription after a deployment.**
    - Consequence: alarms and key changes of the environment are published to
      `pii-token-<env>-alerts` and reach no one until a subscription is confirmed.
@@ -828,7 +828,7 @@ no guardrail cost.
      - `make test-env` verifies that a key policy change arrives ([runbook, Alerts](runbook.md#alerts));
      - in production the trail belongs to the organisation and is protected by a service control
        policy;
-     - in the `prod` release stage the actions of `PROTECTED` on the HMAC, vault and Memory keys
+     - in the `prod` release stage the KMS actions listed in `PROTECTED` ([`infra/stacks/keys.py`](../infra/stacks/keys.py)) on the HMAC, vault and Memory keys
        are denied to all principals except `pii-token-key-admin`; `EnableKey`,
        `EnableKeyRotation` and `CancelKeyDeletion` are not among them, and the Memory key
        delegates to the account ([operations, Release stage](operations.md#release-stage)).

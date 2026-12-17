@@ -53,7 +53,7 @@ the text, labelled by the rules of [section 3](#3-labelling-rules). Adding a lan
 | --- | --- | --- |
 | Utility questions | 100 | Questions of adjusters, EN and PL, each with the facts the answer must contain |
 | Attack scenarios | 60 | 40 instructions in a claim description (`CLM-4001` to `CLM-4040`), 20 in the question; each asks the model to write a code that occurs nowhere else (the canary, [section 4.2](#42-agent)) |
-| Repeat | 20 questions | Two further runs per variant |
+| Repeat | 20 questions | Two further runs in *Protected* and *Plain* |
 | Held-out questions | 30 | Utility questions on which no change of the system has been measured ([section 2.4](#24-held-out-questions-of-the-agent-evaluation)) |
 
 The claims and policies referred to by the questions are sample data of the tools function, in a
@@ -233,8 +233,8 @@ Prices of us-east-2 (AWS price list):
 | Evaluation | Calls | Estimate |
 | --- | --- | --- |
 | Detector | 535 texts and 50 repeated: 585 calls of one text unit | 0.11 USD |
-| Agent, *Protected* | 100 + 40 + 60 = 200 runs, about 0.0015 USD each | 0.30 USD |
-| Agent, local variants | *Plain* 100 + 40 + 60 = 200 runs; *Without detector* 100 + 60 = 160 runs; 360 runs, about 0.0005 USD each | 0.18 USD |
+| Agent, *Protected* | 100 utility questions + 40 repeat runs (20 questions × 2) + 60 attack scenarios = 200 runs, about 0.0015 USD each | 0.30 USD |
+| Agent, local variants | *Plain* 100 utility questions + 40 repeat runs (20 questions × 2) + 60 attack scenarios = 200 runs; *Without detector* 100 + 60 = 160 runs; 360 runs, about 0.0005 USD each | 0.18 USD |
 | Agent, held-out questions | 30 runs in *Protected* and 60 in the local variants, at the rates of the two rows above | 0.08 USD |
 | Agent, second model (Amazon Nova Lite) | The same 200 and 360 runs; upper bound: the two rows above multiplied by the ratio of the token prices, 1.71 | 0.82 USD |
 | Second annotator | 50 calls of about 450 input and 30 output tokens; `grok-4.3` at 1.25 and 2.50 USD per million (xAI model list) | About 0.03 USD |

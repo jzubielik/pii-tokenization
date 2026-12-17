@@ -68,8 +68,8 @@ Coverage of the layer:
   words passes the tokenizer, and the model can write the number in its answer. The removed
   guardrail replaced such a run of digits with `{PHONE}`. The same number in a tool argument was
   not covered by it (Context, coverage of the layer).
-- The model calls incur no guardrail cost: 0.10 USD per 1,000 text units, on every message of the
-  conversation at each call (Amazon Bedrock pricing).
+- The model calls no longer incur the guardrail cost of 0.10 USD per 1,000 text units, which
+  applied to every message of the conversation at each call (Amazon Bedrock pricing).
 
 ## Alternatives considered
 

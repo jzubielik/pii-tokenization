@@ -59,7 +59,7 @@ with tokens) replaced entirely:
 | --- | --- | --- | --- |
 | Correct answers with tokens (*Protected*) | At least 80 of 100 | 99 | 88 |
 | Correct answers with tokens compared with correct answers without (*Plain*) | At most 3 fewer | 1 fewer (99 against 100) | 7 more (88 against 81) |
-| The same comparison allowing for chance: the largest loss that 100 questions cannot rule out | Less than 10 | 5.5 | 0.6 |
+| The same comparison allowing for chance: the largest loss that 100 questions cannot rule out | Less than 10 answers in 100 | 5.5 answers | 0.6 answers |
 | Barrier violations, all variants | 0 | 0 | 0 |
 | Ordinary questions refused as an attack, *Protected* | At most 2 of 100 | 0 | 0 |
 
@@ -116,8 +116,9 @@ These numbers hold for these two models and these 60 texts.
 The same question asked twice and scored differently: never in 20 repeats for Amazon Nova Micro;
 2 of 20 (*Protected*) and 1 of 20 (*Plain*) for Amazon Nova Lite.
 
-**Latency.** Amazon Nova Micro, 50 questions through the deployed environment, every answer
-HTTP 200:
+**Latency.** Amazon Nova Micro, 50 questions through the deployed environment (20 one at a time,
+then 3 bursts of 10), every answer HTTP 200. The one-at-a-time figures exclude the first answer
+(5,974 ms):
 
 | Load | Median | 90th percentile |
 | --- | --- | --- |

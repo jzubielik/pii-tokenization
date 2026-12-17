@@ -39,7 +39,7 @@
   repeated value: the consistent read of the second lookup finds the entry written by the first.
   With the memo, a value also keeps one token when its entry enters the reissue window between two
   occurrences. The
-  replacement count in the logs is unchanged.
+  `replacements` count in the log entry of a call is the same with and without the memo.
 - **One round trip per distinct value.** Distinct values are looked up sequentially; a result with
   many distinct persons incurs the latency of each.
 

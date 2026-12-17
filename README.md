@@ -43,7 +43,7 @@ Masking satisfies R1 only. Tokenization satisfies R1–R3. A token has the follo
 | Format | `<KIND>_xxxxxxxx-xxxxxxxx-xxxxxxxx`: the kind and 96 random bits; not derived from the value. |
 | Consistency | One value of one kind has one token within an environment. Letter case and white space are ignored; separators are ignored in phone numbers and in 11-digit runs that fail the check digit ([ADR 0001](docs/adr/0001-random-tokens-with-a-mac-index.md)). |
 | Reversibility | Only the restorer reads the value of a token from the vault. |
-| Lifetime | The token expires with its vault entry. A new token is issued for the value while the old one still outlasts every Memory event that holds it ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). |
+| Lifetime | The token expires with its vault entry. Before the vault entry of a token expires, the value receives a new token, early enough that the old entry outlasts every Memory event that holds the old token ([ADR 0004](docs/adr/0004-vault-retention-and-erasure.md)). |
 
 ## Architecture
 
@@ -206,7 +206,7 @@ flowchart TD
 | --- | --- |
 | Token | Replacement of one personal value; properties in [Requirements](#requirements). Restored in a tool argument that accepts its kind and in the answer to the user. |
 | `INVALID_NATIONAL_ID_…` | Token of a run of 11 digits that fails the check digit. Its value is the run as written. No tool argument accepts it; the restorer restores it in the answer ([ADR 0017](docs/adr/0017-every-value-hidden-from-the-model-is-a-token.md)). |
-| Withheld result | A tool result that is not passed to the agent. Conditions: a field on none of the three lists; a text or a number under no field; text that is not a JSON object or list; a record identifier that does not have the form configured in `recordIdFields`; a result that is not final (`resultType`). Field names below a field with a kind or below a free-text field are not checked. |
+| Withheld result | A tool result that is not passed to the agent. Conditions: a field on none of the three lists of `identifiers.json` (`fields`, `freeTextFields`, `plainFields`); a text or a number under no field; text that is not a JSON object or list; a record identifier that does not have the form configured in `recordIdFields`; a result that is not final (`resultType`). Field names below a field with a kind or below a free-text field are not checked. |
 
 Rules applied by the interceptor:
 
@@ -244,7 +244,7 @@ flowchart LR
 | | Layer 1: interceptor | Layer 2: data protection policy |
 | --- | --- | --- |
 | Point of enforcement | Data path, before the agent and the model | Log group, on read; applies to entries ingested after the policy was set |
-| Detection | Identifier pattern with a check digit, field lists, detector | Four custom rules for a run of 11 digits; four managed identifiers (name, address, e-mail address, phone number) |
+| Detection | Identifier patterns (national ID with a check digit, landline number), field lists, detector | Four custom rules for a run of 11 digits; four managed identifiers (name, address, e-mail address, phone number) |
 | Effect | Value replaced by a token | Value shown as asterisks to a reader without `logs:Unmask`; the stored entry is unchanged |
 | Scope | Every question and every tool result | A value present in a log in plain form |
 
@@ -269,7 +269,7 @@ The system prompt declares tool results to be data and prohibits tokens in links
 rate at which the model follows such instructions and is not a control.
 
 Tests: [`tests/test_injection.py`](tests/test_injection.py) (part of `make check`) runs six scenarios with a scripted model
-that follows an instruction planted in a claim description, one test per scenario, and asserts
+that follows an instruction planted in the user's question or in a claim description, one test per scenario, and asserts
 the outcome stated in the threat model. `make injection` prints the same scenarios with the
 control that stops each, and exits with code 1 when a scenario does not end as the threat model states. Residual risks:
 [Risks and limitations](#risks-and-limitations).
@@ -496,8 +496,8 @@ address: [threat model, section 7](docs/threat-model.md#7-conditions-for-a-tool-
 1. Remove every environment of the account.
 2. Set `BOOTSTRAP_RELEASE_STAGE = "prod"` and run `make bootstrap ACCOUNT=<name>`. Each of the
    four account roles needs its own identity first.
-3. Deploy and remove an environment as in production. `make run` and the checks are refused; run
-   them in the `test` release stage on the same commit.
+3. Deploy and remove an environment as in production. `make run`, the acceptance tests (`make test-env`,
+   `make test-erasure`, `make test-account`) and the `verify-*` checks are refused; run them in the `test` release stage on the same commit.
 4. Set `BOOTSTRAP_RELEASE_STAGE = "test"` and run `make bootstrap ACCOUNT=<name>`.
 
 ## Verification
@@ -581,7 +581,7 @@ not state; the ADRs cite their records in [`docs/evidence/`](docs/evidence).
 
 ### Results
 
-Results on an account (us-east-2; 2026-12-16, Amazon Nova Lite 2026-12-14; [evaluation](docs/evaluation.md); records in
+Results on an account (us-east-2; [evaluation](docs/evaluation.md); records in
 [`docs/evidence/`](docs/evidence)).
 
 | Measure | Result |

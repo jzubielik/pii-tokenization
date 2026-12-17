@@ -32,7 +32,7 @@ line overrides it.
 | Profile | Commands |
 | --- | --- |
 | `PIPELINE_PROFILE` | `deploy`, `destroy`, `import`, `smoke-interceptor` |
-| `KEY_ADMIN_PROFILE` | `keys`, `keys-destroy`; one test of `test-env` |
+| `KEY_ADMIN_PROFILE` | `keys`, `keys-destroy`; within `test-env`, `test_key_policy_change_reaches_a_subscriber`, which writes a key policy back |
 | `BACKUP_ADMIN_PROFILE` | `backup`, `backup-now`, `backups`, `backup-destroy` |
 | `RESTORE_PROFILE` | `restore` |
 | `ADMIN_PROFILE` | The account commands (`preflight`, `bootstrap`, `account-observability`, `unbootstrap`, `verify-unbootstrapped`, `test-account`) and every other environment command: `status`, `logs`, `audit-record`, `key-use`, `import-plan`, `users`, `login`, `refresh-login`, `run`, `run-direct`, `mcp`, `test-env`, the `verify-*`, `eval-*`, `measure-*` and `probe-*` commands, `whoami` |

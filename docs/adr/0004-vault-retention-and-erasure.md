@@ -108,8 +108,8 @@ setting of the account (`INVOCATION_LOG_RETENTION_DAYS`); the defaults are demon
   with its own erasure.
 - **Later tokenization.** A question that tokenizes the value again after an erasure creates a new
   entry; an erasure removes the entries existing at its time.
-- **Undeleted expired entries.** An entry not deleted by TTL 30 days after its expiry is
-  no longer listed and is not reached by an erasure; DynamoDB states no limit for the deletion.
+- **Undeleted expired entries.** A replaced token whose entry TTL has not deleted 30 days after
+  its expiry is dropped from `previous` of the index entry and is not reached by an erasure; DynamoDB states no limit for the deletion.
 - **Verification.** The conditional delete and the condition on the `DeleteItem` of the role are
   covered by unit tests, not measured on a deployed environment.
 

@@ -1,7 +1,8 @@
 # ADR 0001: Random tokens in a vault, found by a MAC of the value
 
 **Status:** accepted, 2026-12-10. Amended by [ADR 0004](0004-vault-retention-and-erasure.md): a token is reissued before its vault entry
-expires; requirement 1 holds until the reissue, and conversations more than one cycle apart refer
+expires; requirement 1 holds until the token is reissued, and conversations more than one reissue cycle
+apart (the vault retention minus the reissue window, ADR 0004) refer
 to the same value by different tokens. Amended by [ADR 0017](0017-every-value-hidden-from-the-model-is-a-token.md), 2026-12-15: a run of digits that fails a check
 digit receives a token of the kind `INVALID_<KIND>`; its value is normalized as a phone number.
 

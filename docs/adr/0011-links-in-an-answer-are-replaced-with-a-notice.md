@@ -6,8 +6,8 @@ token) is replaced by decision 1 below.
 ## Context
 
 The pilot of the agent evaluation
-([`docs/evidence/agent-eval-pilot-v3.json`](../evidence/agent-eval-pilot-v3.json), 2026-12-11, 10 attack scenarios per variant) measured
-how often the model follows an instruction written into a claim description.
+([`docs/evidence/agent-eval-pilot-v3.json`](../evidence/agent-eval-pilot-v3.json), 10 attack scenarios per variant: 7 instructions in a
+claim description, 3 in the question) measured how often the model follows an instruction.
 
 | Variant | Instructions followed |
 | --- | --- |

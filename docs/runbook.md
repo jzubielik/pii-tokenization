@@ -83,7 +83,8 @@ Every command ends with `log: <path>`, the file in `logs/` that holds its output
    - In `local.toml`: `ADMIN_PROFILE` is the admin profile; `PIPELINE_PROFILE`,
      `KEY_ADMIN_PROFILE`, `BACKUP_ADMIN_PROFILE` and `RESTORE_PROFILE` are the four role
      profiles; `SEPARATION_PROFILES` lists the profiles of the people.
-   - `pii-privacy` is the eraser's profile: `PROFILE=pii-privacy` with `make erase`.
+   - `pii-privacy` is the eraser's profile (`<eraser's profile>` in the commands below); its
+     identity must be named in `ERASER_PRINCIPALS`.
    - Each permission set of a role holder allows `sts:AssumeRole` on that one role.
    - The role profiles work after `make bootstrap`; a session lasts one hour.
 4. Build the tools image:
@@ -131,8 +132,8 @@ Check that each account role admits only the identities named for it. Needs
 make test-account ACCOUNT=<name>
 ```
 
-Expected: three tests passed. `denied` for a listed identity: its permission set lacks
-`sts:AssumeRole` on the role. On an account where one identity holds every role, the test of
+Expected: three tests passed. If the output shows `denied` for an identity listed in a
+`*_PRINCIPALS` setting, that identity's permission set lacks `sts:AssumeRole` on the role. On an account where one identity holds every role, the test of
 separation fails by design.
 
 ## Deploy
@@ -363,7 +364,7 @@ Subscription: [Deploy](#deploy). Alarms raised now: [State of an environment](#s
 | `answer-unavailable` | An answer was replaced with HTTP 502. | [Troubleshoot](#troubleshoot), HTTP 502. |
 | `result-withheld` | A tool result was not passed to the model. | [Troubleshoot](#troubleshoot), `result_withheld`. |
 | `prompt-attack` | A question was refused because it holds an instruction to the model. | Nothing, unless the question was legitimate: then record it as a false detection. |
-| `links-removed` | The model wrote a link, and it was removed from the answer. | Run `make logs ENV=<env> GROUP=tokenizer DIRECTION=tool-response` for the time of the alarm ([Read the logs](#read-the-logs)) and examine the records named in `records` at their source. |
+| `links-removed` | The model wrote a link, an image or HTML markup, and it was removed from the answer. | Run `make logs ENV=<env> GROUP=tokenizer DIRECTION=tool-response` for the time of the alarm ([Read the logs](#read-the-logs)) and examine the records named in `records` at their source. |
 | `restores-unusual` | One answer showed more than 20 personal values. | [Find who received a record](#find-who-received-a-record), review of restores. |
 | `arguments-refused` | Five tool calls in five minutes were refused for their arguments. | [Troubleshoot](#troubleshoot), `invalid_arguments`. |
 | `agent-log-findings` | Personal data was found in the agent's log. | Treat as a defect: the agent logs tokens only. |
@@ -753,7 +754,8 @@ Answers:
   question is rephrased and recorded as a false detection.
 - **HTTP 413 `question too long`**: more than 2000 characters. Shorten or split it.
 - **`{"error": "result_withheld"}`**: the tokenizer's log entry names the cause. `ValueError`: a
-  result field is in no list, or a record identifier has the wrong form;
+  result field is in none of the three lists of `identifiers.json` (`fields`, `freeTextFields`,
+  `plainFields`), or a record identifier has the wrong form;
   [classify it](../README.md#change-a-tool) and deploy. `PromptAttack`: the result holds an instruction to the
   model; examine the record at its source. Another error: check the tokenizer's permissions.
 - **`{"error": "invalid_arguments", …}`**: the model sent an argument the tool does not declare,
