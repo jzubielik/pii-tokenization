@@ -88,8 +88,8 @@ Constraints:
 - **The tokenizer can test a guessed value.** With `GenerateMac` and a read of the index, it
   determines whether a value is in the vault and under which token, without reading the value.
 - **Narrower authorizers.** The entry gateway refuses the exchanged token; the tools gateway
-  refuses the login token (`make test-env`, the access matrix). With one gateway, both clients and
-  both audiences were accepted, and only the Cedar rules separated the two sides.
+  refuses the login token (`make test-env`, the access matrix). A single gateway would accept both
+  clients and both audiences; only the Cedar rules would separate the two sides.
 - **Additional resources.** Two gateways, two gateway roles, two application log groups and
   deliveries, one additional function with its alias, deployment group and error alarm. The number
   of calls is unchanged: every tool call of the agent passes through a gateway in either design.

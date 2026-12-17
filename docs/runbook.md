@@ -588,7 +588,7 @@ audit-record:   <time> passed to a tool: 1 of them
 - `shown in an answer`: the answer showed that many of the record's values to the user.
 - `passed to a tool`: the values were restored in an argument of a tool call.
 - No line under a tool result: the user was shown none of the values.
-- `audit-record: no tool result held CLM-1001 within the log retention`: nobody received it.
+- `audit-record: no tool result held CLM-1001 within the log retention`: no user received CLM-1001 within the log retention.
 - `<caller>` is the `sub` attribute of the user in the user pool; the user name is `unknown`
   when your profile may not read the pool.
 
@@ -634,8 +634,8 @@ A change of `ERASER_PRINCIPALS` alone: `make keys ENV=<env>`. In the `test` rele
 
 ## Unauthorised use of the HMAC key
 
-With the HMAC key alone a caller learns nothing. With the key and read access to the vault, a
-caller can test whether the vault holds a value they guess.
+The HMAC key alone discloses no stored value. The key combined with read access to the vault
+allows a caller to test whether the vault holds a candidate value.
 
 1. Find the callers and count their calls (account administrator; CloudTrail keeps 90 days):
 
@@ -680,7 +680,7 @@ aws backup put-backup-vault-lock-configuration --backup-vault-name pii-token-<en
 - This is governance mode: it can be removed again.
 - `--changeable-for-days <n>` (at least 3) makes it compliance mode. After those days nobody,
   AWS included, can remove the lock or delete a recovery point early, and `make backup-destroy`
-  cannot finish until the last recovery point expires. **Never use it on a test account.**
+  cannot finish until the last recovery point expires. **Do not use compliance mode on a test account.**
 - Retention limits other than 35 make every backup job fail.
 
 ## Troubleshoot
@@ -757,8 +757,8 @@ Answers:
   [classify it](../README.md#change-a-tool) and deploy. `PromptAttack`: the result holds an instruction to the
   model; examine the record at its source. Another error: check the tokenizer's permissions.
 - **`{"error": "invalid_arguments", …}`**: the model sent an argument the tool does not declare,
-  a token where its kind is not accepted, or a token with other text. The model corrects itself;
-  for a new argument see [README, Change a tool](../README.md#change-a-tool), step 3.
+  a token where its kind is not accepted, or a token with other text. The error is returned to the
+  model as the tool result; for a new argument see [README, Change a tool](../README.md#change-a-tool), step 3.
 - **JSON-RPC error -32601 "Method not found"**: an MCP method the interceptor does not pass.
   Add it to `PASSED_METHODS` in `lambdas/interceptor.py` only if it carries no tool argument
   and no tool result.

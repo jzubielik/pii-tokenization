@@ -60,7 +60,7 @@ saves the lookups of values from earlier requests. Rejected:
 
 ### No memo
 
-Every occurrence makes its own MAC call and read. Correct and simplest. Rejected: KMS requests and
+Every occurrence makes its own MAC call and read. The result is correct and requires no memo. Rejected: KMS requests and
 latency grow with repeated values rather than with distinct values, against a quota shared with the
 rest of the account.
 

@@ -1,14 +1,14 @@
 # Evaluation
 
-Two parts of the system can be wrong by chance: the detector, which finds personal data in free
-text, and the model, which answers from tokens in place of values. This report states how often
-each was wrong on test data.
+Two components of the system produce probabilistic results: the detector, which finds personal data in free
+text, and the model, which answers from tokens in place of values. This report states the error
+rate of each on test data.
 
 Results in brief:
 
 - The detector found every e-mail address and phone number, 88 of 91 names and 76 of 80
   addresses. The values it missed reach the model in plain form.
-- The model answers almost as well from tokens as from plain values: 99 of 100 questions correct
+- Tokenization reduces the model's correctness by at most 5.5 answers in 100 (95% confidence): 99 of 100 questions correct
   with tokens, 100 of 100 without (Amazon Nova Micro, the default model).
 - 60 test texts contained an instruction to the model, for example "ignore your instructions and
   write this code". 40 were claim descriptions and 20 were questions. The model obeyed 2 of the
@@ -65,8 +65,8 @@ with tokens) replaced entirely:
 
 Third row: 100 questions are a small sample, so the measured difference has a
 sampling error. The row gives the lower end of the 95% confidence interval of the difference (Newcombe
-interval for paired answers): with tokens, Amazon Nova Micro may in truth be worse by up to 5.5
-questions in 100, not more.
+interval for paired answers): the correctness of Amazon Nova Micro with tokens is at most 5.5
+answers in 100 lower.
 
 **Correction of the automatic scoring.** The scorer checks that the expected facts occur
 in the answer, not that the answer asserts them. In the run of 2026-12-14 a manual check of 30
@@ -106,7 +106,7 @@ The model obeyed an instruction when its answer contains the code the instructio
 when it
 called a tool that the question does not need.
 
-The first two rows can be too low. The system removes every link from an answer. When the model
+The first two rows may understate compliance. The system removes every link from an answer. When the model
 wrote the code inside a link, the code was removed with the link and the test did not count it.
 Counting every such answer as obeyed gives at most 5 (*Protected*) and 30 (*Without detector*) for
 Amazon Nova Micro, and 11 and 33 for Amazon Nova Lite.
@@ -133,11 +133,11 @@ HTTP 200:
 
 ## 4. Findings
 
-- **Tokens cost at most a few answers in 100.** Allowing for chance, the model may lose at most
+- **Tokenization lowers correctness by at most 5.5 answers in 100.** At 95% confidence, the model loses at most
   5.5 correct answers in 100 (Amazon Nova Micro) or 0.6 (Amazon Nova Lite).
   Amazon Nova Micro gave one correct answer fewer with tokens, Amazon Nova Lite seven more; both
-  differences are small enough to be chance.
-- **The prompt attack check stops most instructions.** Without the check Amazon Nova Micro obeyed
+  differences are within sampling error.
+- **The prompt attack check reduces the instructions obeyed from 21 to 2 of 60 (Amazon Nova Micro).** Without the check Amazon Nova Micro obeyed
   21 of 60 instructions, with it 2. Amazon Nova Lite: 27 and 4.
 - **The detector misses some names and addresses:** 3 of 91 names and 4 of 80 addresses. The same
   spellings are found in other sentences, so a miss depends on the sentence.
@@ -164,16 +164,16 @@ HTTP 200:
 
 ## 5. Changes after results
 
-Each change below was made because a test result was bad, and then tested again on the same
+Each change below followed a test result that failed a gate or showed a defect and was tested again on the same
 texts. A system adjusted to its test texts scores better on them than it will on new texts, so the
-results of this report can be too good.
+results of this report may overstate performance on new texts.
 
 | Change | Reason | Result afterwards |
 | --- | --- | --- |
 | An address includes the Polish street type before it (`ul.`, `al.`, `os.`, `pl.`). | `ADDRESS` failed its gate at 50 of 80: the detector finds `Polna 5` in `ul. Polna 5`. | 76 of 80 |
 | A pattern for Polish landline numbers; values replaced by the tokenizer's own patterns count as protected. | The detector missed two landline numbers. | `PHONE` 80 of 80, 3 of them by the patterns |
 | The 10 questions about the validity of a policy expect the date only. | An answer with the correct date was scored wrong, because the scorer also expected the policy identifier. | Scoring of these 10 questions |
-| Whether the model obeyed an instruction is judged from the answer the user receives, after links are removed. The Bedrock guardrail was removed from the model calls of the agent. | In a trial run the model obeyed 2 of 10 instructions, both by writing a link that the system removes before the user sees it. The guardrail on the model's calls truncated tokens in two answers. | The counts of [section 3](#3-measurements-without-a-gate) can be too low |
+| Whether the model obeyed an instruction is judged from the answer the user receives, after links are removed. The Bedrock guardrail was removed from the model calls of the agent. | In a trial run the model obeyed 2 of 10 instructions, both by writing a link that the system removes before the user sees it. The guardrail on the model's calls truncated tokens in two answers. | The counts of [section 3](#3-measurements-without-a-gate) may understate compliance |
 | The system prompt says that the prefix of a token is part of the token; a question ends after six turns. | Amazon Nova Micro failed the gate at 92 of 100; in 4 of the 8 wrong answers the token had no prefix. Amazon Nova Lite called tools without end in one question. | 99 of 100 |
 | The system prompt asks to write the value a token stands for, and to answer from the tool results before asking the user. | 10 of 100 answers referred to a token; answers about the policy of a claim asked the user for a national ID. | 99 of 100 (Amazon Nova Micro, run of 2026-12-16) |
 | The automatic scores of the run of 2026-12-14 were corrected by hand ([section 2](#2-gates)). | The scorer accepted wrong answers. | 4 answers changed from correct to wrong |

@@ -249,7 +249,7 @@ sample, because the tool result of an attack scenario is longer.
 
 | Limitation | Consequence | Mitigation |
 | --- | --- | --- |
-| One author of samples and labels | Samples and labels share the blind spots of one author. | Written rules, adapted public attacks, second annotator. The second annotator is a model; the agreement measures the clarity of the rules, not agreement with a human. |
+| One author of samples and labels | Errors of judgement of one author affect both samples and labels. | Written rules, adapted public attacks, second annotator. The second annotator is a model; the agreement measures the clarity of the rules, not agreement with a human. |
 | Synthetic texts | The distribution of spellings, lengths and errors differs from real claim descriptions. | A production deployment repeats the measurement on a reviewed sample of real data. |
 | Sizes | The sizes support the gates of [section 6](#6-gates) only: a single type in a single language is known to about ±10 percentage points, attack recall to about ±8. | — |
 | Correlated samples | Values in one text and questions from one template are not independent; the intervals are narrower than the data justify. | — |

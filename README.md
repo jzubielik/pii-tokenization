@@ -320,7 +320,7 @@ flowchart TB
     keyadmin -. "no cryptographic operation,<br/>no access to the table" .- keys
     pipeline -. "no IAM, no key administration;<br/>on prod no deletion" .- env
     backupadmin -. "cannot restore or copy" .- backup
-    restore -. "cannot delete recovery points,<br/>reads no item" .- table
+    restore -. "cannot delete recovery points,<br/>no permission to read items" .- table
 ```
 
 The diagram shows an account in the `prod` release stage. On a `test` account the pipeline also
@@ -334,7 +334,7 @@ Restore paths of the vault table:
 | AWS Backup | Daily recovery point | 24 hours of tokens | AWS Backup restore service role | [Runbook, Restore from a backup](docs/runbook.md#restore-from-a-backup) |
 | Point-in-time recovery | Any second up to the latest restorable time, typically five minutes before the present | About five minutes of tokens | AWS-owned runbook `AWS-RestoreDynamoDbTable`, with a role assumed only by Systems Manager Automation | [Runbook, Restore to a point in time](docs/runbook.md#restore-to-a-point-in-time), [ADR 0016](docs/adr/0016-point-in-time-restore-through-an-aws-runbook.md) |
 
-The restore operator reads no item on either path.
+The restore operator has no permission to read vault items on either path.
 
 Each role assumed by a person trusts its own list of principals, set per account in `local.toml`.
 This includes the three roles that read the logs of an environment (`developer`, `gw-operator`,
@@ -507,7 +507,7 @@ behaviour listed below. Each target takes `ENV=<env>`, or `ACCOUNT=<name>` for t
 account roles, and writes the record of its run to [`docs/evidence/`](docs/evidence). Test list:
 [runbook, Check the environment](docs/runbook.md#check-the-environment). Record of the last run on an account:
 [`docs/evidence/environment-tests.json`](docs/evidence/environment-tests.json). [`tests/test_acceptance_run.py`](tests/test_acceptance_run.py), part of `make test`, runs
-the acceptance tests against a stand-in for AWS; it verifies the tests, not an environment.
+the acceptance tests against a stand-in for AWS; it verifies the acceptance tests themselves and does not test a deployed environment.
 
 ### `make test-env`
 
@@ -545,7 +545,7 @@ Alarms:
 Vault:
 
 - Entries expire by the attribute the tokenizer writes.
-- The later of two concurrent writers of one value is told and leaves no token.
+- Of two concurrent writes of one value, the later transaction is cancelled and writes no token.
 
 Cost: up to five questions answered by the model; `PAID=0` excludes the tests that ask them.
 

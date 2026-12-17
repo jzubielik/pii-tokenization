@@ -21,7 +21,7 @@ Markers were used for:
 3. a run of digit groups that matches a pattern at more than one position (overlapping readings).
 
 [ADR 0010](0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md) based decision 6 on the tool arguments: the agent has no task that passes a value from
-free text back to a tool. It did not consider the answer to the user. A marker removes the value
+free text back to a tool. Decision 6 does not cover the answer to the user. A marker removes the value
 from the answer as well:
 
 - a value the adjuster is entitled to, such as a contact phone number in a claim description,

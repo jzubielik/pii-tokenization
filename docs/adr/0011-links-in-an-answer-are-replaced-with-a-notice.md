@@ -78,7 +78,8 @@ Published guidance states that detection and prompts do not close this path:
   notice.
 - The user sees that the answer was changed. The operator receives an alarm that gives the time
   of the session; the logs hold no bodies.
-- The compliance of the model is not reduced: the control removes the effect, not the cause.
+- The control does not change how often the model follows instructions; it removes links from
+  the answer only.
   Memory records the answer as written by the model, with the link and with tokens only.
 - Text in the form of a link is replaced as well, such as a URL written by a claimant and quoted
   by the model, or a label and a colon before a word that holds a slash
