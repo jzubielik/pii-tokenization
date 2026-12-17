@@ -1,4 +1,7 @@
 import json
+import shutil
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -40,3 +43,15 @@ TEST_CONTEXT = {
 @pytest.fixture(scope="session")
 def test_context() -> dict:
     return dict(TEST_CONTEXT)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def remove_synthesized_assemblies():
+    """An App without outdir synthesizes into a new temporary directory and leaves it, with a copy
+    of every asset; the directories a module adds are removed when it ends. The variable CDK_OUTDIR
+    cannot be used: the jsii kernel reads the environment once, when it starts."""
+    tmp = Path(tempfile.gettempdir())
+    before = set(tmp.glob("cdk.out*"))
+    yield
+    for path in set(tmp.glob("cdk.out*")) - before:
+        shutil.rmtree(path, ignore_errors=True)
