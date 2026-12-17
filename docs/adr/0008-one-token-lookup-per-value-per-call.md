@@ -20,7 +20,7 @@
 ## Decision
 
 1. For the duration of one question or one tool result, the tokenizer keeps the token of each value
-   already looked up, keyed by the kind and the normalized form (`normalize` in [`piitoken/vault.py`](../../piitoken/vault.py),
+   already looked up (the memo), keyed by the kind and the normalized form (`normalize` in [`piitoken/vault.py`](../../piitoken/vault.py),
    the form from which the MAC is computed).
 2. A repeated value in the same call receives that token without a MAC or a read.
 3. The memo is created by `tokenize`, `tokenize_tool_result` and `tokenize_question` and discarded
@@ -28,8 +28,8 @@
 
 ## Consequences
 
-- **Cost by distinct values.** One call makes as many MAC calls and reads as it has distinct values
-  of each kind, not as many as occurrences.
+- **Cost by distinct values.** One question or tool result makes as many MAC requests and reads as
+  it has distinct values of each kind, not as many as occurrences.
 - **No state between requests.** Plain values and their tokens exist in the memory of the function
   only during the tokenization of one call; a warm Lambda execution environment carries none of them
   to the next request, which may come from another user.
@@ -37,7 +37,8 @@
   Memory can outlive it ([ADR 0004](0004-vault-retention-and-erasure.md)), is never returned by a later call.
 - **One token per value within a call.** Without the memo, the vault also returns one token for a
   repeated value: the consistent read of the second lookup finds the entry written by the first.
-  The memo also holds when the entry reaches the reissue window between two lookups of one call. The
+  With the memo, a value also keeps one token when its entry enters the reissue window between two
+  occurrences. The
   replacement count in the logs is unchanged.
 - **One round trip per distinct value.** Distinct values are looked up sequentially; a result with
   many distinct persons incurs the latency of each.

@@ -17,7 +17,7 @@ Constraints:
 - **One function, one role.** The role holds both sets of permissions. It can compute the MAC of
   any guessed value, determine whether the vault holds it and under which token, and read the
   value of any token. A defect in the function, or code running with its role, reaches both the
-  dictionary of issued values and their plain form.
+  index of issued values and their plain form.
 - **One gateway.** Both directions pass through each interception point. The `REQUEST` point
   receives the question of the user (to be tokenized) and the tool calls of the agent (to be
   restored); the `RESPONSE` point receives tool results (to be tokenized) and the answer of the
@@ -48,9 +48,8 @@ Constraints:
    gateway, and the listing passes through both interception points (measured on 2026-12-11; a
    refusal there fails the Policy and the Agent stack).
 4. **Caller checks.** Both configurations receive the request headers.
-   - The group check (`CallerNotInGroup`) is performed on a request, and again on the answer of
-     the Agent target before its tokens are restored; the restore does not depend on the refusal
-     of the request.
+   - The group check (`CallerNotInGroup`) is performed on a request and repeated on the answer
+     of the Agent target, so tokens are not restored even if the request check was not applied.
    - The restorer restores nothing for a caller whose token has no `sub` claim in the form of a
      UUID (`CallerUnknown`): the record of a restore names the caller.
 5. **Division of the vault.** The roles divide the vault by key ([ADR 0001](0001-random-tokens-with-a-mac-index.md): index entries
@@ -82,8 +81,8 @@ Constraints:
 - **The write of the tokenizer is not narrowed by key.** One `TransactWriteItems` call writes a
   token entry and its index entry; DynamoDB authorizes each item as a `PutItem`, so `PutItem` is
   granted on both kinds of key. The code writes with `attribute_not_exists` on each entry; the role
-  can overwrite a token entry ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)). A put that returns an item, the replaced one or
-  the one a failed condition found, is refused by the condition `dynamodb:ReturnValues` `NONE`
+  can overwrite a token entry ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)). The condition `dynamodb:ReturnValues` `NONE` refuses a put
+  that returns an item, whether the replaced item or the item that failed the condition
   (DynamoDB Developer Guide, "Using IAM with DynamoDB transactions", example 4); a put with a
   condition on `value` still tells the role whether a guessed value is the one under a token.
 - **The tokenizer can test a guessed value.** With `GenerateMac` and a read of the index, it
@@ -111,13 +110,13 @@ Constraints:
 
 ### One function with one role
 
-Rejected: one role holds the dictionary of values and their plain form (Context).
+Rejected: one role holds the index of issued values and their plain form (Context).
 
 ### One gateway with a dispatching function
 
 A function on each interception point invokes the tokenizer or the restorer by the direction of
 the event. Rejected: the role of the dispatcher must invoke both functions, so code running with
-that role reaches both directions, one call further away; every request incurs an additional
+that role reaches both directions through one additional invocation; every request incurs an additional
 Lambda invocation.
 
 ### One function that assumes a role per direction

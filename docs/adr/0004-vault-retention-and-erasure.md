@@ -24,8 +24,8 @@ or data must be removed that should not have been processed (personal data of an
 entered in a question, an order of the data protection officer), every entry that holds the value
 must be deletable.
 
-The periods are settings of the environment ([`infra/retention.py`](../../infra/retention.py)), with demonstration values as
-defaults:
+The periods are settings of the environment ([`infra/retention.py`](../../infra/retention.py)), except the model invocation log, a
+setting of the account (`INVOCATION_LOG_RETENTION_DAYS`); the defaults are demonstration values:
 
 | Setting | Default | Limits |
 | --- | --- | --- |
@@ -40,8 +40,8 @@ defaults:
 ### Retention: every entry expires; a token is reissued before Memory can outlive it
 
 1. **Expiry attribute.** Both entries written by the tokenizer, the token entry and the index
-   entry, carry `expiresAt`: time of writing plus the vault retention. `expiresAt` is the TTL
-   attribute of the table; DynamoDB deletes the entries after that time.
+   entry, carry `expiresAt`: time of writing plus the vault retention. `expiresAt` is the Time to Live
+   (TTL) attribute of the table; DynamoDB deletes the entries after that time.
 2. **Reissue window.** A Memory event written now is kept for the Memory expiry. A token issued now
    can be written into an event until the Runtime instance answering the question ends, at most the
    maximum lifetime later. Reissue window: the sum of the two. The tokenizer returns an existing
@@ -56,7 +56,7 @@ defaults:
    succeeds; the other reads the index again.
 4. **Replaced token.** The replaced token is restored until its own expiry. The new index entry
    lists it with its expiry under `previous` for up to 30 days after that expiry (`KEPT_AFTER_EXPIRY`):
-   an expired entry holds its value until Time to Live deletes it, and an erasure deletes it as
+   an expired entry holds its value until TTL deletes it, and an erasure deletes it as
    well. `make deploy` refuses periods with which one value would receive more tokens than one
    transaction deletes (`MAX_PREVIOUS`).
 5. **Expired entries.** DynamoDB deletes expired items within a few days; an expired item is
@@ -91,9 +91,9 @@ defaults:
 
 ## Consequences
 
-- **Retention of a value.** The vault holds a value for at most the vault retention after its last
-  tokenization, plus the reissue cycle. A value seen daily is held under a new token every
-  (vault retention − reissue window) days; the previous token remains until its own expiry.
+- **Retention of a value.** The reissue cycle is the vault retention minus the reissue window. The
+  vault holds a value for at most the vault retention after its last tokenization, plus one
+  cycle. A value seen daily receives a new token once per cycle; the previous token remains until its own expiry.
 - **Token stability.** A value receives a new token after each reissue. Conversations more than one
   cycle apart refer to the same person by different tokens; within one Memory expiry the token is
   stable.
@@ -108,7 +108,7 @@ defaults:
   with its own erasure.
 - **Later tokenization.** A question that tokenizes the value again after an erasure creates a new
   entry; an erasure removes the entries existing at its time.
-- **Undeleted expired entries.** An entry not deleted by Time to Live 30 days after its expiry is
+- **Undeleted expired entries.** An entry not deleted by TTL 30 days after its expiry is
   no longer listed and is not reached by an erasure; DynamoDB states no limit for the deletion.
 - **Verification.** The conditional delete and the condition on the `DeleteItem` of the role are
   covered by unit tests, not measured on a deployed environment.
@@ -125,5 +125,5 @@ Measured on an account:
 | ID | Alternative | Reason for rejection |
 | --- | --- | --- |
 | R1 | Retention without reissue | A token that expires a fixed time after its creation can expire while a Memory event holds it; the answer built from that event is no longer restorable. A retention long enough for any session keeps every value for that long. |
-| R3 | Expiry refreshed on every use | A new `expiresAt` on each tokenization keeps one token per value, but makes every tokenization of a known value a write, and a value seen regularly is never deleted; storage limitation is not met for frequent values. |
-| E2 | Erasure by the account administrator through the console or CLI | Without the HMAC key, which the administrator may not use, the entries of a value are found only by scanning the table and reading every value, which requires granting the administrator the use of the vault key. All values are exposed to the operator, and CloudTrail records no dedicated role or session for the erasure. |
+| R2 | Expiry refreshed on every use | A new `expiresAt` on each tokenization keeps one token per value, but makes every tokenization of a known value a write, and a value seen regularly is never deleted; storage limitation is not met for frequent values. |
+| E1 | Erasure by the account administrator through the console or CLI | Without the HMAC key, which the administrator may not use, the entries of a value are found only by scanning the table and reading every value, which requires granting the administrator the use of the vault key. All values are exposed to the operator, and CloudTrail records no dedicated role or session for the erasure. |

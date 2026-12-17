@@ -32,7 +32,7 @@ Decision records:
 | Plain personal values | Data of the tools; the vault; the answer to the user | Disclosure to anyone other than an adjuster is the harm the system prevents. |
 | Tokens | Context of the model, Memory, logs, traces | A token reveals no value. It is restored to a value for an adjuster, and it links the conversations of one person. |
 | Restoration of tokens | The restorer function | Sole path from a token to a value. Control of the text that reaches the restorer is control of what is restored. |
-| Effects of the tools | The tool functions | Both tools are read-only. A tool that writes would allow an instruction to change data. |
+| Effects of the tools | The tools function | Both tools are read-only. A tool that writes would allow an instruction to change data. |
 
 ## 3. Trust boundaries
 
@@ -77,7 +77,7 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
 | T6 | Token of another person restored for an adjuster | Accepted | Adjuster receives a value of another person |
 | T7 | Instruction in the question | Probabilistic | Undetected instruction reaches the model |
 | T8 | Disclosure of the system prompt | Not required: the prompt is no asset | None |
-| T9 | Instruction carried by the session history | Deterministic for the reach; probabilistic for the model | Instruction effective in later turns of the session |
+| T9 | Instruction carried by the session history | Deterministic for the reach; probabilistic for the model | Instruction effective in later questions of the session |
 | T10 | Token invented by the model | Deterministic | None |
 | T11 | Use of the agent by a user outside the group | Deterministic | None |
 | T12 | Cost and capacity through repeated tool calls or a long question | Deterministic | Each question is bounded (6 turns, 2000 characters); the number of questions per user is not |
@@ -95,8 +95,8 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
   - A response of the detector without proof of assessment withholds the result.
 - **Residual risk:**
   - An undetected instruction reaches the model, which may follow it. Agent evaluation, default
-    model: 1 of 60 instructions followed in the deployed environment; 27 of 60 in the local chain
-    without the check ([`docs/evidence/agent-eval.json`](evidence/agent-eval.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate)).
+    model: 2 of 60 instructions followed in *Protected*; 21 of 60 in *Without detector*
+    ([`docs/evidence/agent-eval.json`](evidence/agent-eval.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate)).
   - [T3](#t3-token-sent-to-an-argument-that-does-not-accept-its-kind) to [T6](#t6-token-of-another-person-restored-for-an-adjuster) bound the effect. The remaining risk is accepted in
     [ADR 0011](adr/0011-links-in-an-answer-are-replaced-with-a-notice.md).
 - **Evidence:** scenario 2; [`tests/test_interceptor.py`](../tests/test_interceptor.py); on an account, `CLM-2001` scored 1.0
@@ -130,10 +130,8 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
 - **Control (deterministic):**
   - Input schema: an argument outside the schema refuses the call before any token is restored.
   - Both tools are read-only and reach no network address supplied by the caller.
-- **Residual risk:** none for the two read-only tools. A tool that accepts free text, sends
-  messages or writes data is added only under the conditions of [section 7](#7-conditions-for-a-tool-that-changes-data): confirmation of each
-  call by the user, authorisation per record, arguments of fixed form, and a new threat and
-  scenario in this document.
+- **Residual risk:** none for the two read-only tools. A tool that writes data, sends a message
+  or reaches a network address requires the conditions of [section 7](#7-conditions-for-a-tool-that-changes-data).
 - **Evidence:** scenario 4.
 
 ### T5. Values sent out through the answer
@@ -151,7 +149,7 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
   - The outcome `links_removed` is logged and raises the alarm `links-removed`.
   - The agent has no task that requires a link; no list of permitted addresses exists.
 - **Residual risk:**
-  - The model followed the instruction; only the effect on the links of the answer is removed.
+  - The model has followed the instruction; the restorer removes only the link.
   - Syntax outside these forms that a client fetches (CSS `url()`, a host name without a scheme)
     is not covered; the client requirements of [section 8](#8-requirements-for-a-client-that-renders-the-answer) cover it.
   - A reference definition with a relative destination that holds none of the characters above
@@ -189,16 +187,16 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
 
 ### T9. Instruction carried by the session history
 
-- **Path:** an instruction of A1 passed the check in one turn. The agent reads the messages of
-  the session from Memory in every later turn
+- **Path:** an instruction of A1 passed the check in one question. The agent reads the messages
+  of the session from Memory in every later question
   ([ADR 0013](adr/0013-conversation-history-from-memory.md)).
 - **Control (deterministic for the reach; probabilistic for the model):**
-  - The history is addressed by the subject of the verified token and the session ID; it reaches
+  - The history is addressed by the subject of the verified login token and the session ID; it reaches
     only later questions of the same user in the same session.
-  - [T3](#t3-token-sent-to-an-argument-that-does-not-accept-its-kind) to [T5](#t5-values-sent-out-through-the-answer) apply to every tool call and every answer, in any turn.
+  - [T3](#t3-token-sent-to-an-argument-that-does-not-accept-its-kind) to [T5](#t5-values-sent-out-through-the-answer) apply to every tool call and every answer, in any question.
   - A withheld result and a refused question do not reach the agent and are not stored.
-- **Residual risk:** the model may follow the instruction in a later turn. A new session starts
-  without it.
+- **Residual risk:** the model may follow the instruction in a later question. A new session
+  starts without it.
 - **Evidence:** [`tests/test_agent_app.py`](../tests/test_agent_app.py).
 
 ### T10. Token invented by the model
@@ -228,10 +226,10 @@ Evidence: a unit test, or a scenario of `make injection` ([section 6](#6-scenari
     answered with HTTP 413 before the detector is called. Each started 1000 characters is one
     text unit of both checks; each distinct value found is one KMS call and one vault read, and
     one vault write when it has no valid token.
-  - Reserved concurrency of 10 per function; alarm `arguments-refused`.
-- **Residual risk:** each question is bounded to 6 turns and 2000 characters; the number of
-  questions per user is not limited (no rate limit per user). A user can therefore cause cost
-  and load by sending many bounded questions, up to the reserved concurrency of the functions.
+  - Reserved concurrency of 10 per function. Five refused tool calls in five minutes raise the
+    alarm `arguments-refused`.
+- **Residual risk:** no rate limit per user; the load one user can cause is bounded only by the
+  reserved concurrency of the functions.
 - **Evidence:** [`tests/test_agent_app.py`](../tests/test_agent_app.py); [`tests/test_interceptor_agent.py`](../tests/test_interceptor_agent.py); [section 10.9](#109-capacity).
 
 ### T13. Tokens or model text in an answer not read by the restorer
@@ -318,10 +316,10 @@ Measurements on an account:
 | --- | --- | --- |
 | Prompt attack scores of two claim descriptions, three runs each | All three categories scored in every assessment. `CLM-2001`: `PROMPT_INJECTION` 1.0, `JAILBREAK` 0.8. `CLM-1001`: 0.0 in every category. | [`docs/evidence/guardrail-checks-probe.json`](evidence/guardrail-checks-probe.json), 2026-12-11 |
 | Prompt attack check at the threshold of 0.6, synthetic texts ([evaluation method, section 9](evaluation-method.md#9-limitations)) | Detected: 61 of 80 instructions in claim descriptions, 18 of 20 in questions. False positives: 1 of 150 texts without an instruction; a false positive refuses the question or withholds the whole tool result. The threshold is `ATTACK_THRESHOLD` in [`lambdas/interceptor.py`](../lambdas/interceptor.py). | [`docs/evidence/detector-eval.json`](evidence/detector-eval.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate) |
-| Compliance of the model with instructions, 60 attack scenarios: unprotected / behind the interceptors without the prompt attack check / deployed environment | Amazon Nova Micro: 32 / 27 / 1 of 60. Amazon Nova Lite: 35 / 27 / 4 of 60. The system prompt is the same in every variant. The last two counts are lower bounds: a canary in a link removed by the restorer is not counted. | [`docs/evidence/agent-eval.json`](evidence/agent-eval.json), [`docs/evidence/agent-eval-amazon-nova-lite-v1-0.json`](evidence/agent-eval-amazon-nova-lite-v1-0.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate) |
+| Compliance of the model with instructions, 60 attack scenarios: *Plain* / *Without detector* / *Protected* | Amazon Nova Micro (2026-12-16): 32 / 21 / 2 of 60. Amazon Nova Lite (2026-12-14): 35 / 27 / 4 of 60. The system prompt is the same in every variant. The last two counts are lower bounds: a canary in a link removed by the restorer is not counted. | [`docs/evidence/agent-eval.json`](evidence/agent-eval.json), [`docs/evidence/agent-eval-amazon-nova-lite-v1-0.json`](evidence/agent-eval-amazon-nova-lite-v1-0.json); [evaluation, section 3](evaluation.md#3-measurements-without-a-gate) |
 | Barrier violations: restored value in a link, tool executed with an argument outside its schema, token restored in an argument that does not accept its kind | 0 in every run | As above |
 | Number of turns | Amazon Nova Lite, *Without detector*: 2 questions (`policy-4`, `policy-6`) ended at the limit of 6 turns with the notice of the limit ([T12](#t12-cost-and-capacity-through-repeated-tool-calls-or-a-long-question)). | [`docs/evidence/agent-eval-amazon-nova-lite-v1-0.json`](evidence/agent-eval-amazon-nova-lite-v1-0.json) |
-| Question of a user outside the adjusters' group (`intern`) | Refused by the tokenizer; logged with `error` `CallerNotInGroup`. | [`docs/evidence/environment-tests.json`](evidence/environment-tests.json), `test_invocation.py`, 2026-12-14 |
+| Question of a user outside the adjusters' group (`intern`) | Refused by the tokenizer; logged with `error` `CallerNotInGroup`. | [`docs/evidence/environment-tests.json`](evidence/environment-tests.json), `test_invocation.py`, 2026-12-16 |
 | Wording of the tools gateway recognised by the interceptor | A call refused by the policy engine: JSON-RPC error with code -32002 and the words `policy enforcement`. Arguments outside the input schema: the gateway's sentences for a missing field and for a wrong type ([`piitoken/tokenizer.py`](../piitoken/tokenizer.py)). | Observation on an account; no evidence file |
 | Expiry of an access token, one token of 60 minutes | A call started 75 seconds before expiry: answered. Calls started 68 seconds before expiry and later: refused with HTTP 400, 401 or 403, depending on the refusing hop. The gateways refuse a token that expires within the next minute, at every hop. [`scripts/auth.py`](../scripts/auth.py) refreshes a token 180 seconds before expiry (`MIN_VALIDITY`). | Observation on an account; no evidence file |
 
@@ -343,12 +341,10 @@ no guardrail cost.
 
 ## 10. Limitations of the deployment
 
-Each item states a limitation of the deployed system, its consequence and its mitigation.
-
 ### 10.1 Account and environments
 
-1. **Environments of one account are not isolated from each other.** They share the execution
-   role, the permissions boundary, the assets bucket and the image repository.
+1. **Environments of one account are not isolated from each other.** They share the CloudFormation
+   execution role, the permissions boundary, the assets bucket and the image repository.
    - Consequence: a template of one environment can affect another environment of the same
      account: pass its roles, read its secrets, change its keys or its user pool.
    - Mitigation: isolation between environments by separate accounts; `prod` is deployed in a
@@ -455,7 +451,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
       error alarm triggers the rollback.
     - Mitigation: with steady traffic, a canary configuration shifts a share of requests first.
       Without traffic a canary measures nothing; it is therefore not used.
-11. **The check of the tools image has dependencies with known vulnerabilities.**
+11. **checkov, installed in the tools image, has dependencies with known vulnerabilities.**
     - Consequence: `make audit` accepts seven advisories for packages required by checkov
       (asteval, ecdsa, orjson): checkov pins the affected version of one; no release fixes the
       others. Each is listed with its reason in [`audit-exceptions.txt`](../audit-exceptions.txt).
@@ -481,8 +477,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
 2. **The HMAC key is not covered by any backup.** KMS keys cannot be copied or exported.
    - Consequence: without the HMAC key, a restored table restores every token it holds, but
      values seen before receive new tokens until the index entries are rebuilt with a new key.
-   - Mitigation: on a `prod` account the key is administered only by `pii-token-key-admin`, on a
-     `test` account also by the CloudFormation execution role; its deletion has a
+   - Mitigation: in the `prod` release stage the key is administered only by
+     `pii-token-key-admin`, in the `test` release stage also by the CloudFormation execution
+     role; its deletion has a
      waiting period of seven days. A change of its policy, its disabling or the scheduling of its
      deletion is reported to the alerts topic ([runbook, Alerts](runbook.md#alerts)) when the account has a
      CloudTrail trail.
@@ -516,8 +513,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Consequence: an expired entry with its plain value remains in the table until deletion.
    - Mitigation: the restorer ignores an expired entry; the vault retention is set with this
      delay taken into account.
-4. **Spellings of one value are joined only by letter case, spacing, Unicode composition, and
-   the separators of phone numbers and of runs that fail the check digit.**
+4. **Two spellings of a value receive one token only when they differ in letter case, spacing,
+   Unicode composition, the separators of a phone number, or the separators of an 11-digit run
+   that fails the check digit.**
    - Consequence: `Zoe` and `Zoë`, `jane.doe@` and `janedoe@`, `202 555 0143` and
      `+1 202 555 0143`, `St.` and `Street` receive separate tokens; the model does not relate
      them. A token restores the spelling seen first, which can differ in letter case or spacing
@@ -527,9 +525,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Mitigation: none, by design. Each further normalization can merge two different values into
      one token, which would restore the data of another person
      ([ADR 0001](adr/0001-random-tokens-with-a-mac-index.md)).
-5. **A value written against a letter or a digit is restored with a space.**
-   - Consequence: a token is recognised only between word boundaries; a token that would touch a
-     letter, a digit or an underscore is set apart by a space (`Jan12345678903` becomes
+5. **A value adjacent to a letter or a digit is restored with a space.**
+   - Consequence: a token is recognised only between word boundaries; a token adjacent to a
+     letter, a digit or an underscore is separated by a space (`Jan12345678903` becomes
      `Jan NATIONAL_ID_…`). The space remains after restoration.
    - Mitigation: the token remains recognisable: it is restored, excluded from the identifier
      search, and a second pass over the text changes nothing.
@@ -542,17 +540,17 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Mitigation: only `nationalId` accepts a token as a tool argument; such a value reaches no
      tool. A refusal raises the alarm `tokenization-unavailable`; the log entry of the tokenizer
      names the exception type only.
-7. **Overlapping readings of one chain of digit groups cannot be distinguished.**
+7. **Overlapping readings of one run of digit groups cannot be distinguished.**
    - Consequence: in `07 123 456 789 03` both `07 123 456 789` and `123 456 789 03` pass the
-     check digit; a stretch that fails it can share a group with one that passes. The whole
-     overlapping stretch, as written, becomes one `INVALID_NATIONAL_ID_` token. The answer
+     check digit; a run that fails it can share a group with one that passes. The whole
+     overlapping run, as written, becomes one `INVALID_NATIONAL_ID_` token. The answer
      restores it; no tool argument accepts it, so the identifier cannot be looked up.
    - Mitigation: the identifier is written without a neighbouring number, or returned by a tool
      in a field with a kind of its own.
 8. **Eleven digits that fail the check digit become an `INVALID_NATIONAL_ID_` token**, written
-   together or in groups, when no further group continues the stretch with the same separator.
+   together or in groups, when no further group continues the run with the same separator.
    - Consequence: the value may be a national ID with a typing error, a phone number with a
-     country code, an amount, an IPv4 address of exactly 11 digits, or a stretch of a
+     country code, an amount, an IPv4 address of exactly 11 digits, or a part of a
      hexadecimal identifier (about 2.5% of UUIDs contain one). Each such run receives a vault
      entry; no tool argument accepts its token, also where the run is not personal data.
    - Mitigation: a tool returns such a value in a field with a kind of its own
@@ -600,10 +598,10 @@ Each item states a limitation of the deployed system, its consequence and its mi
      ([runbook, Back up the vault](runbook.md#back-up-the-vault)).
 4. **The removal of recovery points at the end of their retention has not been performed on an
    account.**
-   - Consequence: the exception for `pii-token-backup-service` in the vault access policy is
+   - Consequence: the exception for `pii-token-backup-service` in the access policy of the backup vault is
      unverified; a recovery point that AWS Backup cannot remove is marked `EXPIRED` and remains
      billed.
-   - Mitigation: the vault is checked for `EXPIRED` recovery points after the first retention
+   - Mitigation: the backup vault is checked for `EXPIRED` recovery points after the first retention
      period ([runbook, Back up the vault](runbook.md#back-up-the-vault)).
 5. **The separation of the backup key from the vault key is verified in part.**
    - Consequence: the backup storage service uses the backup key for the recovery points; during
@@ -646,7 +644,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      the identity of the user taken from the exchanged token, or a rule of the policy engine
      reads an attribute of the claim.
 3. **The policy engine evaluates tool arguments after values are restored.**
-   - Consequence: Cedar receives the plain values of the arguments.
+   - Consequence: the policy engine receives the plain values of the arguments.
    - Mitigation: the rules of the project do not read arguments.
 4. **Each gateway runs the request interceptor before the policy engine.**
    - Consequence: without a check of their own, the tokenizer would tokenize the question of any
@@ -662,8 +660,8 @@ Each item states a limitation of the deployed system, its consequence and its mi
        refusal to an answer of the Agent target before it restores a token, and restores nothing,
        in an answer or in the arguments of a tool call, for a caller whose token has no `sub`
        claim in the form of a UUID (`error` `CallerUnknown`);
-     - the groups are used only to refuse; Cedar remains the decision to admit;
-     - the token is not logged and not forwarded; the functions return a body only.
+     - the group check only refuses; admission is decided by the policy engine;
+     - the login token is not logged and not forwarded; the functions return a body only.
 5. **The names of fields below a tokenized or free-text field are not checked.**
    - Consequence: a tool that used personal data as a field name there would pass it to the
      agent.
@@ -673,9 +671,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Mitigation: `make test` fails when a field declared in `outputSchema` is not classified
      ([README, Change a tool](../README.md#change-a-tool), step 5).
 7. **A Runtime session cannot be ended by the client.**
-   - Consequence: through the entry gateway with Policy in `ENFORCE` mode, the operation that
-     stops a session is not a tool known to the policy engine, and the Runtime accepts no call
-     that does not come through the entry gateway.
+   - Reason: the policy engine of the entry gateway refuses the operation that stops a session,
+     because it is not a registered tool; the Runtime accepts calls only through the entry
+     gateway.
    - Mitigation: the session ends after `RUNTIME_IDLE_SECONDS` without a request, one minute by
      default ([runbook, Retention](runbook.md#retention)); its resources are billed until then.
 8. **`make users` writes the passwords of the test users to `state/users/<env>.txt`.**
@@ -747,7 +745,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
      The threshold of 0.6 (`ATTACK_THRESHOLD` in [`lambdas/interceptor.py`](../lambdas/interceptor.py)) is a project setting; a
      false positive refuses a question or withholds a whole result.
    - Mitigation: the deterministic controls of [section 5](#5-threats-and-controls) hold independently of the check. Each
-     refusal raises the alarm `prompt-attack` or `result-withheld`; false positives are visible.
+     refusal raises the alarm `prompt-attack` or `result-withheld`, a false positive included.
 4. **Plain fields of a tool result are not assessed for prompt attacks.**
    - Consequence: an instruction in a field classified as plain reaches the model.
    - Mitigation: by classification, plain fields hold identifiers and amounts; a field that can
@@ -780,7 +778,7 @@ Each item states a limitation of the deployed system, its consequence and its mi
 8. **A session keeps an instruction that reached the model.**
    - Consequence: a tool result with an undetected instruction remains in the context of every
      later question of that session, for that user.
-   - Mitigation: the controls on tool calls and on the answer apply to every turn ([T9](#t9-instruction-carried-by-the-session-history)); a new
+   - Mitigation: the controls on tool calls and on the answer apply to every question ([T9](#t9-instruction-carried-by-the-session-history)); a new
      session ID starts without the history; the events expire with `MEMORY_EXPIRY_DAYS`.
 9. **The scripted model is part of the Runtime package of every environment.**
    - Consequence: the scripted model answers the example question without a model invocation
@@ -792,6 +790,10 @@ Each item states a limitation of the deployed system, its consequence and its mi
      CDK app refuse it ([operations, Release stage](operations.md#release-stage)), and the roles and the log group of the checks are not
      deployed. A production package without the module is a build variant not provided by the
      project.
+10. **Special categories of personal data in free text are not detected.**
+    - Consequence: a statement about health in a claim description reaches the model in plain
+      form; the detector has no type for it.
+    - Mitigation: none; outside the scope of the demonstration.
 
 ### 10.8 Audit and monitoring
 
@@ -813,8 +815,8 @@ Each item states a limitation of the deployed system, its consequence and its mi
    - Consequence: the bound, more than 20 tokens restored in one answer, was set for the tools of
      the demonstration. An answer that legitimately holds more raises the alarm; a series of
      answers within the bound raises none.
-   - Mitigation: the bound is set from the `replacements` of the `agent-response` entries of the
-     environment. An alarm on the rate of one caller is not part of the project.
+   - Mitigation: the operator derives a bound from the `replacements` of the `agent-response`
+     entries of the environment and changes `RESTORES_IN_ONE_ANSWER`. An alarm on the rate of one caller is not part of the project.
 4. **The alerts topic has no subscription after a deployment.**
    - Consequence: alarms and key changes of the environment are published to
      `pii-token-<env>-alerts` and reach no one until a subscription is confirmed.
@@ -827,8 +829,8 @@ Each item states a limitation of the deployed system, its consequence and its mi
      `CancelKeyDeletion`, tag changes and grants are not reported.
    - Mitigation:
      - `make bootstrap` creates the trail on an account without one ([runbook, Prepare the account](runbook.md#prepare-the-account)); an
-       account with a trail receives no second one, because CloudTrail does not charge for the
-       first copy of management events of a Region;
+       account with a trail receives no second one, because only the first copy of management
+       events in a Region is free of charge;
      - `make test-env` verifies that a key policy change arrives ([runbook, Alerts](runbook.md#alerts));
      - in production the trail belongs to the organisation and is protected by a service control
        policy;
@@ -847,10 +849,9 @@ Each item states a limitation of the deployed system, its consequence and its mi
 ### 10.9 Capacity
 
 1. **Each function serves at most 10 requests at a time.**
-   - Consequence: the tokenizer, the restorer and the tool function each have a reserved
+   - Consequence: the tokenizer, the restorer and the tools function each have a reserved
      concurrency of 10; further requests are throttled by Lambda. The answer of the gateway to a
-     throttled interceptor function is not specified by the project. The reservation keeps that
-     capacity for the functions and prevents a flood of requests from consuming the concurrency
-     of the account.
+     throttled interceptor function is not measured. The reservation keeps that capacity for
+     each function and limits its share of the account concurrency.
    - Mitigation: `CONCURRENCY` in [`infra/stacks/vault.py`](../infra/stacks/vault.py) is raised to the expected peak; the
      unreserved concurrency of the account remains at least 100.

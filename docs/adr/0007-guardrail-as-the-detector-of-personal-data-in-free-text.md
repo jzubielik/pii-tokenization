@@ -31,7 +31,7 @@ Reasons:
 | Reason | Basis |
 | --- | --- |
 | One component for detection and for the prompt attack filter | One `ApplyGuardrail` call returns the detections, the masked text and the prompt attack assessment ([ADR 0005](0005-instructions-in-data-and-links-in-answers.md)); a text is sent to one service once. |
-| Languages | Amazon Bedrock Guardrails lists further languages as supported for sensitive information filters, among them Polish ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)). Amazon Comprehend detects PII in English and Spanish only (Amazon Comprehend Developer Guide, "Languages supported by Amazon Comprehend features"). |
+| Languages | Amazon Bedrock Guardrails lists Polish among the languages supported for sensitive information filters ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)). Amazon Comprehend detects PII in English and Spanish only (Amazon Comprehend Developer Guide, "Languages supported by Amazon Comprehend features"). |
 | No model to operate | The project trains, hosts and versions no model of its own. |
 
 ## Consequences

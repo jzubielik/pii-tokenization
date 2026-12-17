@@ -9,13 +9,13 @@ The system answers questions of claims adjusters about insurance claims through 
 
 | Stage | Data |
 | --- | --- |
-| Question of the adjuster, claim data returned by the tools | Names, addresses, phone numbers, e-mail addresses and national IDs are replaced by tokens before they reach the model. |
-| Model, model logs, conversation memory | Tokens in place of the values found. |
+| Question of the adjuster, claim data returned by the tools | Names, addresses, phone numbers, e-mail addresses and national IDs that are found are replaced by tokens before they reach the model. |
+| Model, model invocation log, Memory (session history) | Tokens in place of the values found. |
 | Answer to the adjuster | Values restored from the tokens. |
 
 ## Guarantees
 
-The following replacements do not depend on a model:
+The following replacements are deterministic (no detector, no language model):
 
 - values of data fields classified as personal;
 - national IDs with a valid check digit, written without separators or in groups joined by one
@@ -25,16 +25,15 @@ The following replacements do not depend on a model:
 
 | Item | Consequence | Reference |
 | --- | --- | --- |
-| Names and addresses in free text are found by a probabilistic detector. Measured misses: 3 of 91 names, 4 of 80 addresses. | A missed value reaches the model and the conversation memory in plain form. | [Evaluation, section 4](evaluation.md#4-findings); [threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
-| The check for instructions hidden in a question or in claim data detected 79 of 100 in the measurement. | A missed instruction reaches the model. The actions available to the model are bounded by deterministic controls. | [Threat model, section 5](threat-model.md#5-threats-and-controls) |
+| Names and addresses in free text are found by a probabilistic detector. Measured misses: 3 of 91 names, 4 of 80 addresses. | A missed value reaches the model and Memory in plain form. | [Evaluation, section 4](evaluation.md#4-findings); [threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| The prompt attack check (detection of instructions in a question or in claim data) detected 79 of 100 in the measurement. | A missed instruction reaches the model. The actions available to the model are bounded by deterministic controls. | [Threat model, section 5](threat-model.md#5-threats-and-controls) |
 | The answer of the model is not assessed by a content filter. | Text written by the model reaches the adjuster unfiltered. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
 | Free text is sent in plain form to the detector, a service of the cloud provider, before replacement. | The cloud provider processes the plain values. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
-| Restoration is not limited to the adjuster's own claims. | An adjuster can receive the personal data behind any token of the system, including tokens from claims of other adjusters. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
+| Restoration is not limited to the adjuster's own claims. | An adjuster can receive the personal data behind any token of the environment, including tokens from claims of other adjusters. | [Threat model, section 10](threat-model.md#10-limitations-of-the-deployment) |
 
 ## Residual personal data
 
-A token is a pseudonym. Equal tokens show that two conversations concern the same person. A
-value the detector misses is held in plain form ([Exclusions](#exclusions)).
+A token is a pseudonym. Equal tokens show that two conversations concern the same person.
 
 ## Audit and erasure
 

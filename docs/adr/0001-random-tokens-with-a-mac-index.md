@@ -2,8 +2,8 @@
 
 **Status:** accepted, 2026-12-10. Amended by [ADR 0004](0004-vault-retention-and-erasure.md): a token is reissued before its vault entry
 expires; requirement 1 holds until the reissue, and conversations more than one cycle apart refer
-to the same value by different tokens. Amended by [ADR 0017](0017-every-value-hidden-from-the-model-is-a-token.md), 2026-12-15: a run that fails a check digit
-is a token of the kind `INVALID_<KIND>`, normalized as a phone number.
+to the same value by different tokens. Amended by [ADR 0017](0017-every-value-hidden-from-the-model-is-a-token.md), 2026-12-15: a run of digits that fails a check
+digit receives a token of the kind `INVALID_<KIND>`; its value is normalized as a phone number.
 
 ## Context
 
@@ -58,7 +58,7 @@ key. It meets requirements 1–5 and has two defects:
 
    | Kind | Normalization |
    | --- | --- |
-   | Every kind | Unicode composition (NFC); leading, trailing and repeated white space; letter case (`str.lower`) |
+   | Every kind | Unicode composition (NFC); leading and trailing white space removed, repeated white space collapsed; lower case (`str.lower`) |
    | `PHONE` and `INVALID_*` | In addition, spaces, parentheses, periods, hyphens and slashes removed; a leading `+` kept |
    | `NATIONAL_ID` | Separators already removed by the identifier pattern |
 
@@ -86,8 +86,8 @@ key. It meets requirements 1–5 and has two defects:
 - **Writes.** A value already in the vault costs one read (the previous format wrote the entry on
   every tokenization). A new value costs one read and a transaction of two writes.
 - **Spellings.** `Jane Doe` in a tool result and `JANE DOE` in a question are one token; the model
-  can relate them, and the answer shows the spelling seen first. Normalization never joins two
-  values; spellings that differ beyond it receive separate tokens. Only `nationalId` accepts a
+  can relate them, and the answer shows the spelling seen first. Spellings that differ beyond
+  normalization receive separate tokens. Only `nationalId` accepts a
   token as a tool argument (`argumentKinds`); normalization changes no tool call.
 - **Permissions.** No new IAM action: DynamoDB authorizes each action of a transaction with the
   permission of that action (`dynamodb:PutItem`), already held by the tokenizer

@@ -1,7 +1,7 @@
 # Operations reference
 
-Who may do what, what the release stage of an account changes, and what a production deployment
-needs beyond this repository. The commands are in the [runbook](runbook.md).
+Roles and their permissions, effects of the release stage of an account, and production
+requirements outside this repository. The commands are in the [runbook](runbook.md).
 
 ## Roles
 
@@ -11,10 +11,10 @@ exception: the key administrator removes the keys of every environment.
 
 | Role | May | May not |
 | --- | --- | --- |
-| Account administrator (a person, IAM Identity Center) | Prepare and remove the account; create users; delete retained application data; verify a removal | Manage the data keys of an environment in the `prod` release stage |
-| Pipeline, `pii-token-pipeline-sso` | Deploy and remove environments; run the smoke test of a pull request environment | Create IAM resources; administer keys; search the account by tag. In the `prod` release stage: delete any stack, change a `*-Keys` or `*-Backup` stack |
+| Account administrator (a person, IAM Identity Center) | Prepare and remove the account; create users; delete retained application data; verify a removal | Manage the HMAC, vault and Memory keys of an environment in the `prod` release stage |
+| Pipeline, `pii-token-pipeline-sso` | Deploy and remove environments; run the smoke test of a pull request environment | Create IAM resources; administer keys; search the account by tag. In the `prod` release stage: delete any stack, change a `Keys` or `Backup` stack |
 | Key administrator, `pii-token-key-admin` | Deploy the `Keys` stack in the `prod` release stage; remove the keys of any environment | Read data; use a key to encrypt, decrypt or compute a MAC |
-| Backup administrator, `pii-token-backup-admin` | Deploy and remove the `Backup` stack; administer the backup key and the access policy of the backup vault; start a backup | Restore or copy a recovery point; reach the vault table or the data keys |
+| Backup administrator, `pii-token-backup-admin` | Deploy and remove the `Backup` stack; administer the backup key and the access policy of the backup vault; start a backup | Restore or copy a recovery point; reach the vault table or the HMAC, vault and Memory keys |
 | Restore operator, `pii-token-restore` | Start a restore of the vault table, from a recovery point or to a point in time | Read or change items of the vault; manage backups, keys or stacks |
 | Eraser, `pii-token-<env>-eraser` (a person appointed by the data controller) | Delete the vault entries of one value and record the erasure; repeat recorded erasures after a restore | Read a value or a token entry; change anything else |
 
@@ -51,12 +51,12 @@ value applies to every environment of the account. After changing it, run
 | --- | --- | --- |
 | Pipeline | May create, update and delete every stack of an environment | May not delete any stack and may not change a `Keys` or `Backup` stack |
 | `Keys` stack | Deployed by `make deploy` | Deployed by the key administrator with `make keys`; `make deploy` requires it to exist |
-| Key policies | The CloudFormation execution role may manage the keys | Only `pii-token-key-admin` may change a policy, schedule a deletion, disable a key or its rotation, change tags, revoke a grant, or create a grant other than for an AWS service |
+| Key policies | The CloudFormation execution role may manage the keys | Only `pii-token-key-admin` may change a policy, schedule a deletion, disable a key or its rotation, change the description or tags, revoke a grant, or create a grant other than for an AWS service |
 | Roles and settings of the checks | `pii-token-<env>-tester`, `pii-token-<env>-probe` and `SCRIPTED_MODEL = 1` are available | Not deployed; `SCRIPTED_MODEL = 1` is refused |
 | Checks and evaluations | Available | Refused before any AWS call: `test-env`, `test-erasure`, `eval-detector`, `eval-agent`, `measure-token-arguments`, the `probe-*` commands, `verify-regex-engines`, `verify-client-id`, `verify-policy-order`, `mcp`, `run`, `run-direct` |
 | `make destroy` | By the pipeline; `KEEP_KEYS=1` leaves the `Keys` stack | By the account administrator; the `Keys` stack always stays |
 
-Data retention does not depend on the release stage: a pull request environment (`pr-<n>`)
+Whether data survives `make destroy` does not depend on the release stage: a pull request environment (`pr-<n>`)
 deletes its data with its stacks; every other environment keeps its data.
 
 ## Production deployment
@@ -76,6 +76,36 @@ deletes its data with its stacks; every other environment keeps its data.
 | Erasure of a person's data | `make erase`, the register of erasures, and `make erase-replay` after a restore ([runbook, Erase a person's data](runbook.md#erase-a-persons-data)). | The controller's register of requests; erasures are repeated from it only when the register of erasures itself is lost. |
 | An audit record that outlasts its administrators | Log entries that name the user and the tokens of every tool result and of every restore, and the record for the fields of `recordIdFields`; an alarm on an answer with more than 20 restored values ([runbook, Find who received a record](runbook.md#find-who-received-a-record)). Kept 30 days by default. | Storage that the account administrator cannot change, with the retention the audit requires. |
 
+## Cost and capacity
+
+Cost of one question with Amazon Nova Micro, measured on 2026-12-16 at the prices of
+[evaluation method, section 8](evaluation-method.md#8-cost):
+
+| Item | Per question | USD |
+| --- | --- | --- |
+| AgentCore Runtime | 0.0016 vCPU-hours, 0.043 GB-hours | 0.00094 |
+| Detector | 2 calls, both checks | 0.00036 |
+| Model | 1,968 input tokens, 206 output tokens | 0.00010 |
+| AgentCore Policy | 2 decisions | 0.00005 |
+| AgentCore Gateway | 4 invocations | 0.00002 |
+| KMS and Lambda | 2.85 `GenerateMac` calls, 9 invocations | below 0.00002 |
+| Total | | about 0.0015 |
+
+Sources: Runtime from the CloudWatch metrics `CPUUsed-vCPUHours` and `MemoryUsed-GBHours` over
+270 sessions, one per question, each idle for 60 seconds before it ends; model tokens from the
+320 local runs of [`docs/evidence/agent-eval.json`](evidence/agent-eval.json); the other rows from [`docs/evidence/latency.json`](evidence/latency.json).
+Keys, storage and logs are not included.
+
+| Questions per month | USD |
+| --- | --- |
+| 1,000 | 1.5 |
+| 10,000 | 15 |
+| 100,000 | 150 |
+
+Capacity: 10 simultaneous questions used the reserved concurrency of 10 on the tokenizer without
+a throttle; median answer time 5.4 to 5.6 seconds, 10.8 seconds with cold starts. A higher load
+is not measured.
+
 ## Operator actions for the limitations
 
 The limitations themselves, with their consequences:
@@ -94,7 +124,7 @@ The limitations themselves, with their consequences:
 | The bound of the alarm `restores-unusual` is fixed at 20. | Set `RESTORES_IN_ONE_ANSWER` in `infra/stacks/alerts.py` from the environment's own traffic. |
 | Each function serves at most 10 requests at a time. | Raise `CONCURRENCY` in `infra/stacks/vault.py` to the expected peak. |
 | Log entries, the audit record included, are kept for the retention of their log group. | Set `LOG_RETENTION_DAYS` and `INVOCATION_LOG_RETENTION_DAYS` from the audit requirements. |
-| The scripted model is part of the Runtime package of every environment. | Deploy production without `SCRIPTED_MODEL`. |
+| The scripted model is part of the Runtime package of every environment. | None in the `prod` release stage: `SCRIPTED_MODEL = 1` is refused. |
 | Detection in free text covers English and Polish only. | Add labelled samples of a new language and run `make eval-detector`. |
-| The check for commands in a text can refuse a legitimate text. | Record each such text as a false detection. |
+| The prompt attack check can refuse a legitimate text. | Record each such text as a false detection. |
 | The interceptor recognises two answers of the tools gateway by their wording. | Run `make verify-client-id` and `make verify-policy-order` after an update of the service. |

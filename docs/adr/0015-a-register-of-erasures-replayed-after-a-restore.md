@@ -21,7 +21,7 @@ again. That repetition has two requirements that the procedure cannot guarantee:
    does not copy the value; the repetition depends on the controller still holding the personal
    data that the erasure was meant to remove.
 2. The repetition is a manual step per value and spelling. Until every value is erased again, the
-   restored environment holds erased values that its users can have restored.
+   restored environment holds erased values, which the restorer restores for its users.
 
 The vault locates the entries of a value without the value: the index key of an entry is the MAC
 of the kind and the normalized value ([ADR 0001](0001-random-tokens-with-a-mac-index.md)), and `make erase` deletes by that key.
@@ -33,7 +33,7 @@ of the kind and the normalized value ([ADR 0001](0001-random-tokens-with-a-mac-i
    the erasure (`erasedAt`) and an expiry (`expiresAt`); it holds no value and no reference to the
    person.
 2. **`make erase` records the index key before it deletes** ([`scripts/erase.py`](../../scripts/erase.py),
-   `erase_recorded`). A run that stops after the record leaves a key whose replay deletes nothing;
+   `erase_recorded`). A run that stops after the record leaves a key whose replay completes the erasure;
    a deletion without a record would be reversed by the next restore.
 3. **`make erase-replay` deletes again the entries of every recorded key**, as
    `pii-token-<env>-eraser`, after a restore and before the environment is used. It prints the
@@ -54,7 +54,7 @@ of the kind and the normalized value ([ADR 0001](0001-random-tokens-with-a-mac-i
 7. **`make restore` resumes a job it started.** It prints the identifier of the restore job; with
    `RESTORE_JOB=<id>` it awaits that job, verifies that the job created the vault table, and
    repeats the tagging and the protection, each of which is repeatable ([`scripts/restore.py`](../../scripts/restore.py)). AWS
-   Backup offers no search of restore jobs by target table; the job is therefore named.
+   Backup offers no search of restore jobs by target table; the job identifier is therefore passed in `RESTORE_JOB`.
 
 ## Consequences
 
@@ -63,8 +63,7 @@ of the kind and the normalized value ([ADR 0001](0001-random-tokens-with-a-mac-i
   register of erasures is rebuilt with `make erase` if the register is lost together with its
   point-in-time recovery.
 - The register shows that an erasure took place and when; with the HMAC key, a principal who
-  knows a value can test whether it was erased. The register is therefore readable by the eraser
-  only and encrypted with the vault key.
+  knows a value can test whether it was erased (decisions 5 and 6).
 - After a replacement of the HMAC key, recorded keys find no entry written under the new key, as
   `make erase` does not ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)).
 - Entries restored after their expiry hold values until TTL deletes them. The restorer resolves

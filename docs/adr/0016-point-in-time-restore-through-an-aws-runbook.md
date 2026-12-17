@@ -44,21 +44,19 @@ Separation of duties: the restore operator, `pii-token-restore`, reads no item o
      temporary table; the data actions of point 3 on those two tables only;
      `UpdateContinuousBackups` on the temporary table only; the vault key through DynamoDB
      (`kms:ViaService`, as the restore service role of AWS Backup).
-   - The `DenyAccountRoles` statement of the execution policies keeps the pipeline away from the
-     role ([`infra/bootstrap/account.yaml`](../../infra/bootstrap/account.yaml), [`infra/bootstrap/execution-policies.yaml`](../../infra/bootstrap/execution-policies.yaml)).
+   - The `DenyAccountRoles` statement of the execution policies denies the pipeline every IAM
+     action on the role ([`infra/bootstrap/account.yaml`](../../infra/bootstrap/account.yaml), [`infra/bootstrap/execution-policies.yaml`](../../infra/bootstrap/execution-policies.yaml)).
 2. **The runbook is AWS-owned, `AWS-RestoreDynamoDbTable`, pinned to the reviewed version.** The
    `ssm:StartAutomationExecution` permission of the operator names that document and requires
    `ssm:DocumentVersion` = `1` (`PITR_DOCUMENT_VERSION` in [`infra/naming.py`](../../infra/naming.py)). A new version
-   published by AWS is used only after a review and a change of the constant. The condition is on
-   the statement for the document only: with the same condition on the
-   `automation-execution/*` resource, which the action also requires, the call was refused on an
-   account (`AccessDenied`, 2026-12-16), so a second statement allows that resource without a
-   condition. The project contains
-   no code that restores the table. The document name is case-sensitive. The spelling used here
-   was confirmed with `aws ssm describe-document` on an account in `us-east-2` (owner Amazon,
-   version 1, active, 2026-12-16); the spelling `AWS-RestoreDynamoDBTable` of the Systems Manager
-   Automation runbook reference is answered with `InvalidDocument`.
-3. **The restore has two phases around the deletion of the damaged table:**
+   published by AWS is used only after a review and a change of the constant. The condition
+   applies to the document statement only; a second statement allows `automation-execution/*`
+   without it, because the call is refused with the condition on that resource (`AccessDenied`,
+   2026-12-16). The project contains no code that restores the table. The document name is
+   case-sensitive: `AWS-RestoreDynamoDbTable` (owner Amazon, version 1, `us-east-2`,
+   2026-12-16); `AWS-RestoreDynamoDBTable`, the spelling of the Systems Manager Automation
+   runbook reference, returns `InvalidDocument`.
+3. **The restore has three steps:**
    1. copy (`make restore POINT_IN_TIME=<time>`): the time must lie in the recovery window of the
       vault; the runbook restores the vault at that time into `pii-token-<env>-vault-pitr`,
       encrypted with the vault key; the command verifies the key;

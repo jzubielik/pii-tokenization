@@ -1,6 +1,6 @@
 # ADR 0014: The agent's model is a setting of the environment, admitted by the evaluation
 
-**Status:** accepted, 2026-12-13. Both models passed the evaluation on 2026-12-14
+**Status:** accepted, 2026-12-13. Amazon Nova Lite passed the evaluation on 2026-12-14, Amazon Nova Micro on 2026-12-16
 ([evaluation, section 2](../evaluation.md#2-gates)).
 
 ## Context
@@ -41,12 +41,12 @@ published 2026-12-11, Standard tier, USD per million input / output tokens):
    probe role, and the `MODEL_ID` of the Runtime follow from it; no other file names the deployed
    model.
 2. **The default is Amazon Nova Micro**, the lowest-priced candidate that meets requirements 1
-   and 2. Requirement 3 is recorded in [`docs/evaluation.md`](../evaluation.md) and [`docs/evidence/`](../evidence).
+   and 2. The result for requirement 3 is recorded in [`docs/evaluation.md`](../evaluation.md) and [`docs/evidence/`](../evidence).
 3. **Amazon Nova Lite is the second evaluated model**: the same dataset and thresholds, after a
    deployment of the Agent stack with `MODEL` set to it.
 4. **Procedure of a change of model:** set `MODEL`; run `make deploy`; run `make eval-agent`. The
    exit code of the evaluation is the gate. The report names the model; the result of a model
-   other than the default is written to a file named after it ([runbook, Check the environment](../runbook.md#check-the-environment)).
+   other than the default is written to a file named after it ([`scripts/eval_agent.py`](../../scripts/eval_agent.py); [runbook, Change the model](../runbook.md#change-the-model)).
 5. **The agent calls the model through an application inference profile of the environment**,
    `pii-token-<env>-model` ([`infra/stacks/agent.py`](../../infra/stacks/agent.py)), copied from the route: the geographic
    profile, or the foundation model in the Region.
@@ -64,8 +64,8 @@ published 2026-12-11, Standard tier, USD per million input / output tokens):
   the system prompt are shared by every model; a model that requires its own needs a change of
   code.
 - The removal of reasoning written in `<thinking>` tags ([`agent/app.py`](../../agent/app.py)) follows the Amazon Nova
-  documentation. A model of another family may mark its reasoning differently; the utility
-  measure of the evaluation shows it.
+  documentation. A model of another family may mark its reasoning differently; reasoning that
+  is not removed lowers the utility measure of the evaluation.
 - Both evaluated models are of one provider and one generation. The evaluation demonstrates the
   procedure of a change, not independence from the provider.
 - The two models take different routes from us-east-2 (geographic profile; in the Region); both

@@ -42,10 +42,9 @@ Properties of Memory relevant to a history:
    the session manager for a conversation, and `kms:Decrypt` on the Memory key through AgentCore.
 6. **Log lines of libraries are written without their values** ([`agent/logs.py`](../../agent/logs.py)). The session
    manager logs the text of a failed call, which can quote a stored message; the log handler of
-   the agent keeps the wording of a library's line and the types of its errors only. The handler
-   that `bedrock-agentcore` adds to its own logger, which would write each line with its values,
-   is removed when the application is created. The `mcp` library formats its values into the
-   wording; at INFO and above these are the MCP session ID, tool names, event names, status
+   the agent writes a library's line as its message template and error types, without
+   arguments. The handler that `bedrock-agentcore` adds to its own logger is removed when the
+   application is created. The `mcp` library inserts values into the message itself; at INFO and above these are the MCP session ID, tool names, event names, status
    codes and the text of a failed session termination, none of them a tool argument or result.
 
 ## Consequences
@@ -74,7 +73,7 @@ Properties of Memory relevant to a history:
   recent messages in the context (`SlidingWindowConversationManager`, the default); older
   messages remain in Memory until their retention ends.
 - A failure to read the session or to write a message fails the invocation; the cause is logged
-  by type only. Exceptions in the library (`session_manager.py` of `bedrock-agentcore` 1.30.0, pinned in
+  by type only. Two failures do not fail the invocation (`session_manager.py` of `bedrock-agentcore` 1.30.0, pinned in
   [`agent/requirements.txt`](../../agent/requirements.txt)): a failed read of the agent record (`read_agent`) or a failed listing of
   the messages (`list_messages`) is logged, and the agent answers without the history.
 - The evaluation is unchanged: `make eval-agent` asks every sample in a session of its own.

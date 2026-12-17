@@ -1,9 +1,9 @@
 # Runbook
 
-Every command is a `make` target, run from the repository root. Account commands take
-`ACCOUNT=<name>`, environment commands take `ENV=<env>`; everything else is read from
-`local.toml`. Each command picks the profile of the role that owns it
-([who runs what](operations.md#default-profile-of-each-command)); `PROFILE=<profile>` overrides it.
+The `make` targets are run from the repository root. Account commands take `ACCOUNT=<name>`,
+environment commands take `ENV=<env>`; the settings of the account and of the environment are
+read from `local.toml`. Each command uses the profile of its role
+([Default profile of each command](operations.md#default-profile-of-each-command)); `PROFILE=<profile>` overrides it.
 
 Every command ends with `log: <path>`, the file in `logs/` that holds its output.
 
@@ -12,8 +12,8 @@ Every command ends with `log: <path>`, the file in `logs/` that holds its output
 1. Install Docker, GNU make, GNU xargs and the AWS CLI v2. A browser is needed for the login of
    test users.
 2. `cp local.toml.example local.toml` and fill it in. The file explains each setting.
-3. Add the profiles to `~/.aws/config`: one per person, and one per account role whose
-   `source_profile` is the person who holds that role.
+3. Add the profiles to `~/.aws/config`: one per person, and one per account role, whose
+   `source_profile` is the profile of the person who holds that role.
 
    ```
    [sso-session <session>]
@@ -131,7 +131,7 @@ Check that each account role admits only the identities named for it. Needs
 make test-account ACCOUNT=<name>
 ```
 
-Expected: three tests passed. "Denied" for a listed identity: its permission set lacks
+Expected: three tests passed. `denied` for a listed identity: its permission set lacks
 `sts:AssumeRole` on the role. On an account where one identity holds every role, the test of
 separation fails by design.
 
@@ -165,7 +165,7 @@ Smoke test of a pull request environment (pipeline):
 make smoke-interceptor ENV=pr-<n>
 ```
 
-A new version, and the return to the previous one:
+Deploy another commit (a new version, or the previous one to roll back):
 
 ```
 git checkout <commit>
@@ -221,9 +221,8 @@ means: [Alerts](#alerts).
    make login ENV=<env> USER=intern
    ```
 
-   The first browser window still holds the session of `adjuster` and signs in as `adjuster`
-   without asking. The command then stops with `the browser logged in as another user, not
-   'intern'; nothing saved`: run it again and open the new address in a private window.
+   In the browser of the first login the session of `adjuster` is reused and the command stops
+   with `the browser logged in as another user, not 'intern'; nothing saved`: run it again.
 
    Expected: `logged in as intern, token valid until …`.
 
@@ -305,7 +304,8 @@ make verify-destroyed ENV=<env>                                                 
 - After `PURGE=1`, DynamoDB keeps a system backup of each deleted table for 35 days. Tables of a
   pull request environment leave none.
 - `backup-destroy` is permanent. If it stops, run it again.
-- `STACK=<part>` deletes one stack; `CONFIRM` is then that stack's name.
+- `STACK=<part>` deletes one stack; `CONFIRM` is then that stack's name, or `pii-token-<env>`
+  for `STACK=Agent` when log groups of the Runtime exist.
 
 The account, once no environment is left and every key is scheduled for deletion:
 
@@ -346,8 +346,8 @@ The command reads the group as the role that may read it. Your identity must be 
 | `tools` | The tools function | your own profile (account administrator) |
 
 - One filter per command: `PATTERN`, `DIRECTION` or `ERRORS=1`.
-- `DIRECTION` of the interceptor functions: `tool-response`, `tool-request`, `agent-response`,
-  `interceptor-failed`, `mcp-refused`.
+- `DIRECTION` of the interceptor functions: `agent-request`, `agent-reply`, `agent-response`,
+  `tool-request`, `tool-response`, `notification-response`, `interceptor-failed`, `mcp-refused`.
 - An entry holds tokens, never values.
 
 ## Alerts
@@ -362,8 +362,8 @@ Subscription: [Deploy](#deploy). Alarms raised now: [State of an environment](#s
 | `tokenization-unavailable` | A question was answered with HTTP 503. | [Troubleshoot](#troubleshoot), HTTP 503. |
 | `answer-unavailable` | An answer was replaced with HTTP 502. | [Troubleshoot](#troubleshoot), HTTP 502. |
 | `result-withheld` | A tool result was not passed to the model. | [Troubleshoot](#troubleshoot), `result_withheld`. |
-| `prompt-attack` | A question was refused because it holds a command for the model. | Nothing, unless the question was legitimate: then record it as a false detection. |
-| `links-removed` | The model wrote a link, and it was removed from the answer. | Search the tokenizer's log group for `{ $.direction = "tool-response" }` at the time of the alarm ([Read the logs](#read-the-logs)) and examine the records named in `records` at their source. |
+| `prompt-attack` | A question was refused because it holds an instruction to the model. | Nothing, unless the question was legitimate: then record it as a false detection. |
+| `links-removed` | The model wrote a link, and it was removed from the answer. | Run `make logs ENV=<env> GROUP=tokenizer DIRECTION=tool-response` for the time of the alarm ([Read the logs](#read-the-logs)) and examine the records named in `records` at their source. |
 | `restores-unusual` | One answer showed more than 20 personal values. | [Find who received a record](#find-who-received-a-record), review of restores. |
 | `arguments-refused` | Five tool calls in five minutes were refused for their arguments. | [Troubleshoot](#troubleshoot), `invalid_arguments`. |
 | `agent-log-findings` | Personal data was found in the agent's log. | Treat as a defect: the agent logs tokens only. |
@@ -378,9 +378,9 @@ Subscription: [Deploy](#deploy). Alarms raised now: [State of an environment](#s
 | Log groups | 30 days | `LOG_RETENTION_DAYS` |
 | Model invocation log (account) | 1 day | `INVOCATION_LOG_RETENTION_DAYS`, applied by `make account-observability` |
 | Recovery points | 35 days; `DAYS` for `make backup-now DAYS=<n>` | fixed |
-| Point-in-time recovery of the vault (not in `pr-<n>`) | 35 days, also after the table is deleted | fixed |
+| Point-in-time recovery of the vault (not in `pr-<n>`) | 35 days; after the table is deleted, its last state only | fixed |
 
-The values are defaults. To change one, set it in `[env.<env>]` of `local.toml` and deploy:
+The values with a setting are defaults. To change one, set it in `[env.<env>]` of `local.toml` and deploy:
 
 ```
 make deploy ENV=<env> APPROVE=never
@@ -388,7 +388,7 @@ make deploy ENV=<env> APPROVE=never
 
 `INVOCATION_LOG_RETENTION_DAYS` is set in `[account.<name>]` and applied by
 `make account-observability ACCOUNT=<name>`. `make deploy` refuses a vault retention that does
-not exceed the Memory retention plus the Runtime lifetime.
+not exceed `MEMORY_EXPIRY_DAYS` plus `RUNTIME_MAX_LIFETIME_SECONDS`.
 
 ## Back up the vault
 
@@ -431,7 +431,7 @@ operator, the pipeline and the eraser are active.
    make destroy ENV=<env> CONFIRM=pii-token-<env> PROFILE=<admin profile>               # prod release stage
    ```
 
-   The keys themselves are never deleted by `make destroy`. In the `test` release stage it
+   Outside a pull request environment `make destroy` deletes no key. In the `test` release stage it
    deletes the `Keys` stack unless `KEEP_KEYS=1` is given, and `make restore` reads the vault
    key from that stack. In the `prod` release stage the `Keys` stack always stays.
 
@@ -551,7 +551,7 @@ Type the value at the prompt; it is not shown and not logged.
 Expected: `make erase: the entries of this value are deleted; <n> of its tokens could still be
 restored`, or `make erase: the vault holds no entry for this value`.
 
-- `KIND`: `NAME`, `ADDRESS`, `NATIONAL_ID`, `PHONE` or `EMAIL`; the command lists every kind
+- `KIND`: `NAME`, `ADDRESS`, `NATIONAL_ID`, `INVALID_NATIONAL_ID`, `PHONE` or `EMAIL`; the command lists every kind
   when `KIND` is wrong.
 - Repeat the command for every spelling of the value. Letter case, spacing and the separators of
   phone numbers do not matter; `Zoe` and `Zoë`, or `St.` and `Street`, are different values.
@@ -649,7 +649,8 @@ caller can test whether the vault holds a value they guess.
 2. Remove the access. A changed key policy: deploy the `Keys` stack from the reviewed commit. A
    changed function: deploy the previous commit. A principal of the eraser role: remove it from
    `ERASER_PRINCIPALS`, then `make deploy` (`test`) or `make keys` (`prod`).
-3. Run step 1 again: the count of the unauthorised caller is the most values it could test.
+3. Run step 1 again: the call count of the unauthorised caller is the upper bound of the values it
+   could test.
 4. Report the period, the caller and the count to the data controller.
 
 Do not replace the key: erasure depends on it.
@@ -707,7 +708,7 @@ Deployment and removal:
   `PROFILE=<admin profile>`; change keys with `make keys`.
 - **`AccessDeniedException` on a key for the account administrator**: intended. Keys are managed
   by the key administrator.
-- **A failed CodeDeploy deployment**: the stack rolls back by itself. The cause is in the
+- **A failed CodeDeploy deployment**: the stack is rolled back automatically. The cause is in the
   CodeDeploy console, application `pii-token-<env>-functions`.
 - **The Agent stack rolls back on `AllowAgent` ("that listing failed")**: an interceptor refused
   the gateway's `tools/list`. Its log has an entry with `direction` `mcp-refused` or
@@ -729,8 +730,9 @@ Logins:
 - **`the saved login of '<user>' is for an earlier deployment`**: `make login ENV=<env>
   USER=<user>`.
 - **HTTP 401 `Ineffectual token`, HTTP 403 `insufficient_scope` or `Unauthorized inbound
-  token`, or HTTP 400, for a user in the group**: the token expires within a minute. Refresh it;
-  a client must refresh while more than a minute plus the longest call is left.
+  token`, or HTTP 400, for a user in the group**: the token expires within a minute. Refresh it.
+  A client refreshes a token before its remaining validity falls below one minute plus the
+  duration of its longest call.
 
 Answers:
 
@@ -740,19 +742,19 @@ Answers:
   question: delete `build/lambda` and run `make deploy`.
 - **HTTP 500 `request failed`, or JSON-RPC error -32603**: a function failed on the request;
   nothing was passed on. The log entry with `direction` `interceptor-failed` names the error.
-  `ValueError` on every request of one gateway: the gateway is wired to the other function.
+  `ValueError` on every request of one gateway: the gateway is configured with the other function.
 - **HTTP 502 `answer unavailable`**: the restorer could not read the vault, or the agent returned
   no answer text (`"error": "AnswerShape"`: read the agent's log). Otherwise check the
   restorer's permissions on the vault table and the vault key. `VaultReadIncomplete`: check the
   table's `ReadThrottleEvents`.
 - **A status other than 200 with `{"error": "request failed"}`**: the agent, the Runtime or the
   gateway failed. Read the agent's log group and the entry gateway's application log.
-- **HTTP 400 `question refused`**: the question holds a command for the model. A legitimate
+- **HTTP 400 `question refused`**: the question holds an instruction to the model. A legitimate
   question is rephrased and recorded as a false detection.
 - **HTTP 413 `question too long`**: more than 2000 characters. Shorten or split it.
 - **`{"error": "result_withheld"}`**: the tokenizer's log entry names the cause. `ValueError`: a
   result field is in no list, or a record identifier has the wrong form;
-  [classify it](../README.md#change-a-tool) and deploy. `PromptAttack`: the result holds a command for the
+  [classify it](../README.md#change-a-tool) and deploy. `PromptAttack`: the result holds an instruction to the
   model; examine the record at its source. Another error: check the tokenizer's permissions.
 - **`{"error": "invalid_arguments", …}`**: the model sent an argument the tool does not declare,
   a token where its kind is not accepted, or a token with other text. The model corrects itself;

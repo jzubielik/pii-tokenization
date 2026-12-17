@@ -18,7 +18,7 @@ Markers were used for:
    description ([ADR 0010](0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md), decision 6);
 2. runs of 11 digits that fail the check digit of the national ID, in a question or a tool result
    (`Identifiers.replace`);
-3. a stretch of digit groups with overlapping readings, which cannot be distinguished.
+3. a run of digit groups that matches a pattern at more than one position (overlapping readings).
 
 [ADR 0010](0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md) based decision 6 on the tool arguments: the agent has no task that passes a value from
 free text back to a tool. It did not consider the answer to the user. A marker removes the value
@@ -34,8 +34,8 @@ which returns masked text without the positions of its findings. Since [ADR 0010
 reports exact offsets, and the places in a question become tokens.
 
 For runs that fail the check digit, the marker withheld a possible national ID with a typing error
-from the model. A token has the same effect: the model receives no digit of it. Such a run is
-equally often a phone number with a country code, an amount or a part of a hexadecimal identifier
+from the model. A token has the same effect: the model receives no digit of it. Such a run can
+also be a phone number with a country code, an amount or a part of a hexadecimal identifier
 ([`docs/threat-model.md`](../threat-model.md)); the marker removed it from the answer.
 
 ## Decision
@@ -72,9 +72,8 @@ equally often a phone number with a country code, an amount or a part of a hexad
   reads the text changes this ([`docs/threat-model.md`](../threat-model.md)).
 - A token is set apart from an adjacent letter or digit by a space, which remains after
   restoration ([`docs/threat-model.md`](../threat-model.md)). A marker required no space.
-- The results of the agent evaluation in [`docs/evaluation.md`](../evaluation.md) were measured with markers. The
-  model now reads tokens in the claim descriptions that hold the attack scenarios; the evaluation
-  is repeated before its results describe this revision.
+- The Amazon Nova Lite results in [`docs/evaluation.md`](../evaluation.md) (run of 2026-12-14) were measured with
+  markers; the Amazon Nova Micro results (run of 2026-12-16) were measured with tokens.
 
 ## Alternatives considered
 

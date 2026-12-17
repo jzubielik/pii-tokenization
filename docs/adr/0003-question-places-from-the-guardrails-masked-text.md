@@ -20,7 +20,7 @@ occurrence is replaced. Defects:
 | Overlapping detections leave part of a value in plain form | `NAME` `Jane Doe` and `ADDRESS` `Doe Street 12, Springfield` in `Write to Jane Doe Street 12, Springfield`: the longer detection is replaced first, the shorter one is no longer found. | `Jane` reaches the agent in plain form, without an error. |
 
 A rule that replaces whole words only does not resolve the first defect: the guardrail can detect a
-name written against a word (`JaneDoe`), which must also become a token.
+name joined to a word without a space (`JaneDoe`), which must also become a token.
 
 ## Decision
 
@@ -44,7 +44,7 @@ name written against a word (`JaneDoe`), which must also become a token.
       `{NAME} {NAME}` over `Anna Nowak Jan Kowalski`). Every overlay of the masked text on the
       question is tried; exactly one must fit.
    6. Every detection lies inside a covered part.
-   7. A covered part inside a token is left to the token. A covered part across the edge of a
+   7. A covered part that lies inside a token is not replaced; the token stays. A covered part across the edge of a
       token stops the question: a token is never rewritten.
 3. **Refusal.** A masked text that fails any rule stops the question with HTTP 503
    `tokenization unavailable`, as a failure of the guardrail or of the vault does.
@@ -55,8 +55,8 @@ name written against a word (`JaneDoe`), which must also become a token.
   the question masked by the guardrail reaches the agent, independently of the handling of
   overlapping detections by the guardrail. Rule 2.3 determines only which value the vault stores
   under the token.
-- **Only the places masked by the guardrail change.** `Annual` remains a word; a name written
-  against a word becomes a token, set apart by a space.
+- **Only the places masked by the guardrail change.** `Annual` remains a word; a name joined
+  to a word without a space becomes a token, separated by a space.
 - **Refused questions.** A masked text that fits the question in two ways is refused, such as
   `{NAME} {NAME}` over `Jan Kowalski Jan` with the detections `Jan` and `Jan Kowalski`. The rules
   and each kind of refusal are covered by the question tests in [`tests/test_interceptor_agent.py`](../../tests/test_interceptor_agent.py).
@@ -84,4 +84,4 @@ of that word.
 ### Replacement of whole words only
 
 An occurrence is replaced only between word boundaries. Rejected: keeps `Annual` but leaves a name
-written against a word in plain form, and does not resolve overlapping detections.
+joined to a word without a space in plain form, and does not resolve overlapping detections.

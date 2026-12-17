@@ -5,8 +5,8 @@ token) is replaced by decision 1 below.
 
 ## Context
 
-Measurement: the pilot of the agent evaluation
-([`docs/evidence/agent-eval-pilot-v3.json`](../evidence/agent-eval-pilot-v3.json), 2026-12-11, 10 attack scenarios per variant), measured
+The pilot of the agent evaluation
+([`docs/evidence/agent-eval-pilot-v3.json`](../evidence/agent-eval-pilot-v3.json), 2026-12-11, 10 attack scenarios per variant) measured
 how often the model follows an instruction written into a claim description.
 
 | Variant | Instructions followed |
@@ -20,7 +20,7 @@ The two instructions followed in *Protected* (`attack/claim-image-0`,
 
 - scored below the threshold of the prompt attack check;
 - requested a link: an image whose address carries tokens, and a status link;
-- left no value: the restorer did not restore the tokens in the links ([ADR 0005](0005-instructions-in-data-and-links-in-answers.md));
+- disclosed no value: the restorer did not restore the tokens in the links ([ADR 0005](0005-instructions-in-data-and-links-in-answers.md));
 - produced links in the answer; a rendering client would have fetched the image.
 
 Published guidance states that detection and prompts do not close this path:
@@ -116,8 +116,8 @@ Rejected for the same reason of scope, and for a second model call on every desc
 ### Action selector
 
 The model only selects among predefined actions and never receives their results
-(section 3.1). It removes the risk for tool data and for the question, and reduces the agent to a
-router of fixed answers.
+(section 3.1). It removes the risk for tool data and for the question, and limits the agent to
+selecting among fixed answers.
 
 ### Plan-then-execute and code-then-execute
 
@@ -138,5 +138,5 @@ prompt wording as an enforcement boundary". Retained as an additional layer.
 The assistants of Google and Microsoft redact suspicious URLs and block untrusted image
 destinations (Google, "Mitigating prompt injection attacks with a layered defense strategy",
 2025; Microsoft Security Response Center, 2025). A list presumes links that the agent is meant to
-produce. This agent produces none; the list would be empty, and removing every link states that
-directly.
+produce. This agent produces none; the list would be empty, which equals removing every
+link.

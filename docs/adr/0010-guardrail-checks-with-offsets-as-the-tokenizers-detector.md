@@ -53,15 +53,15 @@ Polish name in the genitive.
      [`piitoken/identifiers.json`](../../piitoken/identifiers.json);
    - the prompt attack check for `JAILBREAK`, `PROMPT_INJECTION` and `PROMPT_LEAKAGE`.
 
-   Every finding of those types counts. No confidence threshold applies to personal data: an
+   Every finding of those types becomes a place. No confidence threshold applies to personal data: an
    omitted value reaches the model in plain form.
-2. **A response must prove the assessment** (`checked_findings`):
+2. **A response is accepted only if it shows that the text was assessed** (`checked_findings`):
    - both checks billed at least one text unit per started 1,000 characters;
    - every prompt attack category has a score;
    - the list of findings is not truncated;
    - every finding is of a requested type, in the one content block sent.
 
-   A response without that proof is a failure of the detector: HTTP 503 for a question,
+   Any other response is a failure of the detector: HTTP 503 for a question,
    `result_withheld` for a tool result.
 3. **A score of 0.6 or more in any prompt attack category is an attack**, with the outcomes of
    [ADR 0005](0005-instructions-in-data-and-links-in-answers.md): a question is refused with HTTP 400; a tool result is withheld. The API returns the
@@ -110,34 +110,34 @@ Polish name in the genitive.
 
 ## Consequences
 
-- **One placement rule set replaces seven.** No question is refused because a masked text fits
+- **Placement by offsets replaces the seven overlay rules of ADR 0003.** No question is refused because a masked text fits
   it in more than one way. Remaining refusals: a response without proof, an invalid offset, a
   place across a token. Each is covered by the question tests in
   [`tests/test_interceptor_agent.py`](../../tests/test_interceptor_agent.py) and the detector tests in [`tests/test_interceptor.py`](../../tests/test_interceptor.py).
 - **The vault holds the text the place covers.** When a name and an address share words, the
   value of the token is the whole place, under the kind of the longer finding. Only `nationalId`
-  accepts a token as a tool argument (`argumentKinds`); such a value reaches no tool call and
-  returns to the user only in the answer. Spellings are treated as in [ADR 0001](0001-random-tokens-with-a-mac-index.md): two places are one
+  accepts a token as a tool argument (`argumentKinds`); the value of a name or address token is
+  restored in the answer only, never in a tool argument. Spellings are treated as in [ADR 0001](0001-random-tokens-with-a-mac-index.md): two places are one
   token only when they are equal after the normalization of the vault.
 - **Detection can differ between calls.** The probe sent each sample three times;
   `make eval-detector` sends 50 texts a second time and lists every changed response
   ([evaluation method, section 7](../evaluation-method.md#7-runs-and-nondeterminism)).
 - **The tokenizer does not depend on the agent's guardrail.** A change of the configuration or
-  version of the guardrail affects the agent's model calls only. The checks of the tokenizer are
+  version of the guardrail affects the agent's model calls only. *(Guardrail removed by
+  [ADR 0012](0012-the-agents-model-calls-carry-no-guardrail.md).)* The checks of the tokenizer are
   set in its code and measured by `make eval-detector` ([`docs/evaluation.md`](../evaluation.md)).
 - **Cost and latency.** Each question and free-text field costs 0.18 USD per 1,000 text units
   instead of 0.25 USD; the median call in the probe was 83 ms shorter
-  (510.5 against 593.2 ms). The agent's model calls are
-  not billed for a prompt attack filter.
+  (511 against 593 ms). The agent's model calls are not billed for a prompt attack filter.
+  *(Guardrail removed by [ADR 0012](0012-the-agents-model-calls-carry-no-guardrail.md).)*
 - **Region.** `InvokeGuardrailChecks` is available in a subset of the Amazon Bedrock Regions,
   including us-east-2 (Amazon Bedrock User Guide, "Use the InvokeGuardrailChecks API in your
   application", "Supported Regions"). The documentation does not state whether the checks process
   the text outside the Region of the call.
 - **The functions carry their own SDK.** The boto3 of the Lambda `python3.13` runtime lacked
-  `invoke_guardrail_checks` on 2026-12-11: every question ended with HTTP 503 and
-  `AttributeError` in the tokenizer's log. The package of the functions holds boto3 and botocore
+  `invoke_guardrail_checks` (2026-12-11). The package of the functions holds boto3 and botocore
   pinned in [`lambdas/requirements.txt`](../../lambdas/requirements.txt), the same version as the agent's package and the tests; its
-  build fails when that SDK lacks the operation ([runbook, Deploy](../runbook.md#deploy)).
+  build fails when that SDK lacks the operation ([`ops/plan.py`](../../ops/plan.py)).
 - **Not covered.**
   - The answer of the agent is not assessed by a content filter
     ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment)).

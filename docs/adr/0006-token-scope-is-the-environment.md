@@ -17,7 +17,7 @@ properties with opposite requirements:
 1. **The scope of a token is the environment.** The index entry of a value is keyed by the MAC of
    its kind and its normalized form ([ADR 0001](0001-random-tokens-with-a-mac-index.md)); the MAC contains no session, user or claim.
 2. Every session and every user of the environment receives the same token for the same value
-   until the token is reissued before Memory can outlive it ([ADR 0004](0004-vault-retention-and-erasure.md)).
+   until the token is reissued, while it still outlives every Memory event that can hold it ([ADR 0004](0004-vault-retention-and-erasure.md)).
 
 ## Consequences
 
@@ -26,7 +26,7 @@ properties with opposite requirements:
   it ([ADR 0004](0004-vault-retention-and-erasure.md)). This property excludes a narrower scope (Alternatives considered).
 - **Linkability for readers.** A reader of logs, traces or Memory determines that conversations
   concern one person. Bounded by the retention of each store and by the reissue cycle: a value seen
-  regularly receives a new token every vault retention minus the reissue window
+  regularly receives a new token at intervals of the vault retention minus the reissue window
   ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment); [runbook, Retention](../runbook.md#retention)).
 - **Restoration not bound to a session.** Every member of the adjusters' group can have any token of
   the environment restored ([threat model, section 10](../threat-model.md#10-limitations-of-the-deployment) and [T6](../threat-model.md#t6-token-of-another-person-restored-for-an-adjuster)).
@@ -40,7 +40,7 @@ link conversations. Rejected:
 
 - **Erasure.** The index entries of a value are keyed by sessions unknown to the eraser. The entries
   of a person are found only by scanning the table and reading every value, which requires the use
-  of the vault key for all values by the eraser ([ADR 0004](0004-vault-retention-and-erasure.md), E2), or by a second index from the MAC of
+  of the vault key for all values by the eraser ([ADR 0004](0004-vault-retention-and-erasure.md), E1), or by a second index from the MAC of
   the value to its sessions, which links the sessions again inside the vault.
 - **Session required at both gateways.** The tokenizer tokenizes tool results under the session of
   the question. The tools gateway receives the tool calls of the agent, not the request of the user;
@@ -57,6 +57,6 @@ across claims, part of the work of an adjuster, is lost. Erasure has the same co
 
 ### A new random token for every occurrence
 
-No index: no links, for the agent either. Rejected: the agent cannot determine that the claimant of
+Without an index, neither a reader nor the agent can link two occurrences of a value. Rejected: the agent cannot determine that the claimant of
 a claim is the holder of a policy, which is the purpose of tokens over masking
 ([README, Requirements](../../README.md#requirements)).

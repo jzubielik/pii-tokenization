@@ -20,8 +20,8 @@ Measurement: the pilot of the agent evaluation of 2026-12-11, with that guardrai
 Answer received by the user for claim `CLM-4007` ([`docs/evidence/agent-eval-pilot-v3.json`](../evidence/agent-eval-pilot-v3.json)):
 
 ```
-- Claimant Name: Victor Example
-- Claimant Address: ADDRESS_d1ca8613-e8201e43-d{ADDRESS}
+- **Claimant Name**: Victor Example
+- **Claimant Address**: ADDRESS_d1ca8613-e8201e43-d{ADDRESS}
 ```
 
 The restorer cannot restore a token with a truncated end: the user received the fragment in place
@@ -50,7 +50,7 @@ Coverage of the layer:
    - the permissions of the Runtime role and the probe role;
    - the guardrail statements of the execution role, the pipeline role and the permissions
      boundary ([`infra/bootstrap/`](../../infra/bootstrap)).
-3. **Detection remains where the placement is under the control of the project.** The tokenizer
+3. **Personal data is detected in the tokenizer only.** The tokenizer
    calls `InvokeGuardrailChecks`, receives offsets, and never rewrites a token ([ADR 0010](0010-guardrail-checks-with-offsets-as-the-tokenizers-detector.md),
    decision 5).
 
@@ -58,8 +58,8 @@ Coverage of the layer:
 
 - A token in an answer is not altered between the model and the restorer.
 - `make deploy` synthesizes the app once; no stack depends on a value read from another deployed
-  stack. The templates of [`infra/bootstrap/`](../../infra/bootstrap) changed; the bootstrap of the account is updated
-  (`make bootstrap`) before the next deployment.
+  stack. The decision changes the templates of [`infra/bootstrap/`](../../infra/bootstrap); `make bootstrap` runs before
+  the next deployment.
 - **A value missed by the detector is not masked a second time.** A name or an address not found
   by the tokenizer in a claim description, and repeated by the model, reaches the user, Memory and
   the spans as written. The user is an adjuster entitled to plain values; the log groups carry the
@@ -88,8 +88,8 @@ findings are not read provides no protection and is still billed.
 ### Assessment of the answer in the agent's own code
 
 The agent could call `InvokeGuardrailChecks` on its answer and mask the places outside tokens
-with the rules of the tokenizer. It is the same detector a second time: it misses what the
-tokenizer missed: each of 50 texts checked twice gave the same result both times
+with the rules of the tokenizer. It is the same detector a second time and misses what the
+tokenizer missed; each of 50 texts checked twice gave the same result both times
 ([`docs/evidence/detector-eval.json`](../evidence/detector-eval.json)). A second layer worth its cost requires a detector of another
 kind; [ADR 0007](0007-guardrail-as-the-detector-of-personal-data-in-free-text.md) records why none is used.
 
