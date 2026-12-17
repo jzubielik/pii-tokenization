@@ -88,7 +88,7 @@ Cost of one question with Amazon Nova Micro, measured on 2026-12-16 at the price
 | Model | 1,968 input tokens, 206 output tokens | 0.00010 |
 | AgentCore Policy | 2 decisions | 0.00005 |
 | AgentCore Gateway | 4 invocations | 0.00002 |
-| KMS and Lambda | 2.85 `GenerateMac` calls, 9 invocations | below 0.00002 |
+| KMS and Lambda | 2.85 `GenerateMac` calls; 7.9 interceptor invocations (tokenizer and restorer, 3.95 each), plus the tools function | below 0.00002 |
 | Total | | about 0.0015 |
 
 Sources: Runtime from the CloudWatch metrics `CPUUsed-vCPUHours` and `MemoryUsed-GBHours` over
